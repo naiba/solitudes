@@ -6,7 +6,7 @@ require (
 	github.com/88250/lute v1.7.8
 	github.com/PuerkitoBio/goquery v1.14.0
 	github.com/adtac/go-akismet v0.0.0-20181220032308-0ca9e1023047
-	github.com/blevesearch/bleve/v2 v2.6.3
+	github.com/blevesearch/bleve/v2 v2.6.4
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-playground/locales v0.14.2
@@ -26,10 +26,10 @@ require (
 	github.com/patrickmn/go-cache v2.1.0+incompatible
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/samber/lo v1.53.0
-	github.com/spf13/afero v1.15.0
+	github.com/spf13/afero v1.16.0
 	github.com/stretchr/testify v1.12.1
 	github.com/yanyiwu/gojieba v1.4.7
-	github.com/zitadel/oidc/v3 v3.52.0
+	github.com/zitadel/oidc/v3 v3.53.0
 	github.com/zitadel/schema v1.3.2
 	go.uber.org/dig v1.19.0
 	golang.org/x/crypto v0.59.0
