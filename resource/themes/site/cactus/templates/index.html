@@ -39,8 +39,10 @@
 {{template "site/menu" .}}
 <main id="main-content">
   <h1 class="sr-only">{{.Conf.Site.SpaceName}}</h1>
-{{/* The page opens by saying what this site is, in the owner's own sentence. */}}
-{{if .Conf.Site.SpaceDesc}}<p class="home-intro-lead" data-testid="home-intro-lead">{{.Conf.Site.SpaceDesc}}</p>{{end}}
+{{/* The introduction is the owner's own (the theme setting below) and nothing
+     is printed above it. The site description was once set here as a headline:
+     it is written for search engines and browser tabs, and over a real
+     introduction it read as a stray slogan. */}}
 {{ $top := index .Theme "cactus.hometopcontent" }}
 {{if $top}}
 <section class="home-top-content" data-testid="home-top-content">

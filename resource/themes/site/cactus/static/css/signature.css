@@ -180,8 +180,23 @@ body .h1, body .page-title { letter-spacing: -.01em; }
 /* --------------------------------------------------------------------------
    Footer: a dotted rule, and the light switch as one control
    -------------------------------------------------------------------------- */
-#footer { margin-top: 1rem; padding-top: 1.1rem; border-top: 2px dotted var(--color-dots); }
+/* The switch is the tallest thing in the footer and needs room of its own.
+   With the old 10px of padding and no gaps it sat flush against the menu
+   above it, the copyright line and the bottom edge of the page; on a phone
+   the three rows touched. The parts are now centred on one line when they
+   share it and kept a gap apart when they stack. */
+#footer { margin-top: 1rem; padding: 1.25rem 0 1.75rem; row-gap: .9rem; border-top: 2px dotted var(--color-dots); }
+#footer .footer-left, #footer .footer-right { align-self: center; }
+#footer .footer-right ul { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; row-gap: .75rem; }
 #footer li { border-right-style: dotted; border-right-color: var(--color-dots); }
+#footer li.footer-theme { margin-left: .25rem; }
+@media (max-width: 38.99rem) {
+  #footer .footer-left { margin-bottom: .9rem; }
+  /* The switch takes a row of its own, so the menu before it does not end on a separator. */
+  #footer li.footer-theme { flex: 1 0 100%; display: flex; justify-content: center; margin-left: 0; }
+  #footer li:has(+ .footer-theme) { margin-right: 0; border-right: 0; }
+  #footer li:has(+ .footer-theme) a { margin-right: 0; }
+}
 #footer .theme-switch { gap: 0; padding: 2px; border-radius: 999px; background: var(--color-surface); }
 #footer .theme-switch button { padding: 0 .7rem; border-radius: 999px; transition: background-color .2s ease, color .2s ease; }
 #footer .theme-switch button[aria-pressed="true"] { background: var(--color-bg); box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 18%, transparent); }
@@ -258,11 +273,8 @@ article header .reading-time { color: var(--color-accent-text); }
 .author-card + .article-neighbors { margin-top: 1.25rem; }
 
 /* ==========================================================================
-   The front page: what this is, then the newest piece, then the list
+   The front page: the owner's introduction, the newest piece, then the list
    ========================================================================== */
-.home-intro-lead { max-width: 30em; margin: 0 0 .6rem; color: var(--color-heading); font-size: clamp(1.35rem, 2.6vw, 1.85rem); font-weight: 700; line-height: 1.28; letter-spacing: -.018em; text-wrap: balance; }
-.home-intro-lead + .home-top-content { color: var(--color-subtle); }
-
 .home-lead { display: grid; gap: .9rem 1.25rem; margin: 0 0 1.1rem; padding-bottom: 1.2rem; border-bottom: 2px dotted var(--color-dots); }
 .home-lead-pictured { grid-template-columns: minmax(0, 13.5rem) minmax(0, 1fr); align-items: start; }
 .home-lead-cover { display: block; background: none; }

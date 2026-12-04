@@ -87,7 +87,7 @@
 - 研究之后用户说“别只改基本面，直接彻底一步到位”，三个待定问题由我决定并已落地（契约测试 `a piece says how long it is and who wrote it…` 与 `the front page introduces its newest piece…` 覆盖）：
   - **标题颜色**：Cactus 的文章标题和正文内的 h1–h3 改用墨色（`--color-heading`）；站点自己的分区名、页面标题、链接和标记仍用强调色。
   - **字体**：Cactus 自带 Figtree（`static/fonts/`，两个 20KB 的 woff2，OFL 许可证同目录），由主题自己提供，不依赖字体站；只含拉丁字符，中文落到系统字体。Folio 的正文、导语、摘要、评论改用 Source Serif 4（`--font-prose`，和原有字体一起从 fonts.googleapis.cn 加载），界面标签仍用无衬线。
-  - **首页开场**：Cactus 首页先显示站点描述（`Conf.Site.SpaceDesc`）作为大号一句话，再是站长的 hometopcontent；没有新增主题设置项。
+  - **首页开场**：我曾让 Cactus 首页把站点描述（`Conf.Site.SpaceDesc`）印成大号一句话放在最上面，上线后被用户否定（“slogan 怎么显示出来了，多突兀”）并已移除。站点描述是给搜索引擎和浏览器标签页用的，不要在页面正文里显示；首页开场只用站长自己的 hometopcontent（用户线上站点的这段内容是居中的自定义 HTML）。
 - 同一轮加入的内容：
   - 后端模板函数 `readingMinutes` / `readingWords`（`pkg/content.ReadingStats`，中日韩按字、拉丁按词，始终按公开文本计算，避免向匿名读者泄露隐藏片段的长度）。
   - 封面图 = 文章正文里的第一张图（已有的 `firstImage`）；没有图就不出图框。Cactus 只在首页“最新一篇”的导读里用；Folio 用在头条和各列表的缩略图。Folio 头条有图时右栏推荐从 2 篇增到 4 篇以保持两栏齐平。
@@ -98,4 +98,6 @@
 # 提交习惯
 
 - 用户要求：直接提交到默认分支（`master`），不要另开功能分支；一项工作的多次提交合并成一个再推送。
+- 推送到 `master` 后，用户自己的线上站点很快就会跑新构建（上次推送后约一小时内页脚的构建号就变成了新提交）。所以推 `master` 等于上线：推之前本地要跑完整矩阵，改动里影响首页和页脚这类“每页都有”的部分时，要用线上页面叠加本地样式预览一遍（Playwright `page.route` 把线上的 `signature.css` 换成本地文件），因为线上的菜单、页脚项和首页介绍都是站长自定义的，和测试夹具不一样。
+- Cactus 页脚：明暗开关是页脚里最高的元素，页脚上下留白 1.25rem/1.75rem，左右两部分同行时垂直居中，换行时各行相隔 .75–.9rem，手机上开关独占一行（契约测试 `the Cactus footer keeps its parts apart on every screen`）。用户的页脚菜单里有自己加的绝对定位角标（订阅人数），上方要留得出位置。
 

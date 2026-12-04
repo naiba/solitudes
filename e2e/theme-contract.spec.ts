@@ -5185,8 +5185,16 @@ test('the front page introduces its newest piece and shows pictures only where a
   await page.goto('/');
   await page.evaluate(async () => { await document.fonts.ready; });
   if (siteTheme === 'cactus') {
-    // The page opens with what the site is, in the owner's sentence.
-    await expect(page.getByTestId('home-intro-lead')).toHaveText(/\S/);
+    // The front page opens with the owner's own introduction and nothing above
+    // it. The site description is a line for search engines and browser tabs:
+    // printed as a headline over the introduction it read as a stray slogan.
+    await expect(page.locator('.home-intro-lead')).toHaveCount(0);
+    const description = await page.locator('meta[name="description"]').getAttribute('content');
+    expect(description).toMatch(/\S/);
+    await expect(page.locator('#main-content')).not.toContainText(description!);
+    const intro = page.getByTestId('home-top-content');
+    await expect(intro).toBeVisible();
+    expect(await intro.evaluate(node => getComputedStyle(node).color), 'the introduction is set in the text ink, not dimmed').toBe(await page.evaluate(() => getComputedStyle(document.body).color));
     // The newest piece is introduced; the rest stay the plain dated list.
     const lead = page.getByTestId('home-lead');
     await expect(lead).toBeVisible();
@@ -5229,4 +5237,32 @@ test('the front page introduces its newest piece and shows pictures only where a
     expect(frames.filter(source => source === null).length, 'stories without a picture get no frame').toBeGreaterThan(0);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1366);
+});
+
+test('the Cactus footer keeps its parts apart on every screen', async ({ page }) => {
+  test.skip(siteTheme !== 'cactus', 'The Folio colophon is a different footer.');
+  for (const width of [1366, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/tags/');
+    await page.evaluate(async () => { await document.fonts.ready; });
+    const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+    const [footer, copyright, menu, toggle] = [await box('#footer'), await box('#footer .footer-left'), await box('#footer .footer-right'), await box('[data-testid="site-theme-toggle"]')];
+    const links = await page.locator('#footer .footer-right li:not(.footer-theme)').evaluateAll(items => items.map(item => { const rect = item.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom, right: rect.right }; }));
+    // The colour scheme switch is the tallest thing in the footer. Without room
+    // of its own it sat flush against the menu above it, the copyright line
+    // and the bottom edge of the page.
+    expect(footer.y + footer.height - (toggle.y + toggle.height), `room under the switch at ${width}px`).toBeGreaterThanOrEqual(16);
+    expect(toggle.y - footer.y, `room above the switch at ${width}px`).toBeGreaterThanOrEqual(12);
+    const sameRow = links.filter(link => link.bottom > toggle.y && link.top < toggle.y + toggle.height);
+    for (const link of sameRow) expect(toggle.x - link.right, `the switch stands clear of the menu beside it at ${width}px`).toBeGreaterThanOrEqual(12);
+    for (const link of links.filter(link => !sameRow.includes(link))) expect(toggle.y - link.bottom, `the switch stands clear of the menu above it at ${width}px`).toBeGreaterThanOrEqual(8);
+    if (menu.y >= copyright.y + copyright.height - 1) {
+      // Stacked: the copyright line and the menu are separate rows.
+      expect(menu.y - (copyright.y + copyright.height), `copyright and menu are apart at ${width}px`).toBeGreaterThanOrEqual(10);
+    } else {
+      // Side by side: both sit on the footer's centre line.
+      expect(Math.abs((copyright.y + copyright.height / 2) - (menu.y + menu.height / 2)), `copyright and menu share a centre line at ${width}px`).toBeLessThanOrEqual(2);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
 });
