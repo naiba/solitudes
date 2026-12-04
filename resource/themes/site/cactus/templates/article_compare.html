@@ -4,7 +4,7 @@
 {{template "site/menu" .}}
 <main id="main-content" class="revision-compare-page" data-testid="article-compare">
   <header class="compare-heading">
-    <a href="/{{pathEscape .Data.article.Slug}}" data-testid="compare-article-link">← {{.Data.article.Title}}</a>
+    <a href="/{{pathEscape .Data.article.Slug}}" data-testid="compare-article-link">{{.Data.article.Title}}</a>
     <h1>{{.Tr.T "compare_revisions"}}</h1>
     <p class="compare-hint">{{.Tr.T "compare_rendered_hint"}}</p>
   </header>

@@ -108,7 +108,8 @@ func TestBrowserThemeMatrix(t *testing.T) {
 		}
 	}
 	editorArticle := model.Article{AuthorID: &editor.ID, Slug: "visual-editor-post",
-		Title: "An editor's field notes", Content: "A short article published by an editor so the author view has real data.",
+		// The picture lets the themes' thumbnails and covers be checked on a real article.
+		Title: "An editor's field notes", Content: "A short article published by an editor so the author view has real data.\n\n![The editor's desk](/logo.png)",
 		CreatedAt:  now.Add(-72 * time.Hour),
 		TemplateID: solitudes.ArticleTemplateID, Version: 1}
 	if err := db.Create(&editorArticle).Error; err != nil {

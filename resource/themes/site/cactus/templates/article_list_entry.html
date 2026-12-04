@@ -38,7 +38,7 @@
 {{define "site/article_list_byline"}}
 <div class="meta post-byline" data-testid="topic-byline">
     {{template "site/article_list_author" .}}<time datetime="{{iso8601 .article.CreatedAt}}" title="{{tf .article.CreatedAt (.tr.T "date_format")}}">{{tf .article.CreatedAt "2006-01-02"}}</time>
-    <span class="topic-inline-actions">{{if .article.ReadNum}}<span aria-label="{{.tr.T "views"}}"><i class="fa-regular fa-eye" aria-hidden="true"></i> {{.article.ReadNum}}</span>{{end}}{{if .article.CommentNum}}<span aria-label="{{.tr.T "comments"}}"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> {{.article.CommentNum}}</span>{{end}}<a href="https://{{.Conf.Site.Domain}}/tags/Topic/">#Topic</a><a href="https://{{.Conf.Site.Domain}}/{{pathEscape .article.Slug}}" data-testid="topic-reply-link">{{.tr.T "topic_comment_action"}} →</a></span>
+    <span class="topic-inline-actions">{{if .article.ReadNum}}<span aria-label="{{.tr.T "views"}}"><i class="fa-regular fa-eye" aria-hidden="true"></i> {{.article.ReadNum}}</span>{{end}}{{if .article.CommentNum}}<span aria-label="{{.tr.T "comments"}}"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> {{.article.CommentNum}}</span>{{end}}<a href="https://{{.Conf.Site.Domain}}/tags/Topic/">#Topic</a><a href="https://{{.Conf.Site.Domain}}/{{pathEscape .article.Slug}}" data-testid="topic-reply-link">{{.tr.T "topic_comment_action"}}</a></span>
 </div>
 {{end}}
 {{define "site/article_list_author"}}{{if .article.Author.Nickname}}{{if .article.Author.ID}}<a class="post-author" href="/users/{{.article.Author.ID}}" rel="author" data-testid="article-author-link">{{.article.Author.Nickname}}</a>{{else}}<span class="post-author">{{.article.Author.Nickname}}</span>{{end}}{{end}}{{end}}

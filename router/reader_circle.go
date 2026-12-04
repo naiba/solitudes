@@ -113,7 +113,7 @@ func recentReaderActivity(limit int) ([]readerCircleActivity, error) {
 			UNION ALL
 			SELECT comments.account_id, comments.id, 'comment',
 			       articles.slug, articles.title, comments.id::text,
-			       LEFT(regexp_replace(comments.content, '[[:space:]]+', ' ', 'g'), 160),
+			       LEFT(regexp_replace(comments.content, '[[:space:]]+', ' ', 'g'), 161),
 			       comments.created_at
 			FROM comments JOIN articles ON articles.id = comments.article_id
 			WHERE comments.account_id IS NOT NULL AND comments.is_spam = false
@@ -132,6 +132,11 @@ func recentReaderActivity(limit int) ([]readerCircleActivity, error) {
 		WHERE a.directory_hidden = false AND a.email_verified_at IS NOT NULL AND a.disabled_at IS NULL
 		ORDER BY feed.happened_at DESC, feed.event_id DESC
 		LIMIT ?`, limit).Scan(&activity).Error
+	// The query returns one character more than is shown, so a comment that
+	// was cut can be told from one that fits and be marked with an ellipsis.
+	for i := range activity {
+		activity[i].Excerpt = clipText(activity[i].Excerpt, 160)
+	}
 	return activity, err
 }
 

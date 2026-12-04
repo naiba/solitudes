@@ -70,7 +70,7 @@
                 <button type="button" class="comment-reply-cancel" onclick="clearReplyTarget()">{{.Tr.T "cancel"}}</button>
             </div>
             <label for="id_content">{{.Tr.T "comment_content"}}</label>
-            <textarea id="id_content" name="content" data-testid="comment-content" rows="6" placeholder="{{.Tr.T "comment_content"}}" aria-describedby="comment_content_error" aria-invalid="false"></textarea>
+            <textarea id="id_content" name="content" data-testid="comment-content" rows="6" aria-describedby="comment_content_error" aria-invalid="false"></textarea>
             <p class="comment-form-error" id="comment_content_error" role="alert"></p>
             {{if .Account}}
             <input type="hidden" maxlength="64" id="id_nickname" name="nickname" autocomplete="nickname">

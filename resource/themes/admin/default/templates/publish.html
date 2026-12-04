@@ -134,6 +134,10 @@
     const vditor = new Vditor('editSection', {
         theme: isDarkMode ? 'dark' : 'classic',
         mode: 'sv',
+        // Split view halves the width: on a phone that left a 157px editor
+        // beside a 134px preview. Below the sidebar breakpoint the editor has
+        // the whole width and the toolbar's preview button shows the result.
+        preview: { mode: window.matchMedia('(max-width: 1023px)').matches ? 'editor' : 'both' },
         toolbar: ['emoji', 'headings', 'bold', 'italic', 'strike', '|', 'list', 'ordered-list', 'check', 'quote', 'line', 'code', 'inline-code', 'insert-before', 'insert-after', '|', 'upload', 'link', 'table', SolitudesAccessEditor.tool(() => vditor, 'editSection', '{{.Tr.T "access_insert"}}'), '|', 'undo', 'redo', '|', 'edit-mode', 'content-theme', 'export', 'outline', 'preview', 'fullscreen'],
         after() {
             vditor.setValue('{{.Data.article.Content}}')

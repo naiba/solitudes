@@ -1,5 +1,5 @@
 /* The outer shell owns gutters; nested sections must not inset them again. */
-:root { --site-width: 72rem; --reading-width: 58rem; --auth-width: 36rem; --site-gutter: clamp(1rem, 2.5vw, 1.5rem); --page-gap: clamp(1.5rem, 3vw, 2rem); }
+:root { --site-width: 72rem; --reading-width: 46rem; --auth-width: 36rem; --site-gutter: clamp(1rem, 2.5vw, 1.5rem); --page-gap: clamp(1.5rem, 3vw, 2rem); }
 html { scrollbar-gutter: stable; background: var(--bg); }
 .folio-container { box-sizing: border-box; width: 100%; max-width: var(--site-width); padding-inline: var(--site-gutter); margin-inline: auto; }
 .folio-container .folio-container { max-width: none; padding-inline: 0; }
@@ -7,6 +7,14 @@ html { scrollbar-gutter: stable; background: var(--bg); }
 .folio-narrow, .folio-article .folio-narrow, .comments-section.folio-narrow { box-sizing: border-box; width: 100%; max-width: var(--reading-width); margin-inline: auto; }
 .folio-container .auth-shell { max-width: var(--auth-width); }
 .folio-body { display: flow-root; }
+/* The page is a column as tall as the viewport and the body takes the slack,
+   so the colophon sits at the foot of the sheet. Without it a short page
+   (tags, sign-in, not found) ended half-way down with bare paper below. */
+body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+body > .folio-body { flex: 1 0 auto; }
+body > .folio-header, body > .folio-footer { flex: none; }
+/* The masthead below carries the title on the front page. */
+.folio-header-home .folio-logo { visibility: hidden; }
 .folio-header-inner { min-height: 44px; }
 .folio-logo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1100px) {

@@ -52,11 +52,17 @@ img, video { max-width: 100%; height: auto; }
   /* Light mode (default) */
   --bg: #f5f0e8;
   --text: #1c1917;
-  --accent: #b45309;
+  /* Accent and secondary ink are set a step darker than the first palette
+     (#b45309, #78716c): on the paper those read at 4.4:1 and 4.2:1, just under
+     what small text needs. */
+  --accent: #a84b06;
   --accent-contrast: #ffffff;
   --sage: #6b7f5e;
-  --muted: #78716c;
+  --muted: #6c655f;
   --border: #d6d0c4;
+  /* The edge of a text field. Hairline rules may stay faint, but a field has
+     to be found: 3:1 against paper and surface, in both editions. */
+  --field-border: #857d71;
   --surface: #ece7dd;
 
   /* Typography */
@@ -74,6 +80,7 @@ html.dark {
   --sage: #8a9a6c;
   --muted: #a8a29e;
   --border: #2a2926;
+  --field-border: #767168;
   --surface: #1a1918;
 }
 
@@ -87,6 +94,7 @@ html.dark {
     --sage: #8a9a6c;
     --muted: #a8a29e;
     --border: #2a2926;
+    --field-border: #767168;
     --surface: #1a1918;
   }
 }
@@ -592,7 +600,7 @@ blockquote.pullquote {
 }
 
 .compact-list .article-card-meta {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
 }
 
 /* ==========================================================================
@@ -715,13 +723,16 @@ blockquote.pullquote {
   .book-chapter-list .book-chapter-list { grid-column: 1 / -1; margin-left: .75rem; }
 }
 
-/* Timestamp — small, muted, monospaced */
+/* Timestamp: small and muted, in the text face with tabular figures. The
+   journal sets everything in its serif and its sans; the monospace is for
+   code, and as a third face in bylines it broke the type hierarchy. */
 .comment-time {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
-  letter-spacing: 0.02em;
 }
+.comment-time small { font-size: 1em; }
 
 /* Override global slide-underline on time links */
 .comment-time a {
@@ -768,7 +779,7 @@ blockquote.pullquote {
   width: 100%;
   min-height: 120px;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: 2px;
   padding: .75rem .85rem;
   font-family: var(--font-body);
@@ -796,7 +807,7 @@ blockquote.pullquote {
   width: 100%;
   box-sizing: border-box;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: 2px;
   min-height: 44px;
   padding: 0.625rem 0.75rem;
@@ -946,8 +957,8 @@ blockquote.pullquote {
   color: var(--accent);
   cursor: pointer;
   font-family: var(--font-body);
-  font-size: 0.7rem;
-  letter-spacing: 0.15em;
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   padding: 0;
   position: relative;
@@ -983,7 +994,7 @@ blockquote.pullquote {
 .search-input {
   padding: 0.75rem 1rem;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: 2px;
   font-family: var(--font-body);
   font-size: 1rem;
@@ -1095,8 +1106,10 @@ body.mobile-menu-open {
 .pagination a,
 .pagination span {
   font-family: var(--font-body);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
 }
+.pagination > [aria-current="page"] { color: var(--muted); }
 
 /* 分页跳转区域：紧凑布局，避免继承搜索框的全宽样式 */
 .pagination-jump {
@@ -1173,6 +1186,12 @@ body.mobile-menu-open {
 
 .sibling-nav a {
   max-width: 45%;
+}
+/* On a phone the two neighbours stack: side by side, 45% of the column broke
+   a long title into four or five lines. */
+@media (max-width: 640px) {
+  .sibling-nav { flex-direction: column; }
+  .sibling-nav a { max-width: none; }
 }
 
 /* ==========================================================================
@@ -1280,7 +1299,7 @@ body.mobile-menu-open {
 .topic-comment-item { display: flex; align-items: baseline; gap: .35rem; padding: .15rem 0; min-width: 0; line-height: 1.5; }
 .topic-comment-byline { display: inline-flex; align-items: center; gap: .25rem; flex-shrink: 0; font-size: .75rem; }
 .topic-comment-byline > :first-child { max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.topic-comment-byline .comment-role { padding: 0 .25rem; font-size: .65rem; }
+.topic-comment-byline .comment-role { padding: 0 .25rem; }
 .topic-comment-text { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; color: var(--text); }
 
 /* Home top content */
@@ -1584,9 +1603,10 @@ body.mobile-menu-open {
 
 .article-tag {
   font-size: 0.75rem;
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.08em;
   color: var(--accent);
   background: var(--surface);
   border-radius: 3px;
@@ -1701,7 +1721,7 @@ body.mobile-menu-open {
 .account-summary-email { min-width: 0; overflow-wrap: anywhere; }
 .account-summary-role { padding: .12rem .55rem; border: 1px solid var(--border); border-radius: 999px; font-size: .8em; }
 .account-card h2 { margin: 0 0 1rem; font: 600 1.75rem/1.2 var(--font-heading); color: var(--text); }
-.account-card input:not([type=checkbox]), .account-card textarea { width: 100%; box-sizing: border-box; padding: .7rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
+.account-card input:not([type=checkbox]), .account-card textarea { width: 100%; box-sizing: border-box; padding: .7rem; border: 1px solid var(--field-border); border-radius: 6px; background: var(--bg); color: var(--text); }
 .account-card button, .account-center > form button { min-height: 44px; padding: .6rem 1rem; border: 1px solid var(--accent); border-radius: 6px; color: var(--accent); cursor: pointer; }
 .account-card button:hover, .account-center > form button:hover { background: var(--accent); color: var(--accent-contrast); }
 
@@ -1732,10 +1752,10 @@ body.mobile-menu-open {
 .home-comments-list li { min-width: 0; line-height: 1.4; }
 .home-comment-byline { display: flex; align-items: center; flex-wrap: wrap; gap: .15rem .35rem; font-size: .75rem; }
 .home-comment-byline a { color: var(--accent); font-weight: 700; }
-.home-comment-byline time { margin-left: auto; color: var(--muted); font-size: .7rem; white-space: nowrap; }
-.home-comment-byline .comment-role { font-size: .65rem; padding: 0 .3rem; }
+.home-comment-byline time { margin-left: auto; color: var(--muted); font-size: .75rem; white-space: nowrap; }
+.home-comment-byline .comment-role { padding: 0 .3rem; }
 .home-comment-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: .15rem 0; overflow-wrap: anywhere; font-size: .82rem; line-height: 1.4; font-weight: 400; color: var(--text); }
-.home-comment-context { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .72rem; }
+.home-comment-context { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .75rem; }
 .topic-inline-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .2rem .4rem; }
 .topic-inline-actions a { color: var(--accent); font-weight: 600; }
 .topic-byline { display: flex; flex-wrap: wrap; gap: .2rem .4rem; }
@@ -1743,7 +1763,7 @@ body.mobile-menu-open {
 /* Public identities and profiles */
 /* Role labels are small tinted slips mixed from the journal palette, so the
    same rule serves the light and the dark edition. */
-.comment-role { --role: var(--muted); display: inline-block; vertical-align: middle; padding: .1rem .45rem; border-radius: 2px; background: color-mix(in srgb, var(--role) 14%, var(--bg)); color: color-mix(in srgb, var(--role) 62%, var(--text)); font: 600 .7rem/1.5 var(--font-body); letter-spacing: .02em; white-space: nowrap; }
+.comment-role { --role: var(--muted); display: inline-block; vertical-align: middle; padding: .1rem .45rem; border-radius: 2px; background: color-mix(in srgb, var(--role) 14%, var(--bg)); color: color-mix(in srgb, var(--role) 62%, var(--text)); font: 600 .75rem/1.5 var(--font-body); letter-spacing: .02em; white-space: nowrap; }
 .comment-role.role-admin { --role: var(--accent); }
 .comment-role.role-editor { --role: #6d5aa8; }
 .comment-role.role-user { --role: var(--sage); }
@@ -1767,10 +1787,10 @@ body.mobile-menu-open {
 .auth-shell { width: 100%; box-sizing: border-box; }
 .auth-card h1 { font: 600 clamp(2.2rem, 6vw, 3.5rem)/1.1 var(--font-heading); }
 .auth-card > p { line-height: 1.65; }
-.auth-eyebrow { color: var(--accent); font: 600 .75rem var(--font-mono); letter-spacing: .1em; text-transform: uppercase; }
+.auth-eyebrow { color: var(--accent); font: 600 .75rem var(--font-body); letter-spacing: .14em; text-transform: uppercase; }
 .auth-card form { display: grid; }
 .auth-card form > label:not(.auth-check) { font-weight: 600; }
-.auth-card form > input, .auth-captcha input { box-sizing: border-box; min-width: 0; width: 100%; min-height: 44px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; }
+.auth-card form > input, .auth-captcha input { box-sizing: border-box; min-width: 0; width: 100%; min-height: 44px; border: 1px solid var(--field-border); background: var(--bg); color: var(--text); font: inherit; }
 .auth-captcha button { min-width: 44px; border: 1px solid var(--border); background: var(--bg); color: var(--accent); font-size: 1.4rem; cursor: pointer; }
 .auth-captcha-image { display: block; max-width: 100%; cursor: pointer; }
 .auth-check { display: inline-flex; align-items: center; gap: .5rem; }
@@ -1791,6 +1811,7 @@ body.mobile-menu-open {
 .auth-decisions button { flex: 1 1 0; }
 @media (max-width: 480px) {}
 
-.list-pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:1rem; margin:1.5rem 0; font-size:.875rem; }
-.list-pagination a { display:inline-flex; align-items:center; min-height:44px; padding:.25rem .75rem; }
+.list-pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.5rem 1.5rem; margin:1.5rem 0; font-size:.85rem; font-variant-numeric:tabular-nums; }
+.list-pagination a { display:inline-flex; align-items:center; min-height:44px; color:var(--accent); }
+.list-pagination [aria-current="page"] { color:var(--muted); }
 .comment-thread-link { margin:.5rem 0; }

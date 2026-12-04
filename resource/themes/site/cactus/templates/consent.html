@@ -2,7 +2,6 @@
 {{template "site/header" .}}
 {{template "site/menu" .}}
 <main id="main-content" class="auth-shell" data-testid="site-auth-page"><div class="auth-card">
-  <p class="auth-eyebrow">{{.Tr.T "auth_eyebrow"}}</p>
   <h1>{{.Tr.T "authorize_app"}}</h1>
   {{template "site/oidc_application" .}}
   <p>{{.Tr.T "requests_access"}} <strong>{{.Account.Nickname}}</strong>.</p>

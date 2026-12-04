@@ -2,7 +2,7 @@
 {{template "site/header" .}}
 {{template "site/menu" .}}
 <main id="main-content" class="account-center account-clients client-created">
-  <p><a href="/account/oidc/clients" data-testid="oidc-created-back">← {{.Tr.T "provider_external_apps"}}</a></p>
+  <p class="account-back"><a href="/account/oidc/clients" data-testid="oidc-created-back">{{.Tr.T "provider_external_apps"}}</a></p>
   <h1 class="page-title">{{.Tr.T "client_created"}}</h1>
   <p class="client-created-notice" role="status">{{.Tr.T "copy_secret_once"}}</p>
   <dl class="client-credentials">

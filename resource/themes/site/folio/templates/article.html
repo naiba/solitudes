@@ -61,6 +61,10 @@
                 <span class="meta-separator">·</span>
                 <span>{{.Tr.T "updated_at"}} <time datetime="{{iso8601 .Data.article.UpdatedAt}}">{{tf .Data.article.UpdatedAt (.Tr.T "date_format")}}</time></span>
                 {{end}}
+                {{if readingMinutes .Data.article.Content}}
+                <span class="meta-separator">·</span>
+                <span class="reading-time" data-testid="article-reading-time">{{.Tr.T "reading_minutes" (int2str (readingMinutes .Data.article.Content))}} · {{.Tr.T "reading_words" (int2str (readingWords .Data.article.Content))}}</span>
+                {{end}}
                 <span class="meta-separator">·</span>
                 <span>v{{.Data.article.Version}}</span>
                 {{if .Data.article.ReadNum}}
@@ -104,6 +108,18 @@
             {{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|unsafe}}
 
         </div>
+
+        {{/* The contributor's note a journal prints under a piece. */}}
+        {{if .Data.article.Author.ID}}
+        <aside class="author-card folio-narrow" data-testid="article-author-card" aria-label="{{.Tr.T "about_author"}}">
+            <img class="author-card-avatar" src="{{generatedAvatarURL .Data.article.Author.ID}}" alt="" width="64" height="64" loading="lazy">
+            <div class="author-card-body">
+                <p class="section-label">{{.Tr.T "about_author"}}</p>
+                <a class="author-card-name" href="/users/{{.Data.article.Author.ID}}">{{.Data.article.Author.Nickname}}</a>
+                {{if .Data.article.Author.Bio}}<p class="author-card-bio">{{profileBio .Data.article.Author.Bio}}</p>{{end}}
+            </div>
+        </aside>
+        {{end}}
 
         {{if .Data.article.IsBook}}
         <section class="book-section folio-narrow" data-testid="book-section" aria-labelledby="book-chapters-title">
@@ -172,7 +188,7 @@
                 <button type="button" class="comment-reply-cancel" onclick="clearReplyTarget()">{{.Tr.T "cancel"}}</button>
             </div>
             <label for="id_content">{{.Tr.T "comment_content"}}</label>
-            <textarea id="id_content" name="content" data-testid="comment-content" rows="6" placeholder="{{.Tr.T "comment_content"}}" aria-describedby="comment_content_error" aria-invalid="false"></textarea>
+            <textarea id="id_content" name="content" data-testid="comment-content" rows="6" aria-describedby="comment_content_error" aria-invalid="false"></textarea>
             <p class="comment-form-error" id="comment_content_error" role="alert"></p>
             {{if .Account}}
             <input type="hidden" maxlength="64" id="id_nickname" name="nickname" autocomplete="nickname">

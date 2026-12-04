@@ -22,21 +22,62 @@ body.max-width { box-sizing: border-box; width: 100%; max-width: var(--site-widt
 }
 .account-center, .reader-circle, .public-profile { box-sizing: border-box; width: 100%; max-width: none; padding-inline: 0; }
 .auth-shell { width: 100%; max-width: var(--auth-width); padding-inline: 0; }
-/* The centered site shell is also the reading shell, including comments.
-   Do not reserve an empty sidebar by narrowing or shifting the article. */
-#header-post + .content.index.py4 { box-sizing: border-box; width: 100%; max-width: none; margin-inline: 0; }
+/* An article is read in a column of its own, centred on the page: about 80
+   characters of Latin text or 40 of Chinese to a line. Across the whole site
+   shell a line ran to 125 characters, more than an eye follows back to the
+   start of the next one. The column is centred, not pushed aside, so nothing
+   beside it looks like a sidebar left empty; the reading menu and contents
+   float in the margin to its right. Comments keep the same measure. */
+:root { --reading-width: 46rem; }
+#header-post + .content.index.py4 { box-sizing: border-box; width: 100%; max-width: var(--reading-width); margin-inline: auto; }
 #header-post { right: 2rem; max-width: calc(100% - 4rem); }
+/* On an article the footer closes the same column the text is read in. */
+body:has(#header-post) > #footer { box-sizing: border-box; width: 100%; max-width: var(--reading-width); margin-inline: auto; }
 /* The site header owns the gap; pages must not add another top inset. */
 #main-content { display: flow-root; margin-top: 0; padding-top: 0; }
 #main-content > :first-child, #main-content #posts > h2:first-of-type,
-#main-content .home-search-section #search > h2, #main-content > .content > #search > h2 { margin-top: 0; }
+#main-content > .content > #search > h2 { margin-top: 0; }
 /* Both independent home columns start on the same heading baseline,
    including when the most-read or recent-comment widget is absent. */
 #main-content .home-column > :first-child > .h1 { margin-top: 0; }
-/* Match the list margin, then optically align the control border with the
-   title's visible text below its line-box top. Keep all article lists intact. */
-@media (min-width: 651px) {
-  .home-search-section #search > form { margin-top: calc(1em + .3rem); }
+/* Site search: a small quiet field at the right of the header. It replaced a
+   "Search" section on the home page, whose heading and full-width bar
+   outweighed the writing below it. */
+#header .header-search { display: flex; align-items: center; margin: 0; border: 1px solid var(--color-control-border); border-radius: 2px; background: var(--color-bg); }
+#header .header-search:focus-within { border-color: var(--color-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 25%, transparent); }
+#header .header-search input { flex: 1; min-width: 0; width: auto; height: 2.125rem; padding: 0 .1rem 0 .6rem; border: 0; border-radius: 0; outline: 0; background: transparent; color: var(--color-text); font: .85rem/1.2 var(--font-body); appearance: none; }
+#header .header-search input::placeholder { color: var(--color-subtle); opacity: 1; }
+#header .header-search input::-webkit-search-cancel-button { display: none; }
+#header .header-search button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.125rem; height: 2.125rem; border: 0; background: transparent; color: var(--color-accent-text); font-size: .8rem; cursor: pointer; }
+#header .header-search button:hover { color: var(--color-link-hover); }
+/* The wide header is a grid: logo, then title over navigation, then the
+   field. The middle column takes the slack, so a long site name or a long
+   menu wraps there instead of running under the field, and the field is
+   centred by the grid on whatever height that column reaches. An absolutely
+   positioned field (top 50%) looked the same on the default menu but reserved
+   no room: with a few more menu items it sat on top of the links. */
+@media (min-width: 1101px) {
+  #header { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(9rem, 13rem); column-gap: 20px; align-items: start; }
+  #header #logo { grid-column: 1; grid-row: 1 / span 2; float: none; margin: 0; }
+  #header #title { grid-column: 2; grid-row: 1; min-width: 0; }
+  #header #nav { grid-column: 2; grid-row: 2; min-width: 0; }
+  /* Rows of a wrapped menu keep a gap; a single row is as tall as before. */
+  #header #nav ul { display: flex; flex-wrap: wrap; row-gap: .6rem; }
+  #header .header-search { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+}
+/* In the collapsed header there is no room for a field, so search is a
+   button beside the menu button: it submits the empty form, which opens the
+   search page with its field focused. As a row inside the menu it took two
+   taps to find, and most readers never opened the menu to look. These rules
+   must follow the base rules above: placed in the earlier 1100px block they
+   lost to them and the field covered the menu button. */
+@media (max-width: 1100px) {
+  #header { grid-template-columns: 50px minmax(0, 1fr) 44px 44px; column-gap: 12px; }
+  #header #nav ul li.icon { grid-column: 4; }
+  #header .header-search { grid-column: 3; grid-row: 1; width: 44px; border: 0; background: none; }
+  #header .header-search:hover { border: 0; }
+  #header .header-search input { display: none; }
+  #header .header-search button { width: 44px; height: 44px; margin: 0; font-size: 1.15rem; }
 }
 #main-content .home-grid-layout { margin-top: 0; }
 /* Standalone pages use the site navigation, not the article reading tools. */
@@ -50,7 +91,7 @@ body.max-width { box-sizing: border-box; width: 100%; max-width: var(--site-widt
 .account-heading h1 { margin: 0; }
 .account-heading-actions form { margin: 0; }
 .account-heading-actions :is(a,button) { display: inline-flex; align-items: center; min-height: 44px; }
-.account-heading-actions button { border: 0; padding: .4rem .6rem; background: transparent; color: var(--color-accent); font: inherit; cursor: pointer; }
+.account-heading-actions button { border: 0; padding: .4rem .6rem; background: transparent; color: var(--color-accent-text); font: inherit; cursor: pointer; }
 .account-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; margin: 1.25rem 0; align-items: start; }
 .account-column { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .account-settings .account-card { padding: 1rem; border-radius: 4px; }
@@ -87,9 +128,9 @@ body.max-width { box-sizing: border-box; width: 100%; max-width: var(--site-widt
 .home-top-content > :first-child { margin-top: 0; }
 /* Series structure is navigation, not part of the Markdown prose. */
 .book-section, .book-navigation { margin-block: 2rem; padding-top: 1rem; border-top: 1px dotted color-mix(in srgb, var(--color-text) 25%, transparent); }
-.book-section > h2 { margin: 0 0 .5rem; font-size: 1rem; line-height: 1.5; color: var(--color-accent); }
+.book-section > h2 { margin: 0 0 .5rem; font-size: 1rem; line-height: 1.5; color: var(--color-accent-text); }
 .book-section > .book-chapter-list { margin-block: 0; }
-.book-navigation .book-context { flex: 0 0 auto; font-size: .8rem; color: var(--color-accent); }
+.book-navigation .book-context { flex: 0 0 auto; font-size: .8rem; color: var(--color-accent-text); }
 .book-navigation > h2 { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .75rem; margin: 0; font-size: 1rem; line-height: 1.5; }
 .book-navigation > h2 a { min-width: 0; overflow-wrap: anywhere; }
 .book-navigation .book-neighbors { display: block; margin: .5rem 0 0; padding: 0; list-style: none; }
@@ -105,7 +146,7 @@ body.max-width { box-sizing: border-box; width: 100%; max-width: var(--site-widt
 #reply-list .comment-entry .gravatar img { aspect-ratio: 1; }
 .comment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; margin-top: .25rem; }
 .comment-actions :is(.comment-reply-btn, .comment-thread-link) { display: inline-flex; align-items: center; min-height: 28px; margin: 0; padding: 0; border: 0; background: none; color: var(--color-text); font: inherit; font-size: .8rem; line-height: 1.5; text-decoration: none; }
-.comment-actions :is(.comment-reply-btn, .comment-thread-link):hover { color: var(--color-accent); text-decoration: underline; text-underline-offset: 3px; }
+.comment-actions :is(.comment-reply-btn, .comment-thread-link):hover { color: var(--color-accent-text); text-decoration: underline; text-underline-offset: 3px; }
 .comment-actions :is(.comment-reply-btn, .comment-thread-link):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 @media (pointer: coarse), (max-width: 500px) { .comment-actions :is(.comment-reply-btn, .comment-thread-link) { min-height: 44px; } }
 @media (max-width: 500px) { #reply-list .child-node { margin-left: 1rem; border-left: 1px solid var(--color-muted); padding-left: .5rem; } }

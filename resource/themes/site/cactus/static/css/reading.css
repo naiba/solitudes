@@ -43,14 +43,14 @@
 .article-revisions summary::-webkit-details-marker { display: none; }
 .article-revisions summary::after { content: ""; flex-shrink: 0; width: .45rem; height: .45rem; margin-left: auto; border-right: 1.5px solid var(--color-accent); border-bottom: 1.5px solid var(--color-accent); transform: rotate(-45deg); }
 .article-revisions[open] summary::after { transform: rotate(45deg); }
-.article-revisions summary:hover { color: var(--color-accent); background-color: color-mix(in srgb, var(--color-accent) 6%, transparent); }
+.article-revisions summary:hover { color: var(--color-accent-text); background-color: color-mix(in srgb, var(--color-accent) 6%, transparent); }
 .article-revisions .revision-count { color: var(--color-muted); font-weight: 400; }
 .article-revisions nav { display: flex; flex-wrap: wrap; gap: .25rem .5rem; box-sizing: border-box; max-height: 9.5rem; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--color-accent) transparent; scroll-padding-block: .375rem; padding: .375rem; margin-left: -.375rem; }
 .article-revisions nav a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 .5rem; border: 1px solid var(--reader-border); border-radius: 3px; color: var(--color-text); }
 .article-revision-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; }
 .article-revision-notice > span { padding: .5rem 0; }
-.article-revision-notice > a { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; color: var(--color-accent); }
-.article-revisions a:hover, .article-revision-notice a:hover { color: var(--color-accent); text-decoration: underline; text-underline-offset: .2em; }
+.article-revision-notice > a { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; color: var(--color-accent-text); }
+.article-revisions a:hover, .article-revision-notice a:hover { color: var(--color-accent-text); text-decoration: underline; text-underline-offset: .2em; }
 .article-revisions :is(summary, a):focus-visible, .article-revision-notice a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 
 /* Leave breathing room without shrinking small originals or inline icons. */

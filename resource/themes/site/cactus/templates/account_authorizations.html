@@ -2,7 +2,7 @@
 {{template "site/header" .}}
 {{template "site/menu" .}}
 <main id="main-content" class="account-authorizations account-center ">
-  <p><a href="/account">← {{.Tr.T "my_account"}}</a></p>
+  <p class="account-back"><a href="/account">{{.Tr.T "my_account"}}</a></p>
   <h1 class="page-title">{{.Tr.T "authorized_applications"}}</h1>
   <p>{{.Tr.T "authorized_apps_hint"}}</p>
   <p class="authorization-hint">{{.Tr.T "revoke_application_hint"}}</p>

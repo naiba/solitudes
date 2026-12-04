@@ -57,7 +57,7 @@
             <div class="article-byline" data-testid="article-byline">
             <div class="meta" data-testid="article-meta">
                 <span class="author">
-                    {{if .Data.article.Author.ID}}<a href="/users/{{.Data.article.Author.ID}}" rel="author" data-testid="article-author-link">{{.Data.article.Author.Nickname}}</a>{{else}}<span>{{.Data.article.Author.Nickname}}</span>{{end}}
+                    {{if .Data.article.Author.ID}}<img class="author-avatar" src="{{generatedAvatarURL .Data.article.Author.ID}}" alt="" width="24" height="24"><a href="/users/{{.Data.article.Author.ID}}" rel="author" data-testid="article-author-link">{{.Data.article.Author.Nickname}}</a>{{else}}<span>{{.Data.article.Author.Nickname}}</span>{{end}}
                 </span>
                 {{if and .Data.article.UpdatedBy.ID (.Data.article.UpdatedAt.After .Data.article.CreatedAt)}}<span class="article-updated-by" data-testid="article-updated-by">{{.Tr.T "last_edited_by"}} <a href="/users/{{.Data.article.UpdatedBy.ID}}">{{.Data.article.UpdatedBy.Nickname}}</a></span>{{end}}
                 <div class="postdate">
@@ -66,6 +66,7 @@
                     {{if ne (tf .Data.article.CreatedAt "2006-01-02") (tf .Data.article.UpdatedAt "2006-01-02")}}
                     <span class="postdate-item">{{.Tr.T "updated_at"}}: <time datetime="{{iso8601 .Data.article.UpdatedAt}}">{{tf .Data.article.UpdatedAt (.Tr.T "date_format")}}</time></span>
                     {{end}}
+                    {{if readingMinutes .Data.article.Content}}<span class="postdate-item reading-time" data-testid="article-reading-time">{{.Tr.T "reading_minutes" (int2str (readingMinutes .Data.article.Content))}} · {{.Tr.T "reading_words" (int2str (readingWords .Data.article.Content))}}</span>{{end}}
                     <span class="postdate-item"><small>v{{.Data.article.Version}}</small>
                     {{if .Data.article.ReadNum}}
                     ·
@@ -94,7 +95,7 @@
         <aside class="article-revision-notice" data-testid="article-revision-notice" aria-label="{{.Tr.T "article_history"}}">
             <span>{{.Tr.T "has_new_version" (.Data.article.Version|uint2str)}}</span>
             <a href="/{{pathEscape .Data.article.Slug}}/compare/v{{.Data.article.Version}}...v{{.Data.article.NewVersion}}" data-testid="article-compare-link">{{.Tr.T "compare_revisions"}}</a>
-            <a href="/{{pathEscape .Data.article.Slug}}" data-testid="article-latest-version">{{.Tr.T "article_latest_version" (.Data.article.NewVersion|uint2str)}} <span aria-hidden="true">→</span></a>
+            <a href="/{{pathEscape .Data.article.Slug}}" data-testid="article-latest-version">{{.Tr.T "article_latest_version" (.Data.article.NewVersion|uint2str)}}</a>
         </aside>
         {{else if and .Data.can_read_history (gt .Data.article.Version 1)}}
         {{$versions := .Data.article.PreviousVersions}}
@@ -113,17 +114,39 @@
             {{template "site/article_chapters" (dict "article" .Data.article "tr" .Tr "Conf" $.Conf "Queries" $.Queries)}}
         </section>
         {{end}}
+        {{/* Who wrote it, where the piece ends: a face, a name and a line about them. */}}
+        {{if .Data.article.Author.ID}}
+        <aside class="author-card" data-testid="article-author-card" aria-label="{{.Tr.T "about_author"}}">
+            <img class="author-card-avatar" src="{{generatedAvatarURL .Data.article.Author.ID}}" alt="" width="56" height="56" loading="lazy">
+            <div class="author-card-body">
+                <p class="author-card-label">{{.Tr.T "about_author"}}</p>
+                <a class="author-card-name" href="/users/{{.Data.article.Author.ID}}">{{.Data.article.Author.Nickname}}</a>
+                {{if .Data.article.Author.Bio}}<p class="author-card-bio">{{profileBio .Data.article.Author.Bio}}</p>{{end}}
+            </div>
+        </aside>
+        {{end}}
+        {{/* Where to go when the piece ends. The reading menu has the same two
+             links as arrows at the top of the page, which is the wrong end. A
+             chapter is led on by its book instead (below). */}}
+        {{if and (not .Data.article.Book) (or .Data.article.SibilingArticle.Prev.ID .Data.article.SibilingArticle.Next.ID)}}
+        <nav class="article-neighbors" aria-label="{{.Tr.T "posts"}}" data-testid="article-neighbors">
+            <ul class="book-neighbors">
+                {{if .Data.article.SibilingArticle.Prev.ID}}<li><a rel="prev" href="/{{pathEscape .Data.article.SibilingArticle.Prev.Slug}}" data-testid="article-neighbor-previous"><span class="book-direction">{{.Tr.T "previous_post"}}</span><span>{{.Data.article.SibilingArticle.Prev.Title}}</span></a></li>{{end}}
+                {{if .Data.article.SibilingArticle.Next.ID}}<li><a rel="next" href="/{{pathEscape .Data.article.SibilingArticle.Next.Slug}}" data-testid="article-neighbor-next"><span class="book-direction">{{.Tr.T "next_post"}}</span><span>{{.Data.article.SibilingArticle.Next.Title}}</span></a></li>{{end}}
+            </ul>
+        </nav>
+        {{end}}
         {{if .Data.article.Book}}
         <nav class="book-navigation" aria-labelledby="book-parent-title" data-testid="book-navigation">
             <h2 id="book-parent-title"><span class="book-context">{{.Tr.T "book_context"}}</span><a href="/{{pathEscape .Data.article.Book.Slug}}" data-testid="book-parent" aria-label="{{.Tr.T "back_to_book"}}: {{.Data.article.Book.Title}}">{{.Data.article.Book.Title}}</a></h2>
             {{if or .Data.article.SibilingArticle.Prev.ID .Data.article.SibilingArticle.Next.ID}}
             <ul class="book-neighbors">
                 {{if .Data.article.SibilingArticle.Prev.ID}}<li class="book-previous"><a
-                        href="/{{pathEscape .Data.article.SibilingArticle.Prev.Slug}}" data-testid="book-previous"><span class="book-direction"><span aria-hidden="true">← </span>{{.Tr.T "prev_chapter"}}</span><span>{{.Data.article.SibilingArticle.Prev.Title}}</span></a>
+                        href="/{{pathEscape .Data.article.SibilingArticle.Prev.Slug}}" data-testid="book-previous"><span class="book-direction">{{.Tr.T "prev_chapter"}}</span><span>{{.Data.article.SibilingArticle.Prev.Title}}</span></a>
                 </li>
                 {{end}}
                 {{if .Data.article.SibilingArticle.Next.ID}}<li class="book-next"><a
-                        href="/{{pathEscape .Data.article.SibilingArticle.Next.Slug}}" data-testid="book-next"><span class="book-direction"><span aria-hidden="true">→ </span>{{.Tr.T "next_chapter"}}</span><span>{{.Data.article.SibilingArticle.Next.Title}}</span></a>
+                        href="/{{pathEscape .Data.article.SibilingArticle.Next.Slug}}" data-testid="book-next"><span class="book-direction">{{.Tr.T "next_chapter"}}</span><span>{{.Data.article.SibilingArticle.Next.Title}}</span></a>
                 </li>
                 {{end}}
             </ul>
@@ -144,8 +167,11 @@
 {{/* Encode the inner path first; html/template escapes the complete return_to query value once. */}}
 {{if .Account}}<p class="comment-identity">{{.Tr.T "comment_as"}} <a href="/users/{{.Account.ID}}">{{.Account.Nickname}}</a> · {{.Tr.T "verified_member"}}</p>{{else}}<div class="comment-identity comment-guest-prompt"><p>{{.Tr.T "guest_comment_hint"}}</p><div class="comment-auth-actions"><a class="comment-auth-login" href="/login?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-sign-in">{{.Tr.T "sign_in"}}</a><a class="comment-auth-register" href="/register?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-register">{{.Tr.T "create_account"}}</a></div></div>{{end}}
         <label for="id_content" class="sr-only">{{.Tr.T "comment_content"}}</label>
-        <textarea cols="40" rows="6" id="id_content" data-testid="comment-content"
-            placeholder='{{.Tr.T "comment_reply_notification_hint"}}'></textarea>
+        {{/* How replies are notified stays readable while typing; as the
+             field's placeholder it vanished with the first keystroke. */}}
+        <p class="comment-form-hint" id="comment-reply-hint">{{.Tr.T "comment_reply_notification_hint"}}</p>
+        <textarea cols="40" rows="6" id="id_content" data-testid="comment-content" aria-describedby="comment-reply-hint"
+            placeholder='{{.Tr.T "comment_content"}}'></textarea>
         {{if .Account}}
         <input type="hidden" maxlength="64" id="id_nickname">
         {{else}}

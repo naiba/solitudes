@@ -76,7 +76,7 @@
     return document.getElementById(id);
   }
   const items = links.map(link => ({ link, heading: headingFor(link) })).filter(item => item.heading);
-  const wide = window.matchMedia('(min-width: 1440px)');
+  const wide = window.matchMedia('(min-width: 1300px)'); // the same width at which reading.css moves the contents into the margin
   const progress = toc.querySelector('progress');
   const label = toc.querySelector('.reader-progress-label');
   let scheduled = false;

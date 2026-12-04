@@ -16,7 +16,7 @@
 .journal-masthead p { color: var(--muted); font-size: .88rem; margin: .75rem 0 0; }
 .journal-tools { display: flex; flex-direction: column; align-items: end; gap: .5rem; flex: 0 1 16rem; }
 .journal-subscribe { font-size: .8rem; min-height: 32px; display: inline-flex; align-items: center; gap: .4rem; }
-.journal-tools .home-search-form { display: flex; margin: 0; width: 100%; border-bottom: 1px solid var(--border); }
+.journal-tools .home-search-form { display: flex; margin: 0; width: 100%; border-bottom: 1px solid var(--field-border); }
 .journal-tools .search-input { min-width: 0; width: 100%; border: 0; padding: .5rem 0; font-size: .85rem; background: transparent; border-radius: 0; }
 .journal-tools button { flex: none; min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--text); cursor: pointer; }
 .section-label { font-size: .75rem; letter-spacing: .12em; }
@@ -66,6 +66,11 @@
 .journal-community .home-comment-excerpt { margin: 0; color: var(--text); font-size: .9rem; line-height: 1.65; -webkit-line-clamp: 3; }
 .journal-community .home-comment-excerpt:hover { color: var(--accent); }
 .journal-community .home-comment-byline time { margin-left: 0; }
+/* One line: a long name gives way with an ellipsis. Wrapping put the date on
+   a line of its own, opened by its separator dot. */
+.journal-community .home-comment-byline { flex-wrap: nowrap; min-width: 0; }
+.journal-community .home-comment-byline > :first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.journal-community .home-comment-byline > :not(:first-child) { flex: none; }
 .journal-community .home-comment-byline time::before { content: "\00b7"; margin-right: .35rem; }
 /* Members run on as compact name-and-role units: fixed columns pulled short
    names and their badges apart. */

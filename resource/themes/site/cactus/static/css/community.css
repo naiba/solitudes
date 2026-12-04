@@ -8,7 +8,7 @@
 }
 .reader-circle-intro { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem 1rem; padding:.5rem 0; border:0; background:none; }
 .reader-circle-intro p { margin:.25rem 0; font-size:.85rem; line-height:1.5; color:var(--community-muted); }
-.reader-circle-intro .circle-join { display:inline-flex; align-items:center; min-height:44px; padding:.25rem 0; color:var(--color-accent); font-size:.85rem; font-weight:700; text-decoration:none; }
+.reader-circle-intro .circle-join { display:inline-flex; align-items:center; min-height:44px; padding:.25rem 0; color:var(--color-accent-text); font-size:.85rem; font-weight:700; text-decoration:none; }
 .reader-circle-layout { display:block; }
 .reader-circle section { margin-top:1.25rem; }
 .circle-section-heading, .reader-circle-members .circle-section-heading { display:flex; align-items:baseline; flex-wrap:wrap; gap:.2rem .75rem; margin-bottom:.4rem; }
@@ -28,10 +28,12 @@
    and the date they joined, set in columns so the eye can run down any of
    them. Cards are how the journal theme introduces people. */
 .reader-circle-members { display:block; min-width:0; border:0; padding:0; }
-.reader-cards { display:grid; grid-template-columns:minmax(11rem,max-content) max-content minmax(0,1fr) max-content; column-gap:1rem; margin:.25rem 0 0; padding:0; list-style:none; }
+.reader-cards { display:grid; grid-template-columns:minmax(11rem,max-content) minmax(6.5rem,max-content) minmax(0,1fr) max-content; column-gap:1rem; margin:.25rem 0 0; padding:0; list-style:none; }
 /* Rows share the list's columns, so a role sits right after its name and the
-   bios still start on one edge whatever the longest name is. The name column
-   has a floor so the two member lists usually line up with each other too. */
+   bios still start on one edge whatever the longest name is. The name and
+   role columns both have a floor so the two member lists line up with each
+   other: with a content-sized role column the list that held an
+   "Administrator" started its bios further right than the one below it. */
 .reader-card { display:grid; grid-column:1 / -1; grid-template-columns:subgrid; align-items:baseline; min-width:0; padding:.1rem 0; overflow-wrap:anywhere; }
 @supports not (grid-template-columns:subgrid) {
   .reader-cards { display:block; }
@@ -52,7 +54,7 @@
 .public-profile { margin:0 auto 4rem; overflow-wrap:anywhere; }
 .public-profile-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem 1rem; }
 .public-profile-toolbar a { display:inline-flex; align-items:center; gap:.4rem; min-height:44px; font-size:.85rem; text-decoration:none; background-image:none; }
-.public-profile-toolbar .public-profile-back { color:var(--color-accent); }
+.public-profile-toolbar .public-profile-back { color:var(--color-accent-text); }
 .public-profile-toolbar .public-profile-edit { color:var(--color-text); font-weight:700; }
 .public-profile-toolbar a:hover { text-decoration:underline; text-underline-offset:3px; }
 .public-profile-header { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.35rem .85rem; align-items:start; padding:.25rem 0 1rem; }
@@ -72,7 +74,7 @@
 .public-profile-replies p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; margin:0; }
 .public-profile-reply-source { overflow:hidden; color:var(--community-muted); font-size:.8rem; line-height:1.5; text-overflow:ellipsis; white-space:nowrap; }
 .public-profile-reply-source a { color:inherit; }
-.public-profile-reply-source a:hover { color:var(--color-accent); }
+.public-profile-reply-source a:hover { color:var(--color-accent-text); }
 .public-profile-empty { margin:0; color:var(--community-muted); font-size:.8rem; }
 .public-profile-pagination { justify-content:space-between; }
 .account-settings .account-summary { margin:.5rem 0 .75rem; font-size:.85rem; line-height:1.5; }
@@ -145,7 +147,7 @@
 }
 @media (max-width:540px) {
   .circle-feed-list .circle-feed-item { grid-template-columns:minmax(0,1fr); gap:.1rem; }
-  .circle-log-date { font-size:.7rem; }
+  .circle-log-date { font-size:.75rem; }
 }
 
 .account-avatar { width:2rem; height:2rem; flex:none; object-fit:contain; }
@@ -164,7 +166,7 @@
 :is(.search-page, .error-page) #search .search-input { flex:1; min-width:0; width:auto; }
 .error-page #search .search-input, .error-page #search .base-button { min-height:44px; font-size:.95rem; }
 .archive-page #posts .archive-year { display:grid; grid-template-columns:4rem minmax(0,1fr); gap:1rem; padding:.75rem 0; border-top:1px dotted color-mix(in srgb,var(--color-text) 18%,transparent); }
-.archive-page #posts .archive-year h2 { margin:.3rem 0; color:var(--color-accent); font-size:1rem; font-weight:700; font-variant-numeric:tabular-nums; }
+.archive-page #posts .archive-year h2 { margin:.3rem 0; color:var(--color-accent-text); font-size:1rem; font-weight:700; font-variant-numeric:tabular-nums; }
 .archive-page #posts .post-list { display:block; margin:0; }
 .archive-page #posts .post-list .post-item { margin:0 0 .65rem; }
 .archive-page #posts .post-title-row { font-size:.95rem; }
@@ -194,7 +196,6 @@
    forms short while the DOM remains in the natural label/input reading order. */
 #main-content.auth-entry { max-width:34rem; margin-bottom:2rem; }
 .auth-entry .auth-card { padding-bottom:0; }
-.auth-entry .auth-eyebrow { display:none; }
 .auth-entry .auth-card h1 { border-bottom:1px dotted color-mix(in srgb,currentColor 25%,transparent); padding-bottom:.65rem; }
 .auth-entry .auth-card form { grid-template-columns:6rem minmax(0,1fr); gap:.5rem .75rem; align-items:center; margin-top:.85rem; }
 .auth-entry .auth-card form > label:not(.auth-check) { margin:0; }
@@ -219,7 +220,7 @@
 .account-settings .account-workspace { display:flex; align-items:center; flex-wrap:wrap; gap:0 1rem; margin:.5rem 0 .75rem; padding:0; font-size:.85rem; line-height:1.5; }
 .account-settings .account-workspace strong { font-weight:400; color:var(--community-muted); }
 .account-settings .account-workspace div { display:flex; flex-wrap:wrap; margin:0; }
-.account-settings .account-workspace a { display:inline-flex; align-items:center; min-height:44px; color:var(--color-accent); text-decoration:none; background-image:none; }
+.account-settings .account-workspace a { display:inline-flex; align-items:center; min-height:44px; color:var(--color-accent-text); text-decoration:none; background-image:none; }
 .account-settings .account-workspace a + a { margin-left:.9rem; padding-left:.9rem; background:linear-gradient(var(--color-accent),var(--color-accent)) left center / 1px 1em no-repeat; }
 .account-settings .account-workspace a:hover { text-decoration:underline; text-underline-offset:3px; }
 
@@ -253,5 +254,28 @@
   .home-comment-excerpt { padding-block: 3px; }
   :is(.topic-comment-byline, .home-comment-byline, .circle-feed-byline, .topic-entry .post-byline, .topic-inline-actions) a,
   .home-widget-more, .sl-menu > a:last-of-type, .circle-feed-action a { display: inline-flex; align-items: center; min-height: 24px; }
-  .public-profile-list .post-title-row a { display: inline-block; min-height: 24px; }
+  /* A block, and only the title itself: an inline-block takes the baseline of
+     its last line, which hung the date beside the end of a wrapped title, and
+     the same rule used to catch the article link after "On" in a comment row
+     and push it onto a line of its own. */
+  .public-profile-list .post-title-row > a { display: block; min-height: 24px; }
 }
+
+/* ---------------------------------------------------------------------------
+   Links that are not list titles
+   Titles in a dated list are set in the text colour, and that is the default
+   for every link inside the content. A link in a sentence or a utility line
+   has nothing else to mark it, so it takes the accent ink: "New here?
+   Register", "Discovery document" and the way back to the account all read as
+   plain text before.
+   --------------------------------------------------------------------------- */
+.auth-switch a, .account-back a, .account-links a, .account-center > p > a,
+.auth-application a, .authorization-heading a, .account-authorizations .account-card p a,
+.comment-identity > a, .reader-visibility-hint a { color:var(--color-accent-text); }
+.account-back { margin:0 0 .25rem; font-size:.85rem; }
+.account-back a, .account-links a { display:inline-flex; align-items:center; min-height:44px; }
+.account-empty { margin:.25rem 0 0; color:var(--community-muted, var(--color-subtle)); font-size:.9rem; }
+/* How replies are notified, above the field it describes. */
+#reply .comment-form-hint { margin:.5rem 0; color:var(--color-subtle); font-size:.8rem; line-height:1.5; }
+/* An author's name moves to the next line whole rather than breaking in two. */
+.post-title-row .post-author { display:inline-block; max-width:100%; }

@@ -30,7 +30,7 @@
                 {{end}}
             </ul>
         </div>
-        {{else}}
+        {{else if .Data.searched}}
         <p class="folio-muted" style="text-align: center; margin-top: 3rem;">{{.Tr.T "no_search_results"}}</p>
         {{end}}
     </section>
@@ -42,6 +42,8 @@
         var params = new URLSearchParams(window.location.search);
         var w = params.get('w');
         if (w) document.getElementById('search-input').value = w;
+        // Arriving without a query (the search link in the menu) puts the cursor in the field.
+        else document.getElementById('search-input').focus();
         document.title = document.title.replace("#SOL.9527.WORD#", w || '');
     })();
 </script>

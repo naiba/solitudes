@@ -8,13 +8,19 @@
 :root {
   color-scheme: light;
 
-  /* Primary Colors */
-  --color-accent: #2bbc8a;
+  /* Primary Colors. On white the original Cactus mint (#2bbc8a) reads at
+     2.4:1, so the light palette sets it one step deeper (3.1:1) for headings,
+     rules and button fills, and keeps a darker ink (4.9:1) for accent-coloured
+     text below heading size. On the dark sheet the mint already passes. */
+  --color-accent: #22a579;
+  --color-accent-text: #1b7f5d;
+  /* Boundary of text fields and other controls: 3:1 against the sheet. */
+  --color-control-border: #8a8a8a;
   --color-link-hover: #d480aa;
 
   /* Text Colors */
   --color-text: #383838;
-  --color-muted: #8c8c8c;
+  --color-muted: #6b6b6b;
 
   /* Background Colors */
   --color-bg: #fff;
@@ -22,16 +28,18 @@
   --color-footer-nav-bg: #e6e6e6;
 
   /* Theme accent for buttons/UI elements */
-  --theme-accent-color: #2bbc8a;
+  --theme-accent-color: #22a579;
   --theme-accent-contrast: #06251c;
-  --theme-accent-hover: rgba(43, 188, 138, 0.8);
-  --theme-accent-disabled: rgba(43, 188, 138, 0.4);
+  --theme-accent-hover: rgba(34, 165, 121, 0.8);
+  --theme-accent-disabled: rgba(34, 165, 121, 0.4);
   --theme-bg-color: #fff;
 }
 
 :root.dark {
   color-scheme: dark;
   --color-accent: #2bbc8a;
+  --color-accent-text: #2bbc8a;
+  --color-control-border: #74777a;
   --color-link-hover: #d480aa;
   --color-text: #c9cacc;
   --color-muted: #8c8c8c;
@@ -49,6 +57,10 @@
   :root:not(.light) {
     color-scheme: dark;
     --color-accent: #2bbc8a;
+    --color-accent-text: #2bbc8a;
+    --color-control-border: #74777a;
+  --color-accent-text: #2bbc8a;
+  --color-control-border: #74777a;
     --color-link-hover: #d480aa;
     --color-text: #c9cacc;
     --color-muted: #8c8c8c;

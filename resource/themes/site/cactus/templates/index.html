@@ -39,6 +39,8 @@
 {{template "site/menu" .}}
 <main id="main-content">
   <h1 class="sr-only">{{.Conf.Site.SpaceName}}</h1>
+{{/* The page opens by saying what this site is, in the owner's own sentence. */}}
+{{if .Conf.Site.SpaceDesc}}<p class="home-intro-lead" data-testid="home-intro-lead">{{.Conf.Site.SpaceDesc}}</p>{{end}}
 {{ $top := index .Theme "cactus.hometopcontent" }}
 {{if $top}}
 <section class="home-top-content" data-testid="home-top-content">
@@ -48,15 +50,24 @@
   <!-- Independent columns avoid stretching short widgets to article height. -->
   <div class="home-grid-layout">
     <div class="home-column home-primary">
-    <div class="home-search-section">
-      {{template "site/search_form" .}}
-    </div>
-    
     <div class="home-articles-section">
       <div class="h1 sl-menu">
         <a href="https://{{.Conf.Site.Domain}}/posts/">{{.Tr.T "writing"}}</a>
-        <a href="https://{{.Conf.Site.Domain}}/posts/">{{.Tr.T "view_more"}} <span aria-hidden="true">➤</span></a>
+        <a href="https://{{.Conf.Site.Domain}}/posts/">{{.Tr.T "view_more"}}</a>
       </div>
+      {{/* The newest piece is introduced, not only listed: its opening lines,
+           how long it takes, and its first picture when it has one. The rest
+           stay the plain dated list. */}}
+      {{if $articles}}{{$lead := index $articles 0}}{{$cover := firstImage $lead.Content ""}}
+      <article class="home-lead{{if $cover}} home-lead-pictured{{end}}" data-testid="home-lead">
+        {{if $cover}}<a class="home-lead-cover" href="/{{pathEscape $lead.Slug}}" tabindex="-1" aria-hidden="true"><img src="{{$cover}}" alt="" loading="lazy" decoding="async" data-testid="home-lead-cover"></a>{{end}}
+        <div class="home-lead-body">
+          <h3 class="home-lead-title"><a data-testid="article-list-link" href="/{{pathEscape $lead.Slug}}">{{$lead.Title}}</a></h3>
+          {{if $lead.Content}}<p class="home-lead-excerpt">{{mdExcerpt $lead.Content 170}}</p>{{end}}
+          <p class="home-lead-meta">{{if $lead.Author.Nickname}}{{if $lead.Author.ID}}<a class="post-author" href="/users/{{$lead.Author.ID}}" rel="author" data-testid="article-author-link">{{$lead.Author.Nickname}}</a>{{else}}<span class="post-author">{{$lead.Author.Nickname}}</span>{{end}}{{end}}<time datetime="{{iso8601 $lead.CreatedAt}}" title="{{tf $lead.CreatedAt (.Tr.T "date_format")}}">{{tf $lead.CreatedAt "2006-01-02"}}</time>{{if readingMinutes $lead.Content}}<span>{{.Tr.T "reading_minutes" (int2str (readingMinutes $lead.Content))}}</span>{{end}}</p>
+        </div>
+      </article>
+      {{end}}
       <ul class="post-list">
         {{if not $articles}}
         <li class="post-item">
@@ -65,9 +76,9 @@
           </span>
         </li>
         {{else}}
-        {{range $article := $articles}}
+        {{range $index, $article := $articles}}{{if $index}}
         {{template "site/article_list_entry" (dict "article" $article "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}
-        {{end}}
+        {{end}}{{end}}
         {{end}}
       </ul>
     </div>
@@ -75,7 +86,7 @@
     <div class="home-topics-section">
       <div class="h1 sl-menu">
         <a href="https://{{.Conf.Site.Domain}}/tags/Topic/">{{.Tr.T "topic"}}</a>
-        <a href="https://{{.Conf.Site.Domain}}/tags/Topic/">{{.Tr.T "view_more"}} <span aria-hidden="true">➤</span></a>
+        <a href="https://{{.Conf.Site.Domain}}/tags/Topic/">{{.Tr.T "view_more"}}</a>
       </div>
       <ul class="post-list">
         {{range $topics}}
@@ -98,12 +109,12 @@
       <h2 class="h1">{{.Tr.T "recent_comments"}}</h2>
       <ul class="home-comments-list fill-rows" role="list">{{range $comments}}<li data-testid="home-recent-comment">
         <div class="home-comment-byline">{{if .AccountID}}<a href="/users/{{.AccountID}}" data-testid="home-comment-author">{{.Nickname}}</a>{{else}}<span>{{.Nickname}}</span>{{end}}<span class="comment-role role-{{.Role}}">{{if eq .Role "admin"}}{{$.Tr.T "role_admin"}}{{else if eq .Role "editor"}}{{$.Tr.T "role_editor"}}{{else if eq .Role "user"}}{{$.Tr.T "role_user"}}{{else}}{{$.Tr.T "role_guest"}}{{end}}</span><time datetime="{{iso8601 .CreatedAt}}" title="{{tf .CreatedAt ($.Tr.T "date_format")}}">{{tf .CreatedAt "2006-01-02"}}</time></div>
-        <a class="home-comment-excerpt" href="/{{pathEscape .ArticleSlug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="home-comment-link">{{substr .Content 0 160}}</a>
+        <a class="home-comment-excerpt" href="/{{pathEscape .ArticleSlug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="home-comment-link">{{clip .Content 160}}</a>
         <span class="home-comment-context">{{$.Tr.T "comment_on"}} {{.ArticleTitle}}</span>
       </li>{{end}}</ul>
     </section>{{end}}
     <section class="reader-circle-home" data-testid="reader-circle-home">
-      <div class="h1 sl-menu home-community-heading"><a href="/readers/">{{.Tr.T "reader_circle"}}</a><a class="home-widget-more" href="/readers/" data-testid="reader-circle-more">{{.Tr.T "view_more"}} <span aria-hidden="true">➤</span></a></div>
+      <div class="h1 sl-menu home-community-heading"><a href="/readers/">{{.Tr.T "reader_circle"}}</a><a class="home-widget-more" href="/readers/" data-testid="reader-circle-more">{{.Tr.T "view_more"}}</a></div>
       <p>{{.Tr.T "reader_circle_home_intro"}}</p>
       {{if $readers}}<ul class="reader-home-list">{{range $readers}}<li><a href="/users/{{.ID}}" data-testid="reader-circle-member" title="{{.Nickname}}">{{.Nickname}}</a><span class="comment-role role-{{.Role}}">{{if eq .Role "admin"}}{{$.Tr.T "role_admin"}}{{else if eq .Role "editor"}}{{$.Tr.T "role_editor"}}{{else}}{{$.Tr.T "role_user"}}{{end}}</span></li>{{end}}</ul>{{else}}<p>{{.Tr.T "reader_circle_empty"}}</p>{{end}}
     </section>

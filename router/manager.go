@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -79,12 +80,13 @@ func manager(writer http.ResponseWriter, httpRequest *http.Request) error {
 	runtime.ReadMemStats(&m)
 
 	return renderPage(writer, httpRequest, http.StatusOK, "admin/index", injectSiteData(writer, httpRequest, viewData{
-		"overview":           overview,
-		"title":              requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator).T("dashboard"),
-		"articleNum":         articleNum,
-		"commentNum":         commentNum,
-		"lastArticlePublish": fmt.Sprintf("%.2f", time.Since(lastArticle.CreatedAt).Hours()/24),
-		"lastComment":        fmt.Sprintf("%.2f", time.Since(lastComment.CreatedAt).Hours()/24),
+		"overview":   overview,
+		"title":      requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator).T("dashboard"),
+		"articleNum": articleNum,
+		"commentNum": commentNum,
+		// Whole days: "0.01 days since the last post" told nobody anything.
+		"lastArticlePublish": strconv.Itoa(int(time.Since(lastArticle.CreatedAt).Hours() / 24)),
+		"lastComment":        strconv.Itoa(int(time.Since(lastComment.CreatedAt).Hours() / 24)),
 		"tagNum":             tn.Count,
 		"rssSubscriberCount": rssSubscriberCount,
 		"rssSubscribers":     rssSubscribers,

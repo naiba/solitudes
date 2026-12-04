@@ -38,7 +38,10 @@
 <main id="main-content" class="folio-journal">
     <header class="journal-masthead" data-testid="folio-masthead">
         <div><h1>{{.Conf.Site.SpaceName}}</h1>{{if .Conf.Site.SpaceDesc}}<p>{{.Conf.Site.SpaceDesc}}</p>{{end}}</div>
+        {{/* The line a paper prints under its name: when this edition is from,
+             how to take it, and where to look something up. */}}
         <div class="journal-tools">
+            {{if $articles}}<p class="journal-edition">{{.Tr.T "folio_latest_edition"}} <time datetime="{{iso8601 (index $articles 0).CreatedAt}}">{{tf (index $articles 0).CreatedAt (.Tr.T "date_format")}}</time></p>{{end}}
             <a class="journal-subscribe" href="/feed/rss"><i class="fa-solid fa-rss" aria-hidden="true"></i> {{.Tr.T "folio_subscribe"}}</a>
             <form action="/search/" method="get" class="home-search-form" role="search">
                 <label for="home-search-input" class="sr-only">{{.Tr.T "search"}}</label>
@@ -53,14 +56,21 @@
     {{if $articles}}
     {{$featured := index $articles 0}}
 {{$pool := .Queries.Articles "reads" 10 "without_tag" "Topic" "template" "1" "exclude" $featured.ID}}
-{{$picks := randomIndices (len $pool) 2}}
+{{/* A lead that runs with its picture stands taller, so the column beside it
+     carries four stories instead of two and ends near the same line. */}}
+{{$cover := firstImage $featured.Content ""}}
+{{$pickCount := 2}}{{if $cover}}{{$pickCount = 4}}{{end}}
+{{$picks := randomIndices (len $pool) $pickCount}}
     <section class="home-grid journal-front{{if not $picks}} journal-front-single{{end}}" aria-label="{{.Tr.T "folio_frontpage"}}" data-testid="folio-frontpage">
-        <article class="hero-featured" data-testid="folio-story" data-story-slug="{{$featured.Slug}}">
+        <article class="hero-featured{{if $cover}} hero-pictured{{end}}" data-testid="folio-story" data-story-slug="{{$featured.Slug}}">
+            {{/* The lead runs with its picture when the piece has one. */}}
+            {{if $cover}}<a class="hero-cover" href="/{{pathEscape $featured.Slug}}" tabindex="-1" aria-hidden="true"><img src="{{$cover}}" alt="" decoding="async" data-testid="folio-lead-cover"></a>{{end}}
             <span class="section-label">{{.Tr.T "folio_lead_story"}}</span>
             <h2 class="hero-title"><a href="/{{pathEscape $featured.Slug}}">{{$featured.Title}}</a></h2>
             <div class="hero-meta">
                 {{if $featured.Author.Nickname}}{{if $featured.Author.ID}}<a href="/users/{{$featured.Author.ID}}" rel="author" data-testid="article-author-link">{{$featured.Author.Nickname}}</a>{{else}}<span>{{$featured.Author.Nickname}}</span>{{end}}{{end}}
                 <time datetime="{{iso8601 $featured.CreatedAt}}">{{tf $featured.CreatedAt (.Tr.T "date_format")}}</time>
+                {{if readingMinutes $featured.Content}}<span class="reading-time">{{.Tr.T "reading_minutes" (int2str (readingMinutes $featured.Content))}}</span>{{end}}
             </div>
             {{if $featured.Content}}<p class="hero-excerpt">{{mdExcerpt $featured.Content 240}}</p>{{end}}
             <a class="journal-read-link" href="/{{pathEscape $featured.Slug}}">{{.Tr.T "folio_read_story"}} <span aria-hidden="true">↗</span></a>
@@ -103,7 +113,7 @@
         <section class="journal-department home-comments" data-testid="home-recent-comments" aria-labelledby="journal-comments-title">
             <div class="journal-department-label"><h3 id="journal-comments-title" class="section-label">{{.Tr.T "recent_comments"}}</h3></div>
             <ul class="home-comments-list" role="list">{{range $comments}}<li data-testid="home-recent-comment">
-                <a class="home-comment-excerpt" href="/{{pathEscape .ArticleSlug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="home-comment-link">{{substr .Content 0 160}}</a>
+                <a class="home-comment-excerpt" href="/{{pathEscape .ArticleSlug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="home-comment-link">{{clip .Content 160}}</a>
                 <div class="home-comment-byline">{{if .AccountID}}<a href="/users/{{.AccountID}}" data-testid="home-comment-author">{{.Nickname}}</a>{{else}}<span>{{.Nickname}}</span>{{end}}<span class="comment-role role-{{.Role}}">{{if eq .Role "admin"}}{{$.Tr.T "role_admin"}}{{else if eq .Role "editor"}}{{$.Tr.T "role_editor"}}{{else if eq .Role "user"}}{{$.Tr.T "role_user"}}{{else}}{{$.Tr.T "role_guest"}}{{end}}</span><time datetime="{{iso8601 .CreatedAt}}">{{tf .CreatedAt ($.Tr.T "date_format")}}</time></div>
                 <span class="home-comment-context">{{$.Tr.T "comment_on"}} {{.ArticleTitle}}</span>
             </li>{{end}}</ul>

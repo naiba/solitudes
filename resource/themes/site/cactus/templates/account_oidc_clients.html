@@ -2,12 +2,12 @@
 {{template "site/header" .}}
 {{template "site/menu" .}}
 <main id="main-content" class="account-clients account-center">
-  <p><a href="/account">← {{.Tr.T "my_account"}}</a></p>
+  <p class="account-back"><a href="/account">{{.Tr.T "my_account"}}</a></p>
   <h1 class="page-title">{{.Tr.T "provider_external_apps"}}</h1>
   <p>{{.Tr.T "owned_clients_hint"}}</p>
   <p class="client-usage-hint">{{.Tr.T "client_usage_hint"}}</p>
   <p>{{.Tr.T "oidc_issuer"}}: <code>{{.Data.issuer}}</code></p>
-  <p><a href="{{.Data.issuer}}/.well-known/openid-configuration">{{.Tr.T "discovery_document"}}</a></p>
+  <p class="account-links"><a href="{{.Data.issuer}}/.well-known/openid-configuration">{{.Tr.T "discovery_document"}}</a></p>
   <div class="account-grid">
     <details class="account-card client-create"><summary>{{.Tr.T "create_client"}}</summary>
       <form action="/account/oidc/clients" method="post" data-testid="oidc-client-form">
@@ -27,6 +27,7 @@
       </form>
     </details>
     <section class="account-card" id="clients"><h2>{{.Tr.T "manage_clients"}}</h2>
+      {{if not .Data.clients}}<p class="account-empty" data-testid="account-clients-empty">{{.Tr.T "no_owned_clients"}}</p>{{end}}
       <ul>{{range .Data.clients}}<li data-testid="account-client-row"><strong>{{.Name}}</strong> · <code>{{.ID}}</code>{{if .HomepageURL}} · <a href="{{.HomepageURL}}" target="_blank" rel="noopener noreferrer">{{$.Tr.T "application_homepage"}}</a>{{end}}
         <p class="client-usage" data-testid="oidc-client-usage"><span>{{$.Tr.T "client_login_users"}} <strong data-testid="oidc-client-login-users">{{.LoginUsers}}</strong></span><span>{{$.Tr.T "client_active_users"}} <strong data-testid="oidc-client-active-users">{{.ActiveUsers}}</strong></span></p>
         {{if .DisabledAt}}({{$.Tr.T "disabled"}}){{else}}

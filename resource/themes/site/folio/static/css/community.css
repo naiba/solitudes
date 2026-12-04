@@ -46,8 +46,11 @@
 .reader-card-name:hover { color: var(--accent); }
 .reader-card p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: .15rem 0 0; color: color-mix(in srgb, var(--muted) 50%, var(--text)); font-size: .82rem; line-height: 1.6; white-space: pre-wrap; }
 .reader-card small { display: block; margin-top: .3rem; color: var(--community-muted); font-size: .75rem; }
-.circle-pagination, .public-profile-pagination { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1.5rem; margin-top: .5rem; border-top: 1px solid var(--border); }
-.circle-pagination a, .public-profile-pagination a { display: inline-flex; align-items: center; min-height: 44px; font-size: .85rem; }
+/* Every list turns its pages the same way: a centred line of previous, the
+   page, next. The archive, search and the reader circle each had their own. */
+.circle-pagination, .public-profile-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem 1.5rem; margin-top: .5rem; border-top: 1px solid var(--border); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.circle-pagination a, .public-profile-pagination a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); }
+.circle-pagination [aria-current="page"] { color: var(--muted); }
 .circle-pagination:empty, .public-profile-pagination:empty { display: none; }
 
 /* A member's page: masthead, then what they published and what they said. */
@@ -150,10 +153,13 @@
 .page-header { border-bottom: 3px double var(--border); padding-bottom: 2rem; }
 .tag-cloud { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 3rem; }
 .tag-cloud .tag-cloud-item { display: flex; align-items: baseline; justify-content: space-between; padding: 1.25rem 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; font: 1.5rem var(--font-heading); }
-.tag-cloud-item sup { position: static; font: .8rem var(--font-mono); color: var(--muted); }
+.tag-cloud-item sup { position: static; font: .8rem var(--font-body); font-variant-numeric: tabular-nums; color: var(--muted); }
 /* The year is a margin label beside its stories; it carries no rule of its
    own, which previously left a stray short line at the foot of the margin. */
 .posts-listing .year-group { display: grid; grid-template-columns: 7rem minmax(0,1fr); gap: 2rem; align-items: start; border-top: 1px solid var(--border); padding-top: 1.5rem; }
+/* The page header already closes with its double rule; a second hairline a
+   few pixels under it read as a printing slip. */
+.posts-listing .year-group:first-of-type { border-top: 0; padding-top: .25rem; }
 .posts-listing .year-label { font: 600 2rem/1.2 var(--font-heading); }
 .page-eyebrow { margin: 0; }
 .page-eyebrow a { color: inherit; }
@@ -189,7 +195,7 @@
 .account-authorizations .account-authorization-list { counter-reset:authorizations; gap:2rem; }
 .account-authorizations .account-card { counter-increment:authorizations; border:0; border-top:1px solid var(--text); border-radius:0; background:none; padding:1.25rem 0; }
 .account-authorizations .authorization-heading { justify-content:flex-start; }
-.account-authorizations .authorization-heading::before { content:counter(authorizations,decimal-leading-zero); font:.8rem var(--font-mono); color:var(--muted); }
+.account-authorizations .authorization-heading::before { content:counter(authorizations,decimal-leading-zero); font:.8rem var(--font-body); font-variant-numeric:tabular-nums; color:var(--muted); }
 .account-authorizations .authorization-heading h2 { font:500 1.7rem/1.3 var(--font-heading); }
 .account-authorizations .authorization-heading a { margin-left:auto; font-size:.85rem; }
 .account-authorizations .authorization-scopes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); border-block:1px solid var(--border); padding:.75rem 0; margin:1rem 0; }
@@ -247,7 +253,7 @@
 .auth-consent .auth-application h2 { margin: .25rem 0 .5rem; }
 .auth-consent .auth-scopes { margin: 0 0 1rem; padding: 0; counter-reset: scope; line-height: 1.5; }
 .auth-consent .auth-scopes li { display: flex; align-items: baseline; gap: .75rem; padding: .55rem 0; border-bottom: 1px solid var(--border); counter-increment: scope; }
-.auth-consent .auth-scopes li::before { content: counter(scope, decimal-leading-zero); color: var(--muted); font: .75rem var(--font-mono); }
+.auth-consent .auth-scopes li::before { content: counter(scope, decimal-leading-zero); color: var(--muted); font: .75rem var(--font-body); font-variant-numeric: tabular-nums; }
 .auth-consent .auth-warning { margin: 0 0 1rem; padding: 0; border: 0; color: var(--muted); font-size: .85rem; line-height: 1.6; }
 
 /* One-time credentials read as a ruled table of record. */
@@ -269,3 +275,7 @@
   .home-widget-more, .journal-section-heading > a, .book-chapter-list .chapter-title { display: inline-flex; align-items: center; min-height: 24px; }
   .article-meta .edit-link { min-width: 24px; justify-content: center; }
 }
+
+/* An application list with nothing in it says so, in the manner of the other
+   empty lists; a bare heading above blank paper looked unfinished. */
+.account-clients .account-empty { margin: .5rem 0 0; color: var(--muted); font-size: .9rem; line-height: 1.6; }

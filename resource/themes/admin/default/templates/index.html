@@ -3,7 +3,7 @@
 <div class="admin-container">
     <div class="page-header with-action">
         <div><h1 class="page-title">{{.Tr.T "dashboard"}}</h1><p class="page-subtitle">{{.Tr.T "dashboard_subtitle"}}</p></div>
-        <a href="/admin/publish" class="admin-button primary"><i class="fa-solid fa-plus" aria-hidden="true"></i>{{.Tr.T "compose"}}</a>
+        <a href="/admin/publish" class="admin-button primary page-compose"><i class="fa-solid fa-plus" aria-hidden="true"></i>{{.Tr.T "compose"}}</a>
     </div>
     <div class="stats-grid">
         <div class="stat-card"><p class="stat-label">{{.Tr.T "articles"}}<i class="fa-regular fa-file-lines" aria-hidden="true"></i></p><h2 class="stat-value">{{.Data.articleNum}}</h2><p class="stat-note">{{.Tr.T "days_left_from_the_last_post"}}: {{.Data.lastArticlePublish}}</p></div>

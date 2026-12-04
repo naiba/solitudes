@@ -24,7 +24,7 @@
   {{/* Members already listed as active are not repeated here, so on the first page this list can be empty. */}}
   {{if or .Data.latest .Data.previous .Data.more (not .Data.active)}}<section aria-labelledby="circle-new-title"><div class="circle-section-heading"><h2 id="circle-new-title">{{.Tr.T "new_readers"}}</h2><p class="circle-hint">{{.Tr.T "reader_circle_home_intro"}}</p></div>
     {{if .Data.latest}}<ul class="reader-cards">{{range .Data.latest}}{{template "site/reader_circle_member" (dict "member" . "kind" "latest" "Tr" $.Tr)}}{{end}}</ul>{{else if not .Data.active}}<p>{{.Tr.T "reader_circle_empty"}}</p>{{end}}
-    <nav class="circle-pagination" aria-label="{{.Tr.T "new_readers"}}">{{if .Data.previous}}<a data-testid="pagination-previous" href="?page={{add .Data.page -1}}">{{.Tr.T "previous_page"}}</a>{{end}}{{if .Data.more}}<a data-testid="pagination-next" href="?page={{add .Data.page 1}}">{{.Tr.T "next_page"}}</a>{{end}}</nav>
+    {{if or .Data.previous .Data.more}}<nav class="circle-pagination" aria-label="{{.Tr.T "new_readers"}}">{{if .Data.previous}}<a data-testid="pagination-previous" rel="prev" href="?page={{add .Data.page -1}}">{{.Tr.T "previous_page"}}</a>{{end}}<span aria-current="page">{{.Tr.T "page_number" (int2str .Data.page)}}</span>{{if .Data.more}}<a data-testid="pagination-next" rel="next" href="?page={{add .Data.page 1}}">{{.Tr.T "next_page"}}</a>{{end}}</nav>{{end}}
   </section>{{end}}
   </div>
   </div>

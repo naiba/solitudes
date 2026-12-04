@@ -30,14 +30,13 @@
     </ul></section>
     {{end}}
     {{end}}
-  <div class="pagination">
-    {{if .Data.navigation.Previous}}<a href="{{.Data.navigation.Previous}}" data-testid="pagination-previous" rel="prev" aria-label="{{.Tr.T "previous_page"}}"><i
-        class="fa-solid fa-angle-left"></i><span class="sr-only">{{.Tr.T "previous_page"}}</span></a>{{end}}
+  {{/* The same row as every other list: previous, where you are, next. The
+       archive adds its totals and a page jump because it is the long one. */}}
+  <nav class="list-pagination" data-testid="pagination" aria-label="{{.Tr.T "page_number" (int2str .Data.page.Page)}}">
+    {{if .Data.navigation.Previous}}<a href="{{.Data.navigation.Previous}}" data-testid="pagination-previous" rel="prev">{{.Tr.T "previous_page"}}</a>{{end}}
     {{$kind := .Tr.T "posts"}}{{if eq .Data.what "books"}}{{$kind = .Tr.T "books"}}{{end}}
-    <span
-      class="page-number">{{.Tr.T "pagination" (int2str .Data.page.Page) (int2str .Data.page.TotalPage) (int2str .Data.page.TotalRecord) $kind}}</span>
-    {{if .Data.navigation.Next}}<a
-      href="{{.Data.navigation.Next}}" data-testid="pagination-next" rel="next" aria-label="{{.Tr.T "next_page"}}"><i class="fa-solid fa-angle-right"></i><span class="sr-only">{{.Tr.T "next_page"}}</span></a>{{end}}
+    <span class="page-number" aria-current="page">{{.Tr.T "pagination" (int2str .Data.page.Page) (int2str .Data.page.TotalPage) (int2str .Data.page.TotalRecord) $kind}}</span>
+    {{if .Data.navigation.Next}}<a href="{{.Data.navigation.Next}}" data-testid="pagination-next" rel="next">{{.Tr.T "next_page"}}</a>{{end}}
     {{if gt .Data.page.TotalPage 1}}
     <div class="pagination-jump">
       <label for="page-input" class="sr-only">{{.Tr.T "go_to_page"}}</label>
@@ -45,12 +44,12 @@
       <button type="button" class="base-button">{{.Tr.T "go_to_page"}}</button>
     </div>
     {{end}}
-  </div>
+  </nav>
 </section>
 </main>
 <script>
-  document.querySelector('.pagination button')?.addEventListener('click', function () {
-    const input = document.querySelector('.pagination input');
+  document.querySelector('.pagination-jump button')?.addEventListener('click', function () {
+    const input = document.querySelector('.pagination-jump input');
     const page = Number(input.value);
     if (!input.reportValidity() || !Number.isInteger(page) || page < 1) return;
     if (page) {

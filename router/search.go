@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,27 @@ const (
 type searchResp struct {
 	model.ArticleIndex
 	Content string
+}
+
+// The index stores the Markdown source, and the highlighter cuts fragments
+// out of it, so a result used to show "## Reading together" or "**bold**" in
+// the middle of a sentence. Only syntax that cannot be prose is removed; the
+// highlighter's <mark> tags and escaped entities pass through untouched.
+// Do not strip single "*", "-", "#12" or a ">" inside a line ("5 > 3"): those
+// occur in ordinary writing.
+var (
+	searchFragmentImageOrLink = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
+	searchFragmentBlockMarker = regexp.MustCompile(`(^|\s)#{1,6}\s+|(^|\n)[ \t]*&gt;[ \t]+`)
+	searchFragmentInlineMarks = regexp.MustCompile("\\*\\*|__|~~|`")
+)
+
+func searchFragmentText(fragment string) string {
+	fragment = searchFragmentImageOrLink.ReplaceAllString(fragment, "$1")
+	// Two passes: adjacent markers ("> ## Title") share the whitespace between them.
+	for range 2 {
+		fragment = searchFragmentBlockMarker.ReplaceAllString(fragment, "$1$2")
+	}
+	return searchFragmentInlineMarks.ReplaceAllString(fragment, "")
 }
 
 func buildSearchQuery(keywords string) blevequery.Query {
@@ -77,7 +99,7 @@ func buildSearchResponses(hits blevesearch.DocumentMatchCollection, articles map
 				continue
 			}
 		} else {
-			content = strings.Join(hit.Fragments["Content"], "\n")
+			content = searchFragmentText(strings.Join(hit.Fragments["Content"], "\n"))
 		}
 
 		seenArticleIDs[articleID] = struct{}{}
@@ -218,8 +240,11 @@ func search(writer http.ResponseWriter, httpRequest *http.Request) error {
 
 	tr := requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator)
 	return renderPage(writer, httpRequest, http.StatusOK, "site/search", injectSiteData(writer, httpRequest, viewData{
-		"title":      tr.T("search_result_title", "#SOL.9527.WORD#"),
-		"results":    result,
+		"title":   tr.T("search_result_title", "#SOL.9527.WORD#"),
+		"results": result,
+		// Without a query there is nothing to report as not found: the page is
+		// then only the search form (the header's search button opens it so).
+		"searched":   keywords != "",
 		"noindex":    true,
 		"navigation": pageNavigationFor(writer, httpRequest, "page", page, more, "search"),
 	}))

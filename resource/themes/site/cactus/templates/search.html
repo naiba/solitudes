@@ -21,7 +21,7 @@
           {{end}}
         </ul>
       </div>
-      {{else}}
+      {{else if .Data.searched}}
       <p class="search-no-result" style="display: block;">{{.Tr.T "no_search_results"}}</p>
       {{end}}
     </section>

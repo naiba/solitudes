@@ -15,14 +15,14 @@
          changes the layout. Keep it before the theme styles in source order. */}}
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css"></noscript>
-    <link rel="stylesheet" href="/static/site/folio/css/style.css?v=2.2.0">
-    <link rel="stylesheet" href="/static/site/folio/css/editorial.css?v=2.2.0">
+    <link rel="stylesheet" href="/static/site/folio/css/style.css?v=2.2.1">
+    <link rel="stylesheet" href="/static/site/folio/css/editorial.css?v=2.2.1">
     <link rel="preconnect" href="https://fonts.googleapis.cn" crossorigin>
     <link rel="preconnect" href="https://fonts.gstatic.cn" crossorigin>
     {{/* Web fonts must not block first paint: a CSS @import held rendering until
          the font host answered. The stacks in style.css cover the swap. */}}
-    <link rel="stylesheet" href="https://fonts.googleapis.cn/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&amp;family=IBM+Plex+Mono:ital,wght@0,400;1,400&amp;family=Instrument+Sans:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&amp;display=swap" media="print" onload="this.media='all'">
-    <noscript><link rel="stylesheet" href="https://fonts.googleapis.cn/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&amp;family=IBM+Plex+Mono:ital,wght@0,400;1,400&amp;family=Instrument+Sans:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&amp;display=swap"></noscript>
+    <link rel="stylesheet" href="https://fonts.googleapis.cn/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&amp;family=IBM+Plex+Mono:ital,wght@0,400;1,400&amp;family=Instrument+Sans:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&amp;family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400..700&amp;display=swap" media="print" onload="this.media='all'">
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.cn/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&amp;family=IBM+Plex+Mono:ital,wght@0,400;1,400&amp;family=Instrument+Sans:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&amp;family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400..700&amp;display=swap"></noscript>
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="preconnect" href="https://unpkg.com">
     <link rel="dns-prefetch" href="https://gravatar.loli.net">
@@ -99,12 +99,24 @@
                 el.querySelector('.icon-light').style.display = current === 'light' ? 'inline' : 'none';
                 el.querySelector('.icon-dark').style.display = current === 'dark' ? 'inline' : 'none';
             });
+            // The icon alone did not say which of the three states it stood
+            // for: the name of the current one is spoken, shown as the
+            // tooltip, and written out in the phone menu.
+            document.querySelectorAll('.theme-toggle-btn[data-theme-label]').forEach(function(button) {
+                var state = button.getAttribute('data-theme-' + current) || '';
+                var label = button.getAttribute('data-theme-label') + (state ? ': ' + state : '');
+                button.setAttribute('aria-label', label);
+                if (button.hasAttribute('title')) button.setAttribute('title', label);
+                var text = button.querySelector('.theme-state');
+                if (text) text.textContent = state;
+            });
         };
     </script>
-    <link rel="stylesheet" href="/static/site/folio/css/reading.css?v=caption-lightbox">
-    <link rel="stylesheet" href="/static/site/folio/css/layout.css?v=2.2.0">
-    <link rel="stylesheet" href="/static/site/folio/css/community.css?v=2.2.0">
-    {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/folio/css/compare.css?v2026101001">{{end}}
+    <link rel="stylesheet" href="/static/site/folio/css/reading.css?v=2.2.1">
+    <link rel="stylesheet" href="/static/site/folio/css/layout.css?v=2.2.1">
+    <link rel="stylesheet" href="/static/site/folio/css/community.css?v=2.2.1">
+    <link rel="stylesheet" href="/static/site/folio/css/signature.css?v=2.2.1">
+    {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/folio/css/compare.css?v=2.2.1">{{end}}
 </head>
 
 <body class="folio-page">
@@ -210,19 +222,23 @@
     {{end}}
 
     <!-- Site header / navigation -->
-    <header class="folio-header">
+    {{/* On the front page the masthead right below carries the title; printing
+         it twice within a hundred pixels read as a mistake. */}}
+    <header class="folio-header{{if eq .Path "/"}} folio-header-home{{end}}">
         <div class="folio-container">
             <div class="folio-header-inner">
                 <a href="/" class="folio-logo">{{.Conf.Site.SpaceName}}</a>
                 <nav class="folio-nav" aria-label="Main navigation">
                     <ul>
                         {{range index .Theme "folio.headermenus"}}
-                        <li><a href="{{.link}}" {{if .black}}target="_blank" rel="noopener noreferrer"{{end}} {{if and .icon (not .name)}}aria-label="{{.link}}" title="{{.link}}"{{end}}>{{if .icon}}<i class="{{.icon}}"></i> {{end}}{{.name}}</a></li>
+                        <li><a href="{{.link}}" {{if .black}}target="_blank" rel="noopener noreferrer"{{end}} {{if and .icon (not .name)}}aria-label="{{.link}}" title="{{.link}}"{{end}}{{if or (eq .link $.Path) (eq (printf "%s/" .link) $.Path)}} aria-current="page"{{end}}>{{if .icon}}<i class="{{.icon}}"></i> {{end}}{{.name}}</a></li>
                         {{end}}
-                        <li><a href="/readers/" data-testid="site-reader-circle-nav">{{.Tr.T "reader_circle"}}</a></li>
-                        <li><a href="{{if .Account}}/account{{else}}/login{{end}}" data-testid="site-account-nav">{{if .Account}}{{.Tr.T "my_account"}}{{else}}{{.Tr.T "sign_in"}}{{end}}</a></li>
+                        <li><a href="/readers/" data-testid="site-reader-circle-nav"{{if eq .Path "/readers/"}} aria-current="page"{{end}}>{{.Tr.T "reader_circle"}}</a></li>
+                        <li><a href="{{if .Account}}/account{{else}}/login{{end}}" data-testid="site-account-nav"{{if or (eq .Path "/account") (eq .Path "/login")}} aria-current="page"{{end}}>{{if .Account}}{{.Tr.T "my_account"}}{{else}}{{.Tr.T "sign_in"}}{{end}}</a></li>
+                        {{/* The front page has the search field in its nameplate and the search page is the search. */}}
+                        {{if and (ne .Path "/") (ne .Path "/search/")}}<li><a class="nav-search" href="/search/" aria-label="{{.Tr.T "search"}}" title="{{.Tr.T "search"}}" data-testid="site-search-nav"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></a></li>{{end}}
                         <li>
-                            <button type="button" onclick="window.toggleTheme()" class="theme-toggle-btn" data-testid="site-theme-toggle" aria-label="{{.Tr.T "toggle_theme"}}" title="{{.Tr.T "toggle_theme"}}">
+                            <button type="button" onclick="window.toggleTheme()" class="theme-toggle-btn" data-testid="site-theme-toggle" aria-label="{{.Tr.T "toggle_theme"}}" title="{{.Tr.T "toggle_theme"}}" data-theme-label="{{.Tr.T "toggle_theme"}}" data-theme-auto="{{.Tr.T "theme_auto"}}" data-theme-light="{{.Tr.T "theme_light"}}" data-theme-dark="{{.Tr.T "theme_dark"}}">
                                 <span class="theme-icon">
                                     <span class="icon-auto"><i class="fa-solid fa-circle-half-stroke"></i></span>
                                     <span class="icon-light" style="display:none"><i class="fa-solid fa-sun"></i></span>
@@ -254,14 +270,15 @@
                 {{end}}
                 <li><a href="/readers/" data-testid="site-reader-circle-nav-mobile">{{.Tr.T "reader_circle"}}</a></li>
                 <li><a href="{{if .Account}}/account{{else}}/login{{end}}" data-testid="site-account-nav-mobile">{{if .Account}}{{.Tr.T "my_account"}}{{else}}{{.Tr.T "sign_in"}}{{end}}</a></li>
+                <li><a href="/search/" data-testid="site-search-nav-mobile">{{.Tr.T "search"}}</a></li>
                 <li>
-                    <button type="button" onclick="window.toggleTheme()" class="theme-toggle-btn" data-testid="site-theme-toggle-mobile" aria-label="{{.Tr.T "toggle_theme"}}">
+                    <button type="button" onclick="window.toggleTheme()" class="theme-toggle-btn" data-testid="site-theme-toggle-mobile" aria-label="{{.Tr.T "toggle_theme"}}" data-theme-label="{{.Tr.T "toggle_theme"}}" data-theme-auto="{{.Tr.T "theme_auto"}}" data-theme-light="{{.Tr.T "theme_light"}}" data-theme-dark="{{.Tr.T "theme_dark"}}">
                         <span class="theme-icon">
                             <span class="icon-auto"><i class="fa-solid fa-circle-half-stroke"></i></span>
                             <span class="icon-light" style="display:none"><i class="fa-solid fa-sun"></i></span>
                             <span class="icon-dark" style="display:none"><i class="fa-solid fa-moon"></i></span>
                         </span>
-                        {{.Tr.T "toggle_theme"}}
+                        {{.Tr.T "toggle_theme"}}<span class="theme-state" aria-hidden="true"></span>
                     </button>
                 </li>
             </ul>

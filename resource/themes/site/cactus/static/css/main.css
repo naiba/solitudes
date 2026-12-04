@@ -327,9 +327,13 @@ body {
   min-width: 0;
 }
 
-.content.index.py4 {
-  min-height: calc(100vh - 50px);
-}
+/* The page is a column as tall as the viewport: the content grows and the
+   footer keeps its own height. A fixed "100vh - 50px" assumed a 50px footer,
+   so short pages overflowed by 4px on desktop and by 56px on a phone, where
+   the footer wraps to two rows, and always showed a scrollbar. */
+body { display: flex; flex-direction: column; min-height: 100%; }  /* html is 100% tall including its 2px top rule */
+.content.index.py4 { flex: 1 0 auto; }
+body > #footer { flex: none; }
 
 .content p {
   hyphens: auto;
@@ -425,14 +429,12 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
   width: 50px;
   height: 50px;
   border-radius: 5px;
-  filter: grayscale(100%);
   background-size: 50px 50px;
   background-repeat: no-repeat;
-  -webkit-filter: grayscale(100%);
 }
 
 #header #nav {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   letter-spacing: 0.01em;
   font-weight: 200;
   font-style: normal;
@@ -448,7 +450,7 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 
 #header #nav ul a {
   margin-right: 15px;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 #header #nav ul a:hover {
@@ -474,7 +476,7 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
   align-items: center;
   justify-content: center;
   border: 0;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   background: transparent;
   cursor: pointer;
 }
@@ -486,10 +488,6 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 
 #header #nav ul li:last-child a { margin-right: 0; }
 
-#header:hover #logo {
-  filter: none;
-  -webkit-filter: none;
-}
 
 /* Header Post (Article Page) */
 #header-post {
@@ -552,16 +550,16 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
   font: inherit;
 }
 
-#header-post #menu-icon:hover { color: var(--color-accent); }
+#header-post #menu-icon:hover { color: var(--color-accent-text); }
 
 #header-post #menu-icon-tablet {
   grid-column: 2;
   grid-row: 1;
 }
 
-#header-post #menu-icon-tablet:hover { color: var(--color-accent); }
+#header-post #menu-icon-tablet:hover { color: var(--color-accent-text); }
 
-#header-post .active { color: var(--color-accent); }
+#header-post .active { color: var(--color-accent-text); }
 
 #header-post #menu {
   visibility: hidden;
@@ -579,7 +577,7 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
   overflow-x: auto;
   scrollbar-width: none;
   background: transparent;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   letter-spacing: 0.01em;
   font-weight: 200;
   font-style: normal;
@@ -594,7 +592,7 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 
 #header-post #nav ul a {
   margin-right: 15px;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 #header-post #nav ul a:hover {
@@ -633,7 +631,7 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
   width: 32px; height: 32px; border: 0; padding: 0;
   background: transparent; color: inherit; font: inherit; cursor: pointer;
 }
-#header-post #actions .icon:hover, #header-post #share .icon:hover { color: var(--color-accent); }
+#header-post #actions .icon:hover, #header-post #share .icon:hover { color: var(--color-accent-text); }
 /* Hints never participate in the toolbar layout or intercept clicks. */
 #header-post #actions .action-hint {
   position: absolute;
@@ -768,7 +766,7 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 }
 
 #footer-post #nav-footer a {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   font-size: 1em;
   display: flex;
   gap: .4rem;
@@ -820,7 +818,7 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 #footer-post #actions-footer a {
   display: inline-block;
   padding-left: 1rem;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 #footer-post #toc-footer {
@@ -937,7 +935,7 @@ article header .postdate { display: inline; }
   margin: 1rem 10px;
   padding: 0.5em 10px;
   background: inherit;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   quotes: "\201C" "\201D" "\2018" "\2019";
   font-weight: bold;
 }
@@ -998,7 +996,7 @@ article header .postdate { display: inline; }
   color: var(--footer-muted);
   vertical-align: top;
   text-align: center;
-  font-size: 11px;
+  font-size: .75rem;
 }
 
 #footer ul {
@@ -1053,35 +1051,10 @@ article header .postdate { display: inline; }
 }
 
 /* Pagination */
-.pagination {
-  display: inline-block;
-  margin: 1rem 0;
-  width: 100%;
-  text-align: center;
-}
-
-.pagination .page-number {
-  color: var(--color-text);
-  font-size: 0.8rem;
-}
-
-.pagination a {
-  padding: 4px 6px;
-  border-radius: 5px;
-  background-image: none;
-  color: var(--color-text);
-  text-decoration: none;
-}
-
-.pagination a:hover { background-image: none; }
-.pagination a:hover:not(.active) { color: var(--color-text); }
-
 .pagination-jump {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 0.5rem;
-  margin-top: 0.5rem;
 }
 
 .pagination-jump .pagination-input {
@@ -1145,7 +1118,7 @@ article header .postdate { display: inline; }
   cursor: pointer;
 }
 #footer .theme-switch button:hover { color: var(--color-text); text-decoration: underline; }
-#footer .theme-switch button[aria-pressed="true"] { color: var(--color-accent); font-weight: 700; cursor: default; text-decoration: none; }
+#footer .theme-switch button[aria-pressed="true"] { color: var(--color-accent-text); font-weight: 700; cursor: default; text-decoration: none; }
 #footer .theme-switch button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 @media (pointer: coarse), (max-width: 500px) {
   #footer .theme-switch { gap: 0; }
@@ -1183,7 +1156,7 @@ code {
   vertical-align: middle;
   padding: 4px 7px;
   outline: none;
-  border: solid 1px var(--color-muted);
+  border: solid 1px var(--color-control-border);
   border-radius: 5px;
   background-color: var(--color-footer-bg);
   color: var(--color-text);
@@ -1223,19 +1196,6 @@ code {
   margin-left: 10px;
 }
 
-.home-search-section .search-input {
-  flex: 1;
-  min-width: 0;
-  width: auto !important;
-  min-height: 44px;
-  padding: 8px 10px;
-}
-
-.home-search-section .base-button {
-  min-height: 44px;
-  padding: 8px 14px;
-}
-
 #reply-list .comment-meta {
   margin: 0;
   word-wrap: break-word;
@@ -1268,7 +1228,7 @@ code {
 
 #reply textarea,
 input {
-  border: 1px solid var(--color-muted);
+  border: 1px solid var(--color-control-border);
   border-radius: 5px;
   width: 100%;
   padding: 0.7rem;
@@ -1301,10 +1261,6 @@ input {
   margin-bottom: 10px;
 }
 
-.pagination a {
-  border: 1px dashed var(--theme-accent-color, #cc2a41);
-}
-
 article footer {
   border: 1px dashed var(--theme-accent-color, #cc2a41);
   padding: 10px;
@@ -1317,7 +1273,7 @@ article footer {
 }
 
 .comment-meta.admin a:first-child {
-  color: var(--theme-accent-color, #cc2a41);
+  color: var(--color-accent-text);
 }
 
 
@@ -1331,12 +1287,6 @@ article footer {
   .search-input {
     width: 60% !important;
   }
-}
-
-/* 归档页面底部页码文字加大 - Increase pagination font size */
-.pagination .page-number,
-.pagination a {
-  font-size: 1.1rem !important;
 }
 
 /* 文章标题字体大小优化 - Article heading font size optimization */
@@ -1395,7 +1345,6 @@ article footer {
   gap: 0;
 }
 
-.home-search-section,
 .home-most-read-section,
 .home-articles-section,
 .home-topics-section {
@@ -1438,8 +1387,11 @@ article footer {
     flex: 1 1 0;
     flex-flow: column wrap;
     align-content: flex-start;
-    /* Room for a comment or two even beside a very short main column. */
-    min-height: 9.5rem;
+    /* Room for one whole comment (a name, two lines of text, the article)
+       even beside a very short main column. At 9.5rem the side column's fixed
+       parts plus this minimum ran up to 60px past the main column on a
+       tablet whenever all three recommended titles wrapped. */
+    min-height: 6.25rem;
     overflow: hidden;
     overflow: clip visible;
   }
@@ -1490,7 +1442,7 @@ p {
 #tags a { display: inline-flex; align-items: baseline; gap: .35rem; min-height: 44px; box-sizing: border-box; padding: .65rem 0; color: var(--color-text); font: .95rem/1.4 var(--font-body); background: none; text-decoration: none; max-width: 100%; }
 #tags .tag-name { min-width: 0; overflow-wrap: anywhere; }
 #tags .tag-name::before { content: "#"; color: var(--color-accent); margin-right: .2em; }
-#tags small { flex: none; color: color-mix(in srgb, var(--color-text) 70%, var(--color-bg)); font: .7rem/1 var(--font-body); font-variant-numeric: tabular-nums; align-self: flex-start; margin-top: .1rem; }
+#tags small { flex: none; color: color-mix(in srgb, var(--color-text) 70%, var(--color-bg)); font: .75rem/1 var(--font-body); font-variant-numeric: tabular-nums; align-self: flex-start; margin-top: .1rem; }
 #tags a:hover .tag-name, #tags a:focus-visible .tag-name { text-decoration: underline; text-underline-offset: .25em; }
 
 /* A topic is a quoted note with an accent rule on its left; replies stay inside the quote. */
@@ -1516,13 +1468,15 @@ p {
 .topic-comment-item { display: flex; align-items: baseline; gap: .35rem; padding: .15rem 0; min-width: 0; line-height: 1.5; }
 .topic-comment-byline { display: inline-flex; align-items: center; gap: .25rem; flex-shrink: 0; font-size: .75rem; }
 .topic-comment-byline > :first-child { max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.topic-comment-byline .comment-role { padding: 0 .25rem; font-size: .65rem; }
 .topic-comment-text { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; background: none; }
 .topic-comment-text:hover { text-decoration: underline; }
 .content .topic-comment-text, .content .home-comment-excerpt { background: none; }
 
+/* The "view more" link is small text inside a heading, so it takes the
+   accent ink that stays readable at this size rather than the heading colour. */
 div.h1.sl-menu>a:last-of-type {
-  font-size: small;
+  color: var(--color-accent-text);
+  font-size: .8125rem;
 }
 
 li.vditor-task {
@@ -1602,7 +1556,7 @@ ul:has(li.vditor-task) {
 .account-grid { margin: 2rem 0; }
 .account-card form { margin: .75rem 0; }
 .account-card label { display: block; margin: .8rem 0 .3rem; }
-.account-card input:not([type=checkbox]), .account-card textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--color-muted); background: transparent; color: inherit; font: inherit; }
+.account-card input:not([type=checkbox]), .account-card textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--color-control-border); background: transparent; color: inherit; font: inherit; }
 .account-card code { overflow-wrap: anywhere; }
 .account-card li { margin: .7rem 0; overflow-wrap: anywhere; }
 .account-center h1 { color: var(--color-text); }
@@ -1618,7 +1572,10 @@ ul:has(li.vditor-task) {
 /* Role tags are outlined monospace labels tinted from the active palette, so
    they stay legible in every colour scheme. The former fixed pastel chips
    glared on dark palettes and were identical to Folio's. */
-.comment-role { --role: var(--color-subtle); display: inline-block; vertical-align: middle; padding: .05rem .4rem; border: 1px solid color-mix(in srgb, var(--role) 55%, transparent); border-radius: 2px; background: none; color: color-mix(in srgb, var(--role) 65%, var(--color-text)); font: 600 .7rem/1.5 var(--font-body); letter-spacing: 0; white-space: nowrap; }
+/* A role is a quiet word after the name, coloured but not boxed: a home page
+   shows a dozen of them and outlined chips turned every byline into a row of
+   badges. Never below 12px. */
+.comment-role { --role: var(--color-subtle); display: inline-block; vertical-align: baseline; padding: 0; border: 0; background: none; color: color-mix(in srgb, var(--role) 65%, var(--color-text)); font: 600 .75rem/1.5 var(--font-body); letter-spacing: 0; white-space: nowrap; }
 .comment-role.role-admin { --role: #c77700; }
 .comment-role.role-editor { --role: #7a5cd6; }
 .comment-role.role-user { --role: #0f9d7a; }
@@ -1628,8 +1585,9 @@ ul:has(li.vditor-task) {
 .comment-guest-prompt p { margin: 0; flex: 1 1 260px; }
 .comment-auth-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .comment-auth-actions a { display: inline-flex; justify-content: center; align-items: center; min-height: 44px; padding: .55rem 1.05rem; border: 1px solid var(--color-accent); font-weight: 700; text-decoration: none; }
-.comment-auth-actions .comment-auth-login { background: var(--color-accent); color: var(--color-bg); }
-.comment-auth-actions .comment-auth-register { color: var(--color-accent); }
+/* Dark ink on the accent fill, as on every other filled button: white on the mint is 2.4:1. */
+.comment-auth-actions .comment-auth-login { background: var(--color-accent); color: var(--theme-accent-contrast); }
+.comment-auth-actions .comment-auth-register { color: var(--color-accent-text); }
 .comment-auth-actions a:hover, .comment-auth-actions a:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 25%, transparent); }
 .comment-reply-btn { border: 0; background: transparent; cursor: pointer; }
 @media (max-width: 440px) {
@@ -1639,23 +1597,25 @@ ul:has(li.vditor-task) {
 
 /* Identity belongs to the publication, not the administrator workspace. */
 .auth-shell { margin: 0 auto 5rem; }
-.auth-eyebrow { color: var(--color-accent); font-size: .8rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+/* The label over an application's name is a plain small line. Letter-spaced
+   capitals are how the journal theme sets a kicker. */
+.auth-application-label { margin: 0; color: var(--color-subtle); font-size: .8rem; }
 .auth-card form { display: grid; }
 .auth-card form > label:not(.auth-check) { font-weight: 600; }
-.auth-card form > input, .auth-captcha input { box-sizing: border-box; min-width: 0; width: 100%; min-height: 44px; border: 1px solid color-mix(in srgb, currentColor 28%, transparent); background: var(--color-bg); color: inherit; font: inherit; }
-.auth-captcha button { min-width: 44px; border: 1px solid currentColor; background: transparent; color: var(--color-accent); cursor: pointer; }
+.auth-card form > input, .auth-captcha input { box-sizing: border-box; min-width: 0; width: 100%; min-height: 44px; border: 1px solid var(--color-control-border); background: var(--color-bg); color: inherit; font: inherit; }
+.auth-captcha button { min-width: 44px; border: 1px solid currentColor; background: transparent; color: var(--color-accent-text); cursor: pointer; }
 .auth-captcha-image { display: block; max-width: 100%; cursor: pointer; }
 .auth-check { display: inline-flex; align-items: center; gap: .5rem; }
 .auth-check input { width: auto; }
 .auth-primary, .auth-secondary, .auth-providers a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; box-sizing: border-box; border: 1px solid var(--color-accent); font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; }
-.auth-primary { width: 100%; background: var(--color-accent); color: var(--color-bg); }
-.auth-secondary, .auth-providers a { background: transparent; color: var(--color-accent); }
+.auth-primary { width: 100%; background: var(--color-accent); color: var(--theme-accent-contrast); }
+.auth-secondary, .auth-providers a { background: transparent; color: var(--color-accent-text); }
 .auth-card form > .auth-secondary { width: 100%; margin: .2rem 0; }
 .auth-primary:disabled, .auth-secondary:disabled { opacity: .55; cursor: not-allowed; }
 .auth-providers, .auth-resend { border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
 .auth-providers { display: flex; flex-wrap: wrap; gap: .6rem; }
 .auth-providers p { width: 100%; margin: 0; }
-.auth-resend summary { color: var(--color-accent); cursor: pointer; font-weight: 600; }
+.auth-resend summary { color: var(--color-accent-text); cursor: pointer; font-weight: 600; }
 .auth-application, .auth-notice { margin: 1.4rem 0; overflow-wrap: anywhere; }
 .auth-application h2 { margin: .2rem 0 .6rem; font-size: 1.25rem; }
 .auth-application p { margin: .5rem 0; }
@@ -1686,7 +1646,7 @@ ul:has(li.vditor-task) {
 .post-list .post-item > .post-date { grid-column: 1; grid-row: 1; min-width: 10ch; color: var(--color-subtle); font-size: .85rem; font-kerning: none; font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }
 .archive-page .post-list .post-item > .post-date { min-width: 5ch; }
 .post-title-row small { font-size: .75rem; font-weight: 400; white-space: nowrap; color: var(--color-subtle); }
-.post-title-row .post-author { margin-left: .35rem; font-size: .78rem; font-weight: 400; color: var(--color-accent); }
+.post-title-row .post-author { margin-left: .35rem; font-size: .78rem; font-weight: 400; color: var(--color-accent-text); }
 .post-title-row a.post-author:hover { color: var(--color-link-hover); }
 /* A page is titled the way the home page titles its sections: the accent
    colour and nothing else. One pattern for archives, tags, search, the reader
@@ -1701,17 +1661,17 @@ body .page-title { margin: 0; color: var(--color-accent); font: 700 1.5rem/1.35 
 /* Leaving the site: the destination is shown verbatim before the visitor follows it. */
 .redirect-page #redirect-container > p { margin: .5rem 0; }
 .redirect-page #target-url code { padding: 0; border: 0; font: .9rem/1.6 var(--font-mono); overflow-wrap: anywhere; }
-.redirect-page #continue-link { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; color: var(--color-accent); font-weight: 700; }
+.redirect-page #continue-link { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; color: var(--color-accent-text); font-weight: 700; }
 .redirect-page #countdown { color: var(--color-subtle); font-size: .8rem; font-variant-numeric: tabular-nums; }
 .error-page .error-actions { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin: 0 0 1rem; font-size: .9rem; }
-.error-page .error-actions a { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; color: var(--color-accent); }
+.error-page .error-actions a { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; color: var(--color-accent-text); }
 /* Phones do not need the desktop's four-rem masthead clearance. */
 @media (max-width: 500px) { .content.index.py4 { padding-top: 1.5rem; } }
 
 /* Topics are quoted notes, not dated entries: they span the date column. */
 .post-list .post-item > .topic-entry { grid-column: 1 / -1; }
-.topic-entry .post-byline { display: flex; align-items: center; flex-wrap: wrap; gap: .2rem .6rem; min-width: 0; color: var(--color-subtle); font-size: .72rem; line-height: 1.4; }
-.topic-entry .post-byline .post-author { color: var(--color-accent); }
+.topic-entry .post-byline { display: flex; align-items: center; flex-wrap: wrap; gap: .2rem .6rem; min-width: 0; color: var(--color-subtle); font-size: .75rem; line-height: 1.4; }
+.topic-entry .post-byline .post-author { color: var(--color-accent-text); }
 .topic-entry .post-byline time { font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .topic-inline-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .2rem .6rem; }
 .topic-inline-actions a:last-child { font-weight: 700; }
@@ -1743,11 +1703,16 @@ body .page-title { margin: 0; color: var(--color-accent); font: 700 1.5rem/1.35 
 .home-comments-list li { min-width: 0; padding: .4rem 0; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); line-height: 1.4; }
 .home-comment-byline { display: flex; align-items: center; flex-wrap: wrap; gap: .15rem .35rem; font-size: .75rem; }
 .home-comment-byline a { font-weight: 700; }
-.home-comment-byline time { margin-left: auto; color: var(--color-subtle); font-size: .72rem; font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }
-.home-comment-byline .comment-role { font-size: .65rem; padding: 0 .3rem; }
+.home-comment-byline time { margin-left: auto; color: var(--color-subtle); font-size: .75rem; font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }
 .home-comment-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: .15rem 0; overflow-wrap: anywhere; font-size: .82rem; font-weight: 400; line-height: 1.4; background: none; }
 .home-comment-excerpt:hover { text-decoration: underline; }
-.home-comment-context { display: block; font-size: .72rem; opacity: .72; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-comment-context { display: block; color: var(--color-subtle); font-size: .75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.list-pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:1rem; margin:1.5rem 0; font-size:.875rem; }
-.list-pagination a { display:inline-flex; align-items:center; min-height:44px; padding:.25rem .75rem; }
+/* One pagination row for every list (archive, search, reader circle,
+   profile, applications): previous, the current page, next, as words. The
+   archive used to draw boxed arrows, search wrote "Page 1" and the reader
+   circle a lone left-aligned link. */
+.list-pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.25rem 1rem; margin:1.5rem 0; font-size:.875rem; font-variant-numeric:tabular-nums; }
+.list-pagination a { display:inline-flex; align-items:center; min-height:44px; padding:.25rem .5rem; color:var(--color-accent-text); background-image:none; }
+.list-pagination [aria-current="page"] { color:var(--color-subtle); }
+.list-pagination:empty { display:none; }

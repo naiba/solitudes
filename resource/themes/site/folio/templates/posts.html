@@ -42,10 +42,10 @@
         {{end}}
 
         <div class="pagination">
-            {{if .Data.navigation.Previous}}<a href="{{.Data.navigation.Previous}}" data-testid="pagination-previous" rel="prev" aria-label="{{.Tr.T "previous_page"}}"><i class="fa-solid fa-angle-left"></i> <span>{{.Tr.T "previous_page"}}</span></a>{{end}}
+            {{if .Data.navigation.Previous}}<a href="{{.Data.navigation.Previous}}" data-testid="pagination-previous" rel="prev" aria-label="{{.Tr.T "previous_page"}}"><span>{{.Tr.T "previous_page"}}</span></a>{{end}}
             {{$kind := .Tr.T "posts"}}{{if eq .Data.what "books"}}{{$kind = .Tr.T "books"}}{{end}}
-            <span>{{.Tr.T "pagination" (int2str .Data.page.Page) (int2str .Data.page.TotalPage) (int2str .Data.page.TotalRecord) $kind}}</span>
-            {{if .Data.navigation.Next}}<a href="{{.Data.navigation.Next}}" data-testid="pagination-next" rel="next" aria-label="{{.Tr.T "next_page"}}"><span>{{.Tr.T "next_page"}}</span> <i class="fa-solid fa-angle-right"></i></a>{{end}}
+            <span aria-current="page">{{.Tr.T "pagination" (int2str .Data.page.Page) (int2str .Data.page.TotalPage) (int2str .Data.page.TotalRecord) $kind}}</span>
+            {{if .Data.navigation.Next}}<a href="{{.Data.navigation.Next}}" data-testid="pagination-next" rel="next" aria-label="{{.Tr.T "next_page"}}"><span>{{.Tr.T "next_page"}}</span></a>{{end}}
             {{if gt .Data.page.TotalPage 1}}
             <div class="pagination-jump">
                 <label for="page-input" class="sr-only">{{.Tr.T "go_to_page"}}</label>

@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/go-chi/chi/v5"
 
@@ -319,6 +320,21 @@ func mdRender(id string, raw string) string {
 
 var mdImageRegex = regexp.MustCompile(`!\[([^\]]*)\]\(([^)]+)\)`)
 var htmlImageRegex = regexp.MustCompile(`<img\s[^>]*src=["']([^"']+)["']`)
+
+// clipText shortens text to at most limit characters. Text that had to be cut
+// ends with an ellipsis, which counts towards the limit. A bare prefix
+// ("…A thoughtful conversation. A tho") gave the reader no sign that the
+// excerpt stopped mid-word.
+func clipText(text string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return strings.TrimRightFunc(string(runes[:limit-1]), unicode.IsSpace) + "…"
+}
 
 func mdExcerpt(markdown string, maxLen int) string {
 	return content.Excerpt(markdown, maxLen)
@@ -839,6 +855,17 @@ func setFuncMap(engine *html.Engine) {
 				return false
 			}
 			return *ptr == val
+		},
+		"clip": clipText,
+		// How much there is to read, for bylines: words (a Chinese glyph counts
+		// as one) and minutes. Measured on the public form of the text.
+		"readingWords": func(markdown string) int {
+			words, _ := content.ReadingStats(markdown)
+			return words
+		},
+		"readingMinutes": func(markdown string) int {
+			_, minutes := content.ReadingStats(markdown)
+			return minutes
 		},
 		"substr": func(v interface{}, start, length int) string {
 			var s string

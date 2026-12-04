@@ -97,15 +97,26 @@
 .article-primary small { display: block; color: var(--text-tertiary); font-size: 11px; font-weight: 400; margin-top: 4px; overflow-wrap: anywhere; }
 .article-state { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border: 1px solid var(--border-color); border-radius: 5px; font-size: 11px; white-space: nowrap; }
 .comment-author-meta { min-width: 0; overflow-wrap: anywhere; }
-.comment-table { table-layout: fixed; min-width: 1060px; }
+/* The seven columns have to fit what the workspace leaves on a laptop: 1039px
+   at 1366 and 953px at 1280. A 1060px minimum made that screen scroll sideways and cut the spam
+   and restore buttons in half at the edge. The action column is wide enough
+   for both buttons, and they wrap rather than clip if a translation is longer. */
+.comment-table { table-layout: fixed; min-width: 900px; }
 .comment-table thead th { white-space: normal; }
-.comment-table th:nth-child(1) { width: 25%; }
+.comment-table :is(thead th, tbody td) { padding-inline: 12px; }
+.comment-table th:nth-child(1) { width: 22%; }
 .comment-table th:nth-child(2) { width: 10%; }
 .comment-table th:nth-child(3) { width: 17%; }
 .comment-table th:nth-child(4) { width: 13%; }
 .comment-table th:nth-child(5) { width: 12%; }
-.comment-table th:nth-child(6) { width: 7%; }
-.comment-table th:nth-child(7) { width: 16%; }
+.comment-table th:nth-child(6) { width: 6%; }
+.comment-table th:nth-child(7) { width: 20%; }
+.comment-table .actions-cell > .flex { flex-wrap: wrap; }
+/* Author and date stay on one line each; the title column has the room to give. */
+.article-table td:nth-child(2), .article-table td:nth-child(5) { white-space: nowrap; }
+/* The sidebar already offers "Compose" while it is on screen; the page's own
+   button is for the widths where the sidebar is a drawer. */
+@media (min-width: 1024px) { .page-compose { display: none; } }
 .comment-table td { overflow-wrap: anywhere; }
 .comment-content-text { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .admin-empty-state { min-height: 200px; padding: 36px; font-size: 14px; }

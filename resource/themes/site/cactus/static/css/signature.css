@@ -1,0 +1,279 @@
+/* ==========================================================================
+   Cactus signature
+   What makes this theme itself, gathered in one place and loaded last.
+
+   Cactus has always had two small habits: a mint highlighter that slides
+   under a link, and dotted rules. This file turns those into the theme's
+   whole manner, so that every page shows them, and adds the comfort a
+   present-day page is expected to have: softer corners, calmer ink, room
+   around the text, and controls that answer the pointer.
+
+   Kept from the theme's definition: accent headings, plain dated lists, no
+   decorative cards, no programmer's notation, one typeface.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   The face
+   A theme set in whatever the system offers has no voice of its own. Figtree
+   is clean and a little friendly, which is the theme's character; it is
+   served from the theme (two files, 20 kB each, SIL Open Font License, see
+   static/fonts/OFL.txt), so nothing waits on a font host. It covers Latin
+   only: Chinese, Japanese and Korean fall through to the system faces listed
+   after it.
+   -------------------------------------------------------------------------- */
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 300 900; font-display: swap; src: url("/static/site/cactus/fonts/figtree-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Figtree"; font-style: italic; font-weight: 300 900; font-display: swap; src: url("/static/site/cactus/fonts/figtree-latin-italic.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+:root {
+  --font-body: "Figtree", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  /* What is read is set in ink: the title of a piece and the headings inside
+     it. The accent stays with what belongs to the site, its section names,
+     its links and its marks. A page of green headings tired the eye. */
+  --color-heading: color-mix(in srgb, var(--color-text) 78%, #000);
+  /* The highlighter: the accent thinned to a marker stroke. */
+  --mark: color-mix(in srgb, var(--color-accent) 32%, transparent);
+  --mark-strong: color-mix(in srgb, var(--color-accent) 55%, transparent);
+  /* A wash of the accent for the things a reader types into or presses. */
+  --color-surface: color-mix(in srgb, var(--color-accent) 6%, var(--color-bg));
+  --color-dots: color-mix(in srgb, var(--color-text) 26%, var(--color-bg));
+  --radius-control: 6px;
+  --radius-block: 10px;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+
+/* Calmer ink and tighter tracking: the wide letter-spacing dated the page. */
+body { letter-spacing: .005em; text-rendering: optimizeLegibility; }
+::selection { background: var(--mark-strong); color: var(--color-text); }
+
+/* --------------------------------------------------------------------------
+   The highlighter
+   One stroke, used for: the page you are on, the link under the pointer, and
+   a title about to be opened.
+   -------------------------------------------------------------------------- */
+#header #nav ul a,
+.post-list .post-title-row > a,
+.search-result-title,
+#tags a .tag-name,
+.reader-card-name,
+.circle-feed-action a,
+.sl-menu > a:last-of-type,
+.home-widget-more {
+  background-image: linear-gradient(var(--mark), var(--mark));
+  background-repeat: no-repeat;
+  background-position: 0 92%;
+  background-size: 0% .42em;
+  transition: background-size .28s var(--ease), color .2s ease;
+}
+.content #header #nav ul a:hover,
+.content .post-list .post-title-row > a:hover,
+.content .search-result-title:hover,
+.content #tags a:hover .tag-name,
+.content .reader-card-name:hover,
+.content .circle-feed-action a:hover,
+.content .sl-menu > a:last-of-type:hover,
+.content .home-widget-more:hover {
+  background-image: linear-gradient(var(--mark), var(--mark));
+  background-repeat: no-repeat;
+  background-position: 0 92%;
+  background-size: 100% .42em;
+  text-decoration: none;
+}
+/* The page you are on keeps its stroke. */
+#header #nav ul a[aria-current="page"] { background-size: 100% .42em; color: var(--color-text); }
+
+/* --------------------------------------------------------------------------
+   Header: the logo, the name, the way around
+   -------------------------------------------------------------------------- */
+#header { margin-bottom: 2.25rem; }
+/* The logo is whatever the site owner uploaded: a mark, a wordmark, a
+   photograph. It is shown whole in a softly rounded square and nothing is
+   assumed about what it depicts, and it keeps its own colours. The original
+   theme greyed the logo until the pointer came near, which hid an owner's
+   colours by default and for good on a touch screen. A tinted tile with the
+   image inset and a tilt on hover were also tried: they suited the bundled
+   plant and nothing else. */
+#header #logo {
+  width: 54px; height: 54px;
+  border-radius: 14px;
+  background-size: contain;
+  background-position: center;
+  transition: transform .35s var(--ease);
+}
+#header:hover #logo { transform: scale(1.04); }
+#header h1, #header .h1 { font-size: 1.55rem; letter-spacing: -.012em; }
+#header #nav ul li { border-right-color: var(--color-dots); }
+@media (min-width: 1101px) {
+  #header { column-gap: 18px; }
+  #header #nav ul { row-gap: .5rem; margin-top: .1rem; }
+}
+#header .header-search { border-radius: 999px; background: var(--color-surface); border-color: transparent; transition: border-color .2s ease, background-color .2s ease, box-shadow .2s ease; }
+#header .header-search:hover { border-color: var(--color-control-border); }
+#header .header-search:focus-within { background: var(--color-bg); }
+#header .header-search input { padding-left: .95rem; }
+#header .header-search button { margin-right: .15rem; border-radius: 50%; }
+
+/* --------------------------------------------------------------------------
+   Section headings: the name, a dotted leader, and where it leads
+   The dotted rule is the theme's own line (the menu separators, the archive).
+   -------------------------------------------------------------------------- */
+body .h1, body .page-title { letter-spacing: -.01em; }
+.home-column .h1 { display: flex; align-items: baseline; gap: .7rem; margin-bottom: .85rem; font-size: 1.45em; }
+.home-column .h1::after { content: ""; flex: 1 1 auto; order: 1; min-width: 1.5rem; border-bottom: 2px dotted var(--color-dots); transform: translateY(-.28em); }
+.home-column .h1 > a:last-of-type:not(:first-child) { order: 2; }
+.home-column > div, .home-column > section { margin-bottom: 1.5rem; }
+
+/* --------------------------------------------------------------------------
+   Dated lists: the row answers the pointer
+   -------------------------------------------------------------------------- */
+.post-list .post-item { margin-bottom: .55rem; }
+.post-list .post-item > .post-date { transition: color .2s ease; }
+.post-list .post-item:hover > .post-date { color: var(--color-accent-text); }
+.post-list .post-title-row > a { padding-bottom: .05em; }
+
+/* A topic is a note in the margin: a rounded stroke and room to breathe. */
+.sl-topic { padding: .2rem 0 .2rem 1rem; border-left: 3px solid var(--color-accent); }
+.topic-comments-preview { border-top: 1px dotted var(--color-dots); }
+.home-comments-list > li { border-bottom-style: dotted; border-bottom-color: var(--color-dots); }
+
+/* --------------------------------------------------------------------------
+   Controls: soft corners and an answer to the pointer
+   -------------------------------------------------------------------------- */
+.search-input, .base-button, #reply textarea, #reply input, .comment-auth-actions a,
+.auth-shell .auth-card input:not([type=checkbox]), .auth-shell .auth-card button, .auth-shell .auth-providers a,
+.account-settings .account-card input:not([type=checkbox]), .account-settings .account-card textarea, .account-settings .account-card button,
+.account-clients .account-card input:not([type=checkbox]), .account-clients .account-card textarea,
+:is(.account-clients, .account-authorizations) button, .compare-controls input, .compare-controls button { border-radius: var(--radius-control); }
+.search-input, #reply textarea, #reply input { background-color: var(--color-surface); transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease; }
+.search-input:focus, #reply textarea:focus, #reply input:focus { background-color: var(--color-bg); }
+.base-button, .auth-primary, .auth-secondary, .comment-auth-actions a, .account-card button {
+  transition: transform .18s var(--ease), box-shadow .18s ease, background-color .2s ease, color .2s ease;
+}
+.base-button:hover:not(:disabled), .auth-primary:hover:not(:disabled), .comment-auth-actions .comment-auth-login:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -8px var(--mark-strong);
+}
+.base-button:active:not(:disabled), .auth-primary:active:not(:disabled) { transform: none; box-shadow: none; }
+#reply button { min-height: 44px; }
+
+/* --------------------------------------------------------------------------
+   Reading: room around the text
+   -------------------------------------------------------------------------- */
+[data-reading-content] { line-height: 1.85; }
+[data-reading-content] > p { margin-block: .8em; }
+[data-reading-content] :is(pre, img, video, iframe) { border-radius: var(--radius-block); }
+[data-reading-content] :not(pre) > code { padding: .1em .4em; border: 0; border-radius: 5px; background: var(--color-surface); font-size: .9em; }
+/* A quotation is set off by the stroke and a wash, in the reading ink: bold
+   accent text made a long quotation harder to read than the prose around it. */
+[data-reading-content] blockquote { margin: 1.4rem 10px; padding: .7rem 1.1rem; border-left: 3px solid var(--color-accent); border-radius: 0 var(--radius-block) var(--radius-block) 0; background: var(--color-surface); color: var(--color-text); font-weight: 400; }
+[data-reading-content] hr { border: 0; border-top: 2px dotted var(--color-dots); margin: 2rem 0; }
+
+/* How far down the page you are, drawn on the rule that tops every page. */
+@supports (animation-timeline: scroll()) {
+  body:has(#header-post)::before {
+    content: ""; position: fixed; top: 0; left: 0; z-index: 200; width: 100%; height: 2px;
+    background: var(--color-accent); transform-origin: 0 50%; transform: scaleX(0);
+    animation: cactus-reading-progress linear both; animation-timeline: scroll(root);
+  }
+  @keyframes cactus-reading-progress { to { transform: scaleX(1); } }
+}
+
+/* --------------------------------------------------------------------------
+   Footer: a dotted rule, and the light switch as one control
+   -------------------------------------------------------------------------- */
+#footer { margin-top: 1rem; padding-top: 1.1rem; border-top: 2px dotted var(--color-dots); }
+#footer li { border-right-style: dotted; border-right-color: var(--color-dots); }
+#footer .theme-switch { gap: 0; padding: 2px; border-radius: 999px; background: var(--color-surface); }
+#footer .theme-switch button { padding: 0 .7rem; border-radius: 999px; transition: background-color .2s ease, color .2s ease; }
+#footer .theme-switch button[aria-pressed="true"] { background: var(--color-bg); box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 18%, transparent); }
+
+@media (prefers-reduced-motion: reduce) {
+  #header #logo, .base-button, .auth-primary, .post-list .post-title-row > a, #header #nav ul a { transition: none; }
+  #header:hover #logo, .base-button:hover:not(:disabled), .auth-primary:hover:not(:disabled) { transform: none; }
+}
+
+/* --------------------------------------------------------------------------
+   Inner pages: the same manner as the front page
+   A page title runs the same dotted leader as a section heading at home, and
+   the headings inside a page take the accent ink, so the archive, the reader
+   circle and the account read as parts of one site and not as plainer pages
+   behind a decorated front.
+   -------------------------------------------------------------------------- */
+:is(.page-heading, .account-center, #search, .account-heading) > .page-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 .7rem; }
+:is(.page-heading, .account-center, #search, .account-heading) > .page-title::after { content: ""; flex: 1 1 2rem; min-width: 1.5rem; border-bottom: 2px dotted var(--color-dots); transform: translateY(-.28em); }
+.account-heading > .page-title { flex: 1 1 auto; }
+.circle-section-heading h2, .public-profile-activity h2, .account-settings .account-card h2, .account-clients .account-card h2 { color: var(--color-accent-text); }
+/* The title's leader is the rule under the header; the first year does not draw a second one. */
+.archive-page #posts .archive-year:first-of-type { border-top: 0; }
+.circle-section-heading::after { content: ""; flex: 1 1 2rem; min-width: 1.5rem; border-bottom: 2px dotted var(--color-dots); transform: translateY(-.3em); }
+
+/* A portrait that has not arrived yet, or never does, leaves a tinted square
+   and not a hole in the line. */
+#reply-list .gravatar img, .public-profile-avatar { background-color: var(--color-surface); border-radius: var(--radius-control); }
+
+/* Where to go next, at the end of a piece: a dotted rule, then the neighbours
+   as a direction and a title, the title answering with the highlighter. */
+.article-neighbors { margin-block: 2rem 0; padding-top: 1rem; border-top: 2px dotted var(--color-dots); }
+.article-neighbors .book-neighbors { margin: 0; padding: 0; list-style: none; }
+.article-neighbors .book-neighbors a { grid-template-columns: 7.5rem minmax(0, 1fr); font-size: 1rem; }
+.article-neighbors .book-neighbors a > span:last-child { justify-self: start; font-weight: 600; background-image: linear-gradient(var(--mark), var(--mark)); background-repeat: no-repeat; background-position: 0 92%; background-size: 0% .42em; transition: background-size .28s var(--ease); }
+.content .article-neighbors .book-neighbors a:hover { text-decoration: none; }
+.article-neighbors .book-neighbors a:hover > span:last-child { background-size: 100% .42em; }
+.book-neighbors .book-direction { color: var(--color-subtle); }
+
+/* ==========================================================================
+   A piece of writing
+   ========================================================================== */
+:root.dark { --color-heading: color-mix(in srgb, var(--color-text) 80%, #fff); }
+@media (prefers-color-scheme: dark) { :root:not(.light) { --color-heading: color-mix(in srgb, var(--color-text) 80%, #fff); } }
+
+article header .posttitle { color: var(--color-heading); font-size: clamp(1.9rem, 3.6vw, 2.6rem); font-weight: 800; line-height: 1.18; letter-spacing: -.022em; }
+[data-reading-content] :is(h1, h2, h3) { color: var(--color-heading); letter-spacing: -.012em; }
+[data-reading-content] h1 { font-size: 1.75rem; }
+[data-reading-content] h2 { margin-top: 2.5rem; }
+[data-reading-content] h3 { margin-top: 1.75rem; font-size: 1.1rem; }
+
+/* The byline: a face, a name, then the facts in a quiet row. */
+article header .article-byline { margin-top: .9rem; padding-bottom: 1rem; border-bottom: 2px dotted var(--color-dots); }
+article header .article-byline > .meta { align-items: center; }
+article header .author { display: inline-flex; align-items: center; gap: .45rem; text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--color-text); }
+article header .author a { color: inherit; }
+.author-avatar { width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--color-surface); }
+article header .reading-time { color: var(--color-accent-text); }
+
+/* Contents in the margin: a dotted spine, and the highlighter on where you are. */
+#header-post #toc { text-align: left; border-left: 2px dotted var(--color-dots); padding-left: .85rem; }
+#header-post #toc ol li { line-height: 1.5; }
+#header-post #toc a { display: inline-block; padding: .2rem 0; color: var(--color-subtle); background-image: linear-gradient(var(--mark), var(--mark)); background-repeat: no-repeat; background-position: 0 88%; background-size: 0% .42em; transition: background-size .28s var(--ease), color .2s ease; }
+#header-post #toc a:hover { color: var(--color-text); }
+#header-post #toc a[aria-current="location"] { color: var(--color-heading); font-weight: 600; background-size: 100% .42em; }
+
+/* Who wrote it. */
+.author-card { display: flex; align-items: flex-start; gap: 1rem; margin-top: 2.5rem; padding-top: 1.25rem; border-top: 2px dotted var(--color-dots); }
+.author-card-avatar { width: 56px; height: 56px; flex: none; border-radius: 16px; background: var(--color-surface); }
+.author-card-body { min-width: 0; }
+.author-card-label { margin: 0; color: var(--color-subtle); font-size: .78rem; line-height: 1.4; }
+.content .author-card-name { display: inline-block; margin: .1rem 0; color: var(--color-heading); font-size: 1.1rem; font-weight: 700; background-image: linear-gradient(var(--mark), var(--mark)); background-repeat: no-repeat; background-position: 0 92%; background-size: 0% .42em; transition: background-size .28s var(--ease); }
+.content .author-card-name:hover { background-size: 100% .42em; text-decoration: none; }
+.author-card-bio { margin: .15rem 0 0; color: var(--color-subtle); font-size: .9rem; line-height: 1.6; overflow-wrap: anywhere; }
+.author-card + .article-neighbors { margin-top: 1.25rem; }
+
+/* ==========================================================================
+   The front page: what this is, then the newest piece, then the list
+   ========================================================================== */
+.home-intro-lead { max-width: 30em; margin: 0 0 .6rem; color: var(--color-heading); font-size: clamp(1.35rem, 2.6vw, 1.85rem); font-weight: 700; line-height: 1.28; letter-spacing: -.018em; text-wrap: balance; }
+.home-intro-lead + .home-top-content { color: var(--color-subtle); }
+
+.home-lead { display: grid; gap: .9rem 1.25rem; margin: 0 0 1.1rem; padding-bottom: 1.2rem; border-bottom: 2px dotted var(--color-dots); }
+.home-lead-pictured { grid-template-columns: minmax(0, 13.5rem) minmax(0, 1fr); align-items: start; }
+.home-lead-cover { display: block; background: none; }
+.home-lead-cover img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: var(--radius-block); background: var(--color-surface); transition: transform .4s var(--ease); }
+.home-lead:hover .home-lead-cover img { transform: scale(1.02); }
+.home-lead-body { min-width: 0; }
+.home-column .home-lead-title { margin: 0; font-size: 1.4rem; font-weight: 750; line-height: 1.28; letter-spacing: -.015em; }
+.content .home-lead-title a { color: var(--color-heading); background-image: linear-gradient(var(--mark), var(--mark)); background-repeat: no-repeat; background-position: 0 92%; background-size: 0% .42em; transition: background-size .28s var(--ease); }
+.content .home-lead-title a:hover { background-size: 100% .42em; text-decoration: none; }
+.home-lead-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: .45rem 0 .55rem; color: var(--color-subtle); font-size: .95rem; line-height: 1.65; }
+.home-lead-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .8rem; margin: 0; color: var(--color-subtle); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.home-lead-meta .post-author { margin-left: 0; font-size: inherit; }
+@media (max-width: 520px) { .home-lead-pictured { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .home-lead-cover img, #header-post #toc a { transition: none; } .home-lead:hover .home-lead-cover img { transform: none; } }
