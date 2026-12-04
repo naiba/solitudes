@@ -2698,6 +2698,11 @@ test('Cactus links underline only on hover and preserve explicit Markdown format
     for (const route of ['/', '/posts/', '/visual-long-article', '/deep-chapter-3-1', '/visual-page']) {
       await page.goto(route);
       await page.mouse.move(0,0);
+      // The highlighter slides in and out over a quarter of a second, and the
+      // contents move it as the section being read changes right after load.
+      // A link caught mid-slide has neither width (this failed in CI on a
+      // chapter page), so the strokes are read at rest.
+      await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; }' });
       for (const link of await page.locator('a').all()) {
         if (!(await link.isVisible())) continue;
         expect(await link.evaluate(node=>getComputedStyle(node).textDecorationLine), `${route}: ${await link.textContent()}`).toBe('none');
