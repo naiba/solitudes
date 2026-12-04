@@ -95,6 +95,16 @@
 - 基准夹具里 `visual-editor-post` 的正文末尾加了一张 `/logo.png`，用来测缩略图；其他用例会发布新文章把它挤出首页，所以缩略图的断言在归档页上做。
 - 评审截图工具 `shots.mjs` 现在会先把整页滚一遍再截图，否则懒加载的图片和头像在整页截图里是空的。演示用的封面图和作者简介在 `rich-seed.sql` 末尾（图片来自 picsum.photos，仅用于评审）。
 
+# 用真实中文内容检查 Folio 后的约定（2026-12-04，用户把线上站点换成 Folio 后让我看，Folio 2.2.2）
+
+- 夹具是英文的，很多问题只在中文内容里出现；改 Folio 的首页、列表、页脚后要用线上页面叠加本地 `signature.css` 看一遍（同 Cactus 的做法）。
+- **数字用等高数字**：标题字体 Cormorant Garamond 默认是旧式数字，夹在汉字里像小写字母（“10k”“1年”看成“ıok”“ı年”）。`signature.css` 用 `*, *::before, *::after { font-feature-settings: "lnum" 1 !important }`；必须写在每个元素上，因为主题大量用 `font:` 简写，它会把元素自己的 `font-feature-settings` 和 `font-variant-numeric` 重置掉，只设在 html 上会失效。Folio 里不要再另用 `font-feature-settings`（会被这条盖掉），等宽数字继续用 `font-variant-numeric`。
+- **头条导语按行数截断**：摘要按字符数截（240），汉字宽度是拉丁字母的两倍，手机上曾排到 12 行。现在手机 4 行、≥768px 6 行（`-webkit-line-clamp`）。
+- **页脚菜单里站长自己的元素不继承主题的字距和大写**：`.folio-footer-right a > *` 重置 `letter-spacing`/`text-transform`，菜单项间距 1.5rem（用户的订阅人数徽标曾被字距撑出边框、压到旁边的图标）。
+- **列表缩略图只在首页出现**：`article_list_entry` 只有传了 `"thumb" true` 才取首图；归档、标签、搜索等列表保持纯文字（缩略图是文章原图，20 条一页会加载 20 张大图，且有图没图参差）。手机上缩略图是 4.5rem 的方块。契约测试 `a pictured piece runs with its cover on the front page, and lists elsewhere stay text`。
+- **上一篇/下一篇只在同类里找**（后端 `relatedSiblingArticle`，两个主题都受影响）：文章的相邻项跳过哔哔（`Topic` 标签，标题是时间戳），哔哔的相邻项只在哔哔里找。测试 `TestPostgresSiblingArticlesStayWithinTheirKind`；建测试数据时标签要写 `RawTags`，保存时 `Tags` 会从它重建。
+- **未解决、需要用户拍板**：Cormorant 的粗体笔画本身很细（600 和 700 几乎一样），和系统宋体粗体并排时拉丁字明显偏轻（列表里 “Fake Work” 对 “工作十年”、“CloudCode 一站式…”）。把 600 改成 700 没有用，已验证并撤回。可行的方向是小字号标题（列表标题）改用正文的 Source Serif 4，大标题保留 Cormorant；这会改变英文站点的观感，没有擅自做。`<html lang>` 跟的是访客界面语言而不是内容语言，不能用 `:lang()` 区分。
+
 # 提交习惯
 
 - 用户要求：直接提交到默认分支（`master`），不要另开功能分支；一项工作的多次提交合并成一个再推送。

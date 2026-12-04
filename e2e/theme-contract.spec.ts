@@ -5207,34 +5207,40 @@ test('the front page introduces its newest piece and shows pictures only where a
     const leadHref = await lead.getByTestId('article-list-link').getAttribute('href');
     const listed = await page.locator('.home-articles-section .post-list [data-testid="article-list-link"]').evaluateAll(links => links.map(link => link.getAttribute('href')));
     expect(listed, 'the lead is not listed a second time').not.toContain(leadHref);
-    // This fixture's newest piece has no picture, so the lead is text and leaves no empty frame.
-    await expect(lead.getByTestId('home-lead-cover')).toHaveCount(0);
-    await expect(lead).not.toHaveClass(/home-lead-pictured/);
+    // A picture frame exists only around a picture. (Whether the lead has one
+    // depends on what the other cases published; the pictured lead has its own case.)
+    expect(await lead.evaluate(node => node.classList.contains('home-lead-pictured'))).toBe(await lead.getByTestId('home-lead-cover').count() === 1);
   } else {
-    // A lead without a picture runs as text, beside two further stories.
-    await expect(page.getByTestId('folio-lead-cover')).toHaveCount(0);
-    await expect(page.getByTestId('folio-recommendation')).toHaveCount(2);
+    // A lead with a picture runs beside four further stories, without one beside two.
+    const recommendations = await page.getByTestId('folio-recommendation').count();
+    expect(recommendations).toBe(await page.getByTestId('folio-lead-cover').count() ? 4 : 2);
     await expect(page.locator('.hero-meta .reading-time')).toHaveText(/\d+ min read/);
-    // A story in a list carries a small picture when it has one, and only then.
-    // The archive is used because other cases publish, which moves the pictured
-    // fixture story off the front page's six.
-    let pictured = page.locator('.article-list-item').filter({ has: page.locator('a[href="/visual-editor-post"]') });
-    for (const route of ['/posts/', '/posts/2/', '/posts/3/']) {
-      await page.goto(route);
-      pictured = page.locator('.article-list-item').filter({ has: page.locator('a[href="/visual-editor-post"]') });
-      if (await pictured.count()) break;
+    // The standfirst is a few lines whatever the script: counted in characters,
+    // a Chinese excerpt ran to twelve lines on a phone. A wide screen has room for six.
+    await expect(page.locator('.hero-excerpt')).toHaveCSS('-webkit-line-clamp', '6');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.hero-excerpt')).toHaveCSS('-webkit-line-clamp', '4');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    // Figures stand at full height beside Chinese: the display face's old-style
+    // figures set "10k" and "1年" like stray lower-case letters in a headline.
+    for (const selector of ['.hero-title', '.article-card-title', '.journal-masthead h1', '.journal-section-heading h2', '.journal-story-grid .article-list-item']) {
+      expect(await page.locator(selector).first().evaluate(node => getComputedStyle(node).fontFeatureSettings), selector).toContain('lnum');
     }
-    await expect(pictured).toHaveCount(1);
-    const thumb = pictured.locator('.article-card-thumb img');
-    await thumb.scrollIntoViewIfNeeded();
-    await expect(thumb).toHaveAttribute('src', '/logo.png');
-    await expect.poll(() => thumb.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
-    const [thumbBox, titleBox] = [(await thumb.boundingBox())!, (await pictured.getByTestId('article-list-link').boundingBox())!];
-    expect(thumbBox.x, 'the picture sits beside the text, not over it').toBeGreaterThanOrEqual(titleBox.x + titleBox.width - 1);
-    // A frame is drawn only around an actual picture: no story gets an empty one.
-    const frames = await page.locator('.article-list-item').evaluateAll(items => items.map(item => item.querySelector('.article-card-thumb img')?.getAttribute('src') ?? null));
-    expect(frames.filter(source => source === ''), 'no empty frames').toEqual([]);
-    expect(frames.filter(source => source === null).length, 'stories without a picture get no frame').toBeGreaterThan(0);
+    // What an owner puts inside a footer link (an icon, a counter with its own
+    // border) keeps its own lettering: a subscriber badge inherited the link's
+    // spaced capitals, outgrew its border and spread over the icon beside it.
+    const footerLink = page.locator('.folio-footer-right a').first();
+    await expect(footerLink).toHaveCSS('text-transform', 'uppercase');
+    const badge = await footerLink.evaluate(link => {
+      const counter = document.createElement('span');
+      counter.textContent = '27 readers';
+      link.append(counter);
+      const style = getComputedStyle(counter);
+      const lettering = { spacing: style.letterSpacing, transform: style.textTransform };
+      counter.remove();
+      return lettering;
+    });
+    expect(badge).toEqual({ spacing: 'normal', transform: 'none' });
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1366);
 });
@@ -5265,4 +5271,69 @@ test('the Cactus footer keeps its parts apart on every screen', async ({ page })
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
+});
+
+test('a pictured piece runs with its cover on the front page, and lists elsewhere stay text', async ({ page }) => {
+  test.skip(!adminEmail || !adminPassword, 'Requires isolated admin fixture.');
+  await signIn(page);
+  const origin = new URL(page.url()).origin;
+  const stamp = Date.now();
+  // Two pictured pieces: the newer becomes the lead, the older the first story below it.
+  for (const [slug, title] of [[`pictured-older-${stamp}`, 'A pictured story'], [`pictured-newer-${stamp}`, 'A second pictured story']] as const) {
+    const response = await page.request.post('/admin/publish', { maxRedirects: 0, headers: { Origin: origin },
+      form: { title, slug, content: `The opening line of ${title}.\n\n![A desk](/logo.png)\n\nMore of the story follows here.`, template: '1', visibility: 'public' } });
+    expect(response.status(), slug).toBeLessThan(400);
+  }
+  await page.context().clearCookies();
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto('/');
+  await page.evaluate(async () => { await document.fonts.ready; });
+  const loaded = (image: Locator) => expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
+  if (siteTheme === 'cactus') {
+    const lead = page.getByTestId('home-lead');
+    await expect(lead.getByTestId('article-list-link')).toHaveAttribute('href', `/pictured-newer-${stamp}`);
+    await expect(lead).toHaveClass(/home-lead-pictured/);
+    const cover = lead.getByTestId('home-lead-cover');
+    await expect(cover).toHaveAttribute('src', '/logo.png');
+    await loaded(cover);
+    const [coverBox, titleBox] = [(await cover.boundingBox())!, (await lead.getByTestId('article-list-link').boundingBox())!];
+    expect(coverBox.x + coverBox.width, 'the picture stands beside the text on a wide screen').toBeLessThanOrEqual(titleBox.x);
+    expect(coverBox.width / coverBox.height, 'the cover is cropped to one shape').toBeCloseTo(1.6, 1);
+    // The dated list stays plain: no pictures in it.
+    await expect(page.locator('.home-articles-section .post-list img')).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    const [coverPhone, titlePhone] = [(await cover.boundingBox())!, (await lead.getByTestId('article-list-link').boundingBox())!];
+    expect(titlePhone.y, 'on a phone the picture sits above the title').toBeGreaterThanOrEqual(coverPhone.y + coverPhone.height - 1);
+  } else {
+    const cover = page.getByTestId('folio-lead-cover');
+    await expect(cover).toHaveAttribute('src', '/logo.png');
+    await loaded(cover);
+    await expect(page.getByTestId('folio-story').first()).toHaveAttribute('data-story-slug', `pictured-newer-${stamp}`);
+    // The lead stands taller with its picture, so the column beside it carries four stories.
+    await expect(page.getByTestId('folio-recommendation')).toHaveCount(4);
+    // The first story below carries a thumbnail beside its text, and stories without a picture get no frame.
+    const pictured = page.locator('.journal-story-grid .article-list-item').filter({ has: page.locator(`a[href="/pictured-older-${stamp}"]`) });
+    const thumb = pictured.locator('.article-card-thumb img');
+    await thumb.scrollIntoViewIfNeeded();
+    await loaded(thumb);
+    const [thumbBox, titleBox] = [(await thumb.boundingBox())!, (await pictured.getByTestId('article-list-link').boundingBox())!];
+    expect(thumbBox.x, 'the picture sits beside the text, not over it').toBeGreaterThanOrEqual(titleBox.x + titleBox.width - 1);
+    const frames = await page.locator('.journal-story-grid .article-list-item').evaluateAll(items => items.map(item => item.querySelector('.article-card-thumb img')?.getAttribute('src') ?? null));
+    expect(frames.filter(source => source === ''), 'no empty frames').toEqual([]);
+    expect(frames.filter(source => source === null).length, 'stories without a picture get no frame').toBeGreaterThan(0);
+    // Thumbnails are the article's own full-size image. The archive lists twenty
+    // pieces a page, so it stays text: twenty large images for twenty small frames.
+    await page.goto('/posts/');
+    await expect(page.locator(`a[href="/pictured-older-${stamp}"]`).first()).toBeVisible();
+    await expect(page.locator('.article-card-thumb')).toHaveCount(0);
+    // On a phone the thumbnail leaves the title most of the line.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await thumb.scrollIntoViewIfNeeded();
+    const [thumbPhone, itemPhone] = [(await thumb.boundingBox())!, (await pictured.boundingBox())!];
+    expect(thumbPhone.width, 'a small square on a phone').toBeLessThanOrEqual(76);
+    expect(thumbPhone.width / itemPhone.width).toBeLessThan(0.25);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

@@ -22,8 +22,10 @@
         {{template "site/article_list_byline" .}}
     </div>
     {{else}}
-    {{/* A story in a list carries a small picture when it has one. */}}
-    {{$thumb := firstImage .article.Content ""}}{{if $thumb}}<a class="article-card-thumb" href="/{{pathEscape .article.Slug}}" tabindex="-1" aria-hidden="true"><img src="{{$thumb}}" alt="" loading="lazy" decoding="async"></a>{{end}}
+    {{/* A story carries a small picture when it has one and the list asks for
+         it. Only the front page does: the picture is the article's own image at
+         full size, and an archive page of twenty would load twenty of them. */}}
+    {{$thumb := ""}}{{if .thumb}}{{$thumb = firstImage .article.Content ""}}{{end}}{{if $thumb}}<a class="article-card-thumb" href="/{{pathEscape .article.Slug}}" tabindex="-1" aria-hidden="true"><img src="{{$thumb}}" alt="" loading="lazy" decoding="async"></a>{{end}}
     <div class="article-card-body">
         <h3 class="article-card-heading">{{if .article.IsBook}}<i class="fa-solid fa-book"></i> {{end}}{{if not .article.Public}}<i class="fa-solid fa-shield-dog"></i> {{end}}<a href="/{{pathEscape .article.Slug}}" data-testid="article-list-link" class="article-card-title">{{.article.Title}}</a></h3>
     </div>

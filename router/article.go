@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"gorm.io/gorm"
@@ -114,9 +115,22 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	return renderPage(writer, httpRequest, http.StatusOK, "site/"+solitudes.TemplateIndex[a.TemplateID], injectSiteData(writer, httpRequest, data))
 }
 
+// topicTag marks a short note ("哔哔"); see model.Article.IsTopic.
+const topicTag = "Topic"
+
 func relatedSiblingArticle(p *model.Article, account *model.Account) (prev model.Article, next model.Article) {
 	var sb model.SibilingArticle
 	articles := readableArticles(solitudes.System.DB, account).Where("template_id <> ?", solitudes.PageTemplateID)
+	// Neighbours are of the same kind. Notes ("Topic") are titled with their
+	// timestamp and kept out of the article lists; without this an article's
+	// "next" was whichever note came after it, shown as "20261114040103".
+	// The tags are read directly: IsTopic re-parses RawTags, which is only
+	// filled when the article was loaded from the database.
+	if slices.Contains(p.Tags, topicTag) {
+		articles = articles.Where("tags @> ARRAY[?]::varchar[]", topicTag)
+	} else {
+		articles = articles.Where("(array_length(tags, 1) is null OR NOT tags @> ARRAY[?]::varchar[])", topicTag)
+	}
 	if p.BookRefer == nil {
 		articles.Session(&gorm.Session{}).Select("id,title,slug").Order("created_at ASC, id ASC").Take(&sb.Next, "book_refer is null and (created_at, id) > (?, ?)", p.CreatedAt, p.ID)
 		articles.Session(&gorm.Session{}).Select("id,title,slug").Order("created_at DESC, id DESC").Take(&sb.Prev, "book_refer is null and (created_at, id) < (?, ?)", p.CreatedAt, p.ID)

@@ -26,6 +26,15 @@
    glyphs mechanically, and a Chinese tagline or quotation leans like a
    falling fence. Latin text still gets the true italic. */
 html { font-synthesis-style: none; }
+/* Figures stand at full height. The display face sets old-style figures by
+   default; beside Chinese they read as stray lower-case letters ("10k" and
+   "1年" in a headline looked like "ıok" and "ı年"). It is set on every
+   element and marked important because the theme styles most headings with
+   the font shorthand, which resets both font-variant-numeric and
+   font-feature-settings on the element it is used on: set once on html, the
+   nameplate and the page titles lost it again. Only this one feature is
+   touched; tabular figures (font-variant-numeric) keep working beside it. */
+*, *::before, *::after { font-feature-settings: "lnum" 1 !important; }
 
 /* Small capitals for the lines that label things: bylines, kickers, the dateline. */
 .section-label, .journal-edition, .journal-subscribe, .hero-meta > a, .hero-meta > span:first-child,
@@ -129,7 +138,13 @@ html { font-synthesis-style: none; }
 .folio-footer-inner { padding-top: 1.75rem; border-top: 3px double var(--rule-strong); }
 .folio-footer-inner::before { content: var(--ornament); flex: 0 0 100%; margin-bottom: .25rem; color: var(--accent); font-size: 1.1rem; line-height: 1; text-align: center; }
 .folio-footer-left { font: italic 500 1.05rem/1.5 var(--font-heading); letter-spacing: .01em; }
+.folio-footer-right ul { gap: 1.5rem; }
 .folio-footer-right a { font-size: .75rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+/* What an owner puts inside a menu link is theirs: an icon, a counter with
+   its own size and border. The spaced capitals are for the link's own words
+   and stop there (a subscriber badge inherited the letter-spacing, outgrew
+   its border and spread over the icon beside it). */
+.folio-footer-right a > * { letter-spacing: normal; text-transform: none; }
 
 @media (max-width: 767px) {
   .journal-masthead { padding-top: 1.5rem; display: block; }
@@ -187,6 +202,13 @@ html { font-synthesis-style: none; }
 .reading-content :is(pre, code, kbd, table, .vditor-copy) { font-size: .85em; }
 .reading-content table { font-family: var(--font-body); }
 .hero-excerpt { font-family: var(--font-prose); font-size: 1.2rem; font-weight: 400; line-height: 1.6; }
+/* A few lines whatever the script. The excerpt is cut by characters, and a
+   Chinese character is twice as wide as a Latin one: the same 240 that make
+   three or four lines of English ran to twelve lines of Chinese on a phone,
+   a screenful before the reader reached the link or the next story. Beside
+   the two picks on a wide screen there is room for a little more. */
+.hero-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+@media (min-width: 768px) { .hero-excerpt { -webkit-line-clamp: 6; } }
 .article-card-excerpt { font-family: var(--font-prose); font-size: 1rem; line-height: 1.6; }
 .comment-body, .journal-community .home-comment-excerpt, .topic-content { font-family: var(--font-prose); }
 .comment-body { font-size: 1.05rem; line-height: 1.7; }
@@ -221,6 +243,8 @@ html { font-synthesis-style: none; }
 .author-card-bio { margin: .25rem 0 0; color: var(--muted); font: 400 1rem/1.6 var(--font-prose); overflow-wrap: anywhere; }
 @media (max-width: 767px) {
   .reading-content { font-size: 1.1rem; }
-  .article-card:has(> .article-card-thumb) { grid-template-columns: minmax(0, 1fr) 5.5rem; column-gap: .9rem; }
+  /* A small square on a phone, so the title keeps most of the line. */
+  .article-card:has(> .article-card-thumb) { grid-template-columns: minmax(0, 1fr) 4.5rem; column-gap: .85rem; }
+  .article-card-thumb img { aspect-ratio: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .hero-cover img { transition: none; } .hero-featured:hover .hero-cover img { transform: none; } }

@@ -849,3 +849,52 @@ func TestPostgresSiblingArticleQueriesDoNotShareConditions(t *testing.T) {
 		t.Fatalf("previous/next queries leaked conditions into each other: %+v", posts[1].SibilingArticle)
 	}
 }
+
+func TestPostgresSiblingArticlesStayWithinTheirKind(t *testing.T) {
+	db := newPostgresIdentityTestDB(t)
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}); err != nil {
+		t.Fatal(err)
+	}
+	previous := solitudes.System
+	t.Cleanup(func() { solitudes.System = previous })
+	solitudes.System = &solitudes.SysVariable{DB: db, Config: &model.Config{}}
+	base := time.Now().Add(-time.Hour)
+	// In order of publication: an article, a note, an article, a note. Notes
+	// ("Topic") are titled with their timestamp and are not listed as articles.
+	// Tags are given as RawTags: saving an article rebuilds Tags from it.
+	entries := []model.Article{
+		{Slug: "first-article", Title: "First article"},
+		{Slug: "20260101000000", Title: "20260101000000", RawTags: "Topic"},
+		{Slug: "second-article", Title: "Second article", RawTags: "Notes"},
+		{Slug: "20260102000000", Title: "20260102000000", RawTags: "Daily,Topic"},
+	}
+	for i := range entries {
+		entries[i].Content, entries[i].TemplateID, entries[i].Version = "body", solitudes.ArticleTemplateID, 1
+		entries[i].CreatedAt = base.Add(time.Duration(i) * time.Minute)
+		if err := db.Create(&entries[i]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	neighbors := func(index int) (string, string) {
+		var loaded model.Article
+		if err := db.First(&loaded, "id = ?", entries[index].ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		relatedSiblingArticle(&loaded, nil)
+		return loaded.SibilingArticle.Prev.ID, loaded.SibilingArticle.Next.ID
+	}
+	for _, tc := range []struct {
+		name       string
+		index      int
+		prev, next string
+	}{
+		{"an article skips the note after it", 0, "", entries[2].ID},
+		{"an article skips the note before it and has no note as its next", 2, entries[0].ID, ""},
+		{"a note leads to the next note", 1, "", entries[3].ID},
+		{"a note leads back to the previous note", 3, entries[1].ID, ""},
+	} {
+		if prev, next := neighbors(tc.index); prev != tc.prev || next != tc.next {
+			t.Errorf("%s: previous=%q next=%q, want previous=%q next=%q", tc.name, prev, next, tc.prev, tc.next)
+		}
+	}
+}

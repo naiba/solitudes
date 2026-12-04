@@ -87,7 +87,7 @@
         <div class="journal-section-heading"><h2 id="journal-latest-title">{{.Tr.T "recent_posts"}}</h2><a href="/posts/">{{.Tr.T "all_posts"}} <span aria-hidden="true">→</span></a></div>
         <ul class="article-list journal-story-grid">
             {{range $i, $article := $articles}}{{if and (gt $i 0) (lt $i 7)}}
-            <li class="article-list-item" data-testid="folio-story" data-story-slug="{{$article.Slug}}">{{template "site/article_list_entry" (dict "article" $article "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}</li>
+            <li class="article-list-item" data-testid="folio-story" data-story-slug="{{$article.Slug}}">{{template "site/article_list_entry" (dict "article" $article "tr" $.Tr "Conf" $.Conf "Queries" $.Queries "thumb" true)}}</li>
             {{end}}{{end}}
         </ul>
     </section>
