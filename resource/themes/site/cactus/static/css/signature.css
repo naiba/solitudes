@@ -287,5 +287,7 @@ article header .reading-time { color: var(--color-accent-text); }
 .home-lead-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: .45rem 0 .55rem; color: var(--color-subtle); font-size: .95rem; line-height: 1.65; }
 .home-lead-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .8rem; margin: 0; color: var(--color-subtle); font-size: .8rem; font-variant-numeric: tabular-nums; }
 .home-lead-meta .post-author { margin-left: 0; font-size: inherit; }
+.home-lead-stats { display: inline-flex; gap: .6rem; white-space: nowrap; }
+.home-lead-stats i { margin-right: .25rem; }
 @media (max-width: 520px) { .home-lead-pictured { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .home-lead-cover img, #header-post #toc a { transition: none; } .home-lead:hover .home-lead-cover img { transform: none; } }

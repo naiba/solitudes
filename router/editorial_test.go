@@ -186,6 +186,55 @@ func TestFolioMastheadCarriesOneLineUnderTheNameplate(t *testing.T) {
 
 type editorialFixtureQueries struct{ articles, pool []*model.Article }
 
+// The lead story is the newest piece; it carries the same view and comment
+// counts as every listed story in both themes.
+func TestHomeLeadStoryShowsViewAndCommentCounts(t *testing.T) {
+	t.Chdir("..")
+	previousSystem, previousEngine, previousTranslations := solitudes.System, globalDynamicEngine.engine, translator.Trans
+	t.Cleanup(func() {
+		solitudes.System, globalDynamicEngine.engine, translator.Trans = previousSystem, previousEngine, previousTranslations
+	})
+	for _, theme := range []string{"cactus", "folio"} {
+		t.Run(theme, func(t *testing.T) {
+			config := &model.Config{}
+			config.Site.Theme, config.Admin.Theme = theme, "default"
+			config.Site.SpaceName, config.Site.Domain = "Test Journal", "example.test"
+			solitudes.System = &solitudes.SysVariable{Config: config}
+			if err := LoadTemplates(); err != nil {
+				t.Fatal(err)
+			}
+			app := newTestRouter(testHTTPOptions{Views: globalDynamicEngine})
+			app.Use(trans)
+			lead := &model.Article{Slug: "lead-story", Title: "Lead story", ReadNum: 4321, CommentNum: 87}
+			app.Get("/", func(writer http.ResponseWriter, httpRequest *http.Request) error {
+				binding := injectSiteData(writer, httpRequest, viewData{})
+				binding["Queries"] = editorialFixtureQueries{articles: []*model.Article{lead}}
+				return renderPage(writer, httpRequest, http.StatusOK, "site/index", binding)
+			})
+			resp, err := testRequest(app, httptest.NewRequest("GET", "/", nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			doc, err := goquery.NewDocumentFromReader(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stats := doc.Find(`[data-testid="home-lead-stats"]`)
+			if stats.Length() != 1 {
+				t.Fatalf("lead stats count = %d, want 1", stats.Length())
+			}
+			text := strings.Join(strings.Fields(stats.Text()), " ")
+			if !strings.Contains(text, "4321") || !strings.Contains(text, "87") {
+				t.Fatalf("lead stats text = %q, want views 4321 and comments 87", text)
+			}
+			if stats.Find(".fa-eye").Length() != 1 || stats.Find(".fa-comment-dots").Length() != 1 {
+				t.Fatal("lead stats should mark views and comments with their icons")
+			}
+		})
+	}
+}
+
 func (q editorialFixtureQueries) Articles(order string, count int, filters ...string) []*model.Article {
 	if len(filters) > 0 && filters[0] == "tag" {
 		return nil

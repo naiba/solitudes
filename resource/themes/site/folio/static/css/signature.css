@@ -283,6 +283,8 @@ html { font-synthesis-style: none; }
    ========================================================================== */
 .article-meta .reading-time, .hero-meta .reading-time { color: var(--accent); }
 .hero-meta .reading-time::before { content: "\00b7"; margin-right: .45rem; color: var(--muted); }
+/* No "·" before the counts: when they wrap on a phone it would start the line alone. */
+.hero-meta .hero-stats { display: inline-flex; gap: .75rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .author-card { display: flex; align-items: flex-start; gap: 1.25rem; margin-top: 2rem; padding: 1.5rem 0 .5rem; border-top: 3px double var(--rule-strong); }
 .author-card-avatar { width: 64px; height: 64px; flex: none; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); }
 .author-card-body { min-width: 0; }

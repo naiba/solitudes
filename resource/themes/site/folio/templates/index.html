@@ -78,6 +78,8 @@
                 {{if $featured.Author.Nickname}}{{if $featured.Author.ID}}<a href="/users/{{$featured.Author.ID}}" rel="author" data-testid="article-author-link">{{$featured.Author.Nickname}}</a>{{else}}<span>{{$featured.Author.Nickname}}</span>{{end}}{{end}}
                 <time datetime="{{iso8601 $featured.CreatedAt}}">{{tf $featured.CreatedAt (.Tr.T "date_format")}}</time>
                 {{if readingMinutes $featured.Content}}<span class="reading-time">{{.Tr.T "reading_minutes" (int2str (readingMinutes $featured.Content))}}</span>{{end}}
+                {{/* Same counts as the listed stories (article_list_byline); the lead is a story too. */}}
+                {{if $featured.ReadNum}}<span class="hero-stats" data-testid="home-lead-stats"><span aria-label="{{.Tr.T "views"}}"><i class="fa-regular fa-eye" aria-hidden="true"></i> {{$featured.ReadNum}}</span>{{if $featured.CommentNum}}<span aria-label="{{.Tr.T "comments"}}"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> {{$featured.CommentNum}}</span>{{end}}</span>{{end}}
             </div>
             {{if $featured.Content}}<p class="hero-excerpt">{{mdExcerpt $featured.Content 240}}</p>{{end}}
             <a class="journal-read-link" href="/{{pathEscape $featured.Slug}}">{{.Tr.T "folio_read_story"}} <span aria-hidden="true">↗</span></a>

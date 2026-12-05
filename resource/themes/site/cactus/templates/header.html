@@ -24,8 +24,8 @@
     {{/* The theme's own face for Latin text, served from the theme: no font host
          to wait for or to be blocked. Chinese falls through to the system face. */}}
     <link rel="preload" as="font" type="font/woff2" href="/static/site/cactus/fonts/figtree-latin.woff2" crossorigin>
-    <link rel="stylesheet" href="/static/site/cactus/css/color-scheme.css?v=2.2.4">
-    <link rel="stylesheet" href="/static/site/cactus/css/main.css?v=2.2.4">
+    <link rel="stylesheet" href="/static/site/cactus/css/color-scheme.css?v=2.2.5">
+    <link rel="stylesheet" href="/static/site/cactus/css/main.css?v=2.2.5">
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="preconnect" href="https://unpkg.com">
     <link rel="preload" as="image" href="/logo.png?20211213">
@@ -66,11 +66,11 @@
     <meta name="twitter:description" content="{{.Desc}}">
     {{if eq .OgType "article"}}<meta name="twitter:image" content="{{firstImage .Data.article.Content (printf "https://%s/logo.png" .Conf.Site.Domain)}}">
     {{else}}<meta name="twitter:image" content="https://{{.Conf.Site.Domain}}/logo.png">{{end}}
-    <link rel="stylesheet" href="/static/site/cactus/css/reading.css?v=2.2.4">
-    <link rel="stylesheet" href="/static/site/cactus/css/layout.css?v=2.2.4">
-    <link rel="stylesheet" href="/static/site/cactus/css/community.css?v=2.2.4">
-    <link rel="stylesheet" href="/static/site/cactus/css/signature.css?v=2.2.4">
-    {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/cactus/css/compare.css?v=2.2.4">{{end}}
+    <link rel="stylesheet" href="/static/site/cactus/css/reading.css?v=2.2.5">
+    <link rel="stylesheet" href="/static/site/cactus/css/layout.css?v=2.2.5">
+    <link rel="stylesheet" href="/static/site/cactus/css/community.css?v=2.2.5">
+    <link rel="stylesheet" href="/static/site/cactus/css/signature.css?v=2.2.5">
+    {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/cactus/css/compare.css?v=2.2.5">{{end}}
 </head>
 
 <body class="max-width mx-auto px3 ltr">

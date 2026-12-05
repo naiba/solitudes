@@ -19,7 +19,7 @@
     </div>
 </footer>
 
-<script src="/static/site/cactus/js/main.js?v=2.2.4"></script>
+<script src="/static/site/cactus/js/main.js?v=2.2.5"></script>
 <script src="https://cdn.jsdelivr.net/npm/vditor@4.0.1/dist/method.min.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark-dimmed.min.css" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark-dimmed.min.css"></noscript>
@@ -74,7 +74,7 @@
 {{ $code := index .Theme "cactus.customcode" }}{{ if $code }}{{ printf "%s" $code | unsafe }}{{ end }}
 {{if eq .OgType "article"}}{{template "site/share_dialog" .}}{{end}}
 {{if .Data.article}}{{template "site/image_dialog" .}}{{end}}
-<script defer src="/static/site/cactus/js/reading.js?v=2.2.4"></script>
+<script defer src="/static/site/cactus/js/reading.js?v=2.2.5"></script>
 </body>
 
 </html>
