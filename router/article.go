@@ -12,6 +12,7 @@ import (
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/siteurl"
+	"github.com/naiba/solitudes/pkg/translator"
 )
 
 func article(writer http.ResponseWriter, httpRequest *http.Request) error {
@@ -41,6 +42,12 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return page404(writer, httpRequest)
 	}
 
+	// A note published without a title is stored under its timestamp; it is
+	// printed as the date it stands for (see noteTitle).
+	dateLayout := "2006-01-02"
+	if tr, ok := requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator); ok && tr != nil {
+		dateLayout = tr.T("date_format")
+	}
 	var title string
 	// load history
 	if routeParam(httpRequest, "version") != "" {
@@ -62,8 +69,10 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 			}
 			return fmt.Errorf("failed to fetch article history: %w", err)
 		}
+		a.Title = noteTitle(a.Title, dateLayout)
 		title = fmt.Sprintf("%s v%d", a.Title, a.Version)
 	} else {
+		a.Title = noteTitle(a.Title, dateLayout)
 		title = a.Title
 	}
 
@@ -80,6 +89,8 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	}
 	relatedBook(&a, currentAccount(writer, httpRequest))
 	relatedSiblingArticle(&a, currentAccount(writer, httpRequest))
+	a.SibilingArticle.Prev.Title = noteTitle(a.SibilingArticle.Prev.Title, dateLayout)
+	a.SibilingArticle.Next.Title = noteTitle(a.SibilingArticle.Next.Title, dateLayout)
 	a.GenTOC()
 
 	pg, navigation, thread, err := articleComments(writer, httpRequest, &a)

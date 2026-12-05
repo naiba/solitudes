@@ -66,7 +66,9 @@ img, video { max-width: 100%; height: auto; }
   --surface: #ece7dd;
 
   /* Typography */
-  --font-heading: 'Cormorant Garamond', Georgia, serif;
+  /* The full stacks, with the Chinese faces, are set in signature.css. */
+  --font-display: 'Cormorant Garamond', Georgia, serif;
+  --font-heading: 'Source Serif 4', Georgia, serif;
   --font-body: 'Instrument Sans', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', 'Courier New', monospace;
 }

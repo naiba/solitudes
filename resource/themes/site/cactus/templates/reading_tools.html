@@ -21,7 +21,7 @@
 
 {{define "site/reading_toc"}}
 {{if .Data.article.Toc}}
-<nav class="cactus-toc" data-testid="article-toc" aria-label="{{.Tr.T "toc"}}"><ol class="toc">{{template "site/article_title_item" (dict "Items" .Data.article.Toc "Prefix" "")}}</ol></nav>
+<nav class="cactus-toc" data-testid="article-toc" aria-label="{{.Tr.T "toc"}}"><ol class="toc">{{template "site/article_title_item" (dict "Items" .Data.article.Toc "Prefix" "" "Plain" (tocSelfNumbered .Data.article.Toc))}}</ol></nav>
 {{end}}
 {{end}}
 

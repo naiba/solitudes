@@ -95,7 +95,7 @@
 - 基准夹具里 `visual-editor-post` 的正文末尾加了一张 `/logo.png`，用来测缩略图；其他用例会发布新文章把它挤出首页，所以缩略图的断言在归档页上做。
 - 评审截图工具 `shots.mjs` 现在会先把整页滚一遍再截图，否则懒加载的图片和头像在整页截图里是空的。演示用的封面图和作者简介在 `rich-seed.sql` 末尾（图片来自 picsum.photos，仅用于评审）。
 
-# 用真实中文内容检查 Folio 后的约定（2026-12-04，用户把线上站点换成 Folio 后让我看，Folio 2.2.2）
+# 用真实中文内容检查 Folio 后的约定（2026-12-04 起，用户把线上站点换成 Folio 后让我看；Folio 2.2.2–2.2.3）
 
 - 夹具是英文的，很多问题只在中文内容里出现；改 Folio 的首页、列表、页脚后要用线上页面叠加本地 `signature.css` 看一遍（同 Cactus 的做法）。
 - **数字用等高数字**：标题字体 Cormorant Garamond 默认是旧式数字，夹在汉字里像小写字母（“10k”“1年”看成“ıok”“ı年”）。`signature.css` 用 `*, *::before, *::after { font-feature-settings: "lnum" 1 !important }`；必须写在每个元素上，因为主题大量用 `font:` 简写，它会把元素自己的 `font-feature-settings` 和 `font-variant-numeric` 重置掉，只设在 html 上会失效。Folio 里不要再另用 `font-feature-settings`（会被这条盖掉），等宽数字继续用 `font-variant-numeric`。
@@ -103,7 +103,20 @@
 - **页脚菜单里站长自己的元素不继承主题的字距和大写**：`.folio-footer-right a > *` 重置 `letter-spacing`/`text-transform`，菜单项间距 1.5rem（用户的订阅人数徽标曾被字距撑出边框、压到旁边的图标）。
 - **列表缩略图只在首页出现**：`article_list_entry` 只有传了 `"thumb" true` 才取首图；归档、标签、搜索等列表保持纯文字（缩略图是文章原图，20 条一页会加载 20 张大图，且有图没图参差）。手机上缩略图是 4.5rem 的方块。契约测试 `a pictured piece runs with its cover on the front page, and lists elsewhere stay text`。
 - **上一篇/下一篇只在同类里找**（后端 `relatedSiblingArticle`，两个主题都受影响）：文章的相邻项跳过哔哔（`Topic` 标签，标题是时间戳），哔哔的相邻项只在哔哔里找。测试 `TestPostgresSiblingArticlesStayWithinTheirKind`；建测试数据时标签要写 `RawTags`，保存时 `Tags` 会从它重建。
-- **未解决、需要用户拍板**：Cormorant 的粗体笔画本身很细（600 和 700 几乎一样），和系统宋体粗体并排时拉丁字明显偏轻（列表里 “Fake Work” 对 “工作十年”、“CloudCode 一站式…”）。把 600 改成 700 没有用，已验证并撤回。可行的方向是小字号标题（列表标题）改用正文的 Source Serif 4，大标题保留 Cormorant；这会改变英文站点的观感，没有擅自做。`<html lang>` 跟的是访客界面语言而不是内容语言，不能用 `:lang()` 区分。
+- **标题字体（2.2.3，用户说“内容大部分中英混杂，你自己决定”后定的）**：Folio 三种字体各司其职，定义集中在 `signature.css` 的 “Three faces, each for a job”：`--font-display`（Cormorant Garamond）只用于报头、页头 logo、斜体装饰（副题、序号、年份、页脚版权行、栏目页描述）和首字下沉；`--font-heading` = `--font-prose`（Source Serif 4）用于所有标题和正文；无衬线用于标签和操作。原因：Cormorant 的粗体笔画很细（600 和 700 几乎一样，把字重调到 700 没用），和系统宋体粗体并排时拉丁字轻一截（“Fake Work”对“工作十年”）；Source Serif 的半粗和宋体粗体轻重相当。**不要把标题改回 Cormorant**，也不要用 `:lang()` 区分文种（`<html lang>` 跟访客界面语言走，不是内容语言）。标题不加负字距（汉字不能比密排更紧）。
+- **字重按级别统一**：页面自己的标题 700，栏目标题、列表标题、正文内标题 600。不要再用 500——中文字体没有这个字重，会落到常规体（“读者圈”曾是常规体而“文章”是粗体）。正文内标题原先没设字重，比段落还轻。
+- **引用块不用斜体**：中文没有斜体，斜体只会让句子里的拉丁词和数字歪掉。
+- **首字下沉要自己包住浮动**（`.reading-content > p:first-child { display: flow-root }`）：首段只有一行时，下沉的大字会压到后面的标题上。哔哔页（`article.folio-note`）不做首字下沉。
+- **标题旁的锚点图标悬停才出现**（`@media (hover: hover)`），触屏设备保持可见。
+- **归档页每条之间有分隔线和 1.1rem 上下留白**（原先行距只有 8px，摘要紧贴下一条标题）；**标签页是 4/3/2 栏的索引**，数量紧跟名称（原先两栏高行，60 个标签 2400px）。
+- **没有评论时不显示“评论”标题和它上面的横线**，只留表单标题；“评论”(1.6rem/600) 比 “发表评论”(1.25rem) 高一级。
+- **后端（两个主题都生效）**：
+  - `noteTitle`（`router/note_title.go`，也是模板函数）：没写标题的哔哔以时间戳存为标题，显示时换成日期（“2026年11月14日 04:01”）。文章页在路由里改 `a.Title`，列表/动态/搜索/个人主页在模板里包一层。新增显示标题的位置时记得套它。
+  - `tocSelfNumbered`：作者自己给标题编了号（“1. 工作台”“一、背景”“（二）”“第三章”）时目录不再加自动编号（曾出现“2.1. 1. 工作台”）。
+  - “最后修改 X” 只在修改者不是作者本人时显示。
+  - `searchFragmentText` 还会清掉片段首尾被截断的 Markdown 链接/图片残留（“…dcode-app) 做各种事情”“![Screenshot2026…”），只处理带省略号的那一端。
+- 评审工具新增：`live-capture.mjs`（抓线上页面，可 `--overlay=<theme>` 叠加本地样式、`--append=<css>` 试方向；需 `LIVE_ORIGIN`）、`strip.mjs`（把手机长截图切成并排的几段）、`mixed-script-seed.sql`（中英混排的评审数据：自编号标题、一行开头、无标题哔哔；英文夹具看不出这些问题）。整页截图里懒加载的头像要慢慢滚才会出来，空头像先怀疑截图而不是页面。
+- 仍未处理：独立页面（友链等）不显示页面标题是原设计，没动；首页“读者圈”在手机上按内容宽度折行（有契约测试要求 flex-wrap），没动；评论作者名、代码块配色没动。
 
 # 提交习惯
 

@@ -22,7 +22,7 @@
             <ul class="search-result-list">
                 {{range .Data.results}}
                 <li class="search-result-item">
-                    <a href="/{{pathEscape .Slug}}" class="search-result-title">{{.Title}}</a>
+                    <a href="/{{pathEscape .Slug}}" class="search-result-title">{{noteTitle .Title ($.Tr.T "date_format")}}</a>
                     {{if .Content}}
                     <p class="search-result-excerpt">{{.Content|unsafe}}</p>
                     {{end}}

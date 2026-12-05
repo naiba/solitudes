@@ -59,7 +59,7 @@
                 <span class="author">
                     {{if .Data.article.Author.ID}}<img class="author-avatar" src="{{generatedAvatarURL .Data.article.Author.ID}}" alt="" width="24" height="24"><a href="/users/{{.Data.article.Author.ID}}" rel="author" data-testid="article-author-link">{{.Data.article.Author.Nickname}}</a>{{else}}<span>{{.Data.article.Author.Nickname}}</span>{{end}}
                 </span>
-                {{if and .Data.article.UpdatedBy.ID (.Data.article.UpdatedAt.After .Data.article.CreatedAt)}}<span class="article-updated-by" data-testid="article-updated-by">{{.Tr.T "last_edited_by"}} <a href="/users/{{.Data.article.UpdatedBy.ID}}">{{.Data.article.UpdatedBy.Nickname}}</a></span>{{end}}
+                {{/* Only another hand is credited: "by A, last edited by A" says nothing. */}}{{if and .Data.article.UpdatedBy.ID (ne .Data.article.UpdatedBy.ID .Data.article.Author.ID) (.Data.article.UpdatedAt.After .Data.article.CreatedAt)}}<span class="article-updated-by" data-testid="article-updated-by">{{.Tr.T "last_edited_by"}} <a href="/users/{{.Data.article.UpdatedBy.ID}}">{{.Data.article.UpdatedBy.Nickname}}</a></span>{{end}}
                 <div class="postdate">
                     <span class="postdate-item">{{.Tr.T "created_at_label"}}: <time datetime="{{iso8601 .Data.article.CreatedAt}}">{{tf .Data.article.CreatedAt
                         (.Tr.T "date_format")}}</time></span>

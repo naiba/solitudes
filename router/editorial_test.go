@@ -125,3 +125,35 @@ func TestTOCHeadingCount(t *testing.T) {
 		t.Fatalf("empty headings = %d, want 0", got)
 	}
 }
+
+// Authors often number their own headings ("1. 工作台", "二、设计"). The
+// outline then read "2.1. 1. 工作台": its own counter in front of theirs.
+func TestTOCSelfNumbered(t *testing.T) {
+	outline := func(titles ...string) []*model.ArticleTOC {
+		root := &model.ArticleTOC{Title: titles[0]}
+		for _, title := range titles[1:] {
+			root.SubTitles = append(root.SubTitles, &model.ArticleTOC{Title: title, Parent: root})
+		}
+		return []*model.ArticleTOC{nil, root}
+	}
+	for name, tc := range map[string]struct {
+		titles []string
+		want   bool
+	}{
+		"arabic numbers on nested headings":  {[]string{"设计理念", "1. 工作台", "2. workflow"}, true},
+		"chinese ordinals":                   {[]string{"一、背景", "方案"}, true},
+		"bracketed ordinals":                 {[]string{"概述", "（二）实现", "(3) 测试"}, true},
+		"chapter ordinals":                   {[]string{"第一章 开始", "后记"}, true},
+		"enumeration with a pause mark":      {[]string{"1、安装", "2、配置"}, true},
+		"plain headings":                     {[]string{"v0 到 v1", "设计理念", "总结"}, false},
+		"a year is not a number of order":    {[]string{"2025 年终总结", "3D 打印", "1.2 版本更新", "10x engineers"}, false},
+		"a decimal is not a number of order": {[]string{"Results", "0.31.0 开始有的 LazyAccount"}, false},
+	} {
+		if got := tocSelfNumbered(outline(tc.titles...)); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+	if tocSelfNumbered(nil) {
+		t.Error("an empty outline is not self-numbered")
+	}
+}

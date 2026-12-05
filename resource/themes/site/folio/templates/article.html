@@ -48,14 +48,15 @@
 {{end}}
 
 <main id="main-content">
-    <article class="folio-article" data-testid="site-article">
+    {{/* A note ("Topic") is a few lines: it is set without the drop cap of a full piece. */}}
+    <article class="folio-article{{if .Data.article.IsTopic}} folio-note{{end}}" data-testid="site-article">
         <!-- Article header -->
         <header class="article-header folio-narrow">
             <h1 class="article-title">{{.Data.article.Title}}</h1>
             <div class="article-byline" data-testid="article-byline">
             <div class="article-meta" data-testid="article-meta">
                 <span class="article-author">{{if .Data.article.Author.ID}}<a href="/users/{{.Data.article.Author.ID}}" rel="author" data-testid="article-author-link">{{.Data.article.Author.Nickname}}</a>{{else}}{{.Data.article.Author.Nickname}}{{end}}</span>
-                {{if and .Data.article.UpdatedBy.ID (.Data.article.UpdatedAt.After .Data.article.CreatedAt)}}<span class="article-updated-by" data-testid="article-updated-by">{{.Tr.T "last_edited_by"}} <a href="/users/{{.Data.article.UpdatedBy.ID}}">{{.Data.article.UpdatedBy.Nickname}}</a></span>{{end}}
+                {{/* Only another hand is credited: "by A, last edited by A" says nothing. */}}{{if and .Data.article.UpdatedBy.ID (ne .Data.article.UpdatedBy.ID .Data.article.Author.ID) (.Data.article.UpdatedAt.After .Data.article.CreatedAt)}}<span class="article-updated-by" data-testid="article-updated-by">{{.Tr.T "last_edited_by"}} <a href="/users/{{.Data.article.UpdatedBy.ID}}">{{.Data.article.UpdatedBy.Nickname}}</a></span>{{end}}
                 <time datetime="{{iso8601 .Data.article.CreatedAt}}">{{tf .Data.article.CreatedAt (.Tr.T "date_format")}}</time>
                 {{if ne (tf .Data.article.CreatedAt "2006-01-02") (tf .Data.article.UpdatedAt "2006-01-02")}}
                 <span class="meta-separator">·</span>

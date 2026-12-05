@@ -76,6 +76,18 @@ func TestFolioTocRendersHierarchicalNumbering(t *testing.T) {
 	if !reflect.DeepEqual(actualNumbers, expectedNumbers) {
 		t.Fatalf("Folio TOC numbers = %v, want %v\nrendered HTML:\n%s", actualNumbers, expectedNumbers, rendered.String())
 	}
+
+	// When the author numbered the headings by hand, no level gets a counter.
+	rendered.Reset()
+	if err := folioTocTemplate.ExecuteTemplate(&rendered, "site/article_title_item", map[string]interface{}{"Items": tocItems, "Prefix": "", "Plain": true}); err != nil {
+		t.Fatalf("render plain Folio TOC template: %v", err)
+	}
+	if numbers := extractFolioTocNumbers(rendered.String()); len(numbers) != 0 {
+		t.Fatalf("plain Folio TOC still printed counters %v\nrendered HTML:\n%s", numbers, rendered.String())
+	}
+	if titles := strings.Count(rendered.String(), `class="toc-text"`); titles != 5 {
+		t.Fatalf("plain Folio TOC rendered %d headings, want 5", titles)
+	}
 }
 
 func extractCSSRuleBlock(t *testing.T, cssContent, selector string) string {

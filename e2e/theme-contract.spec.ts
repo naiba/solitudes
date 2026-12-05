@@ -3174,9 +3174,17 @@ test('three-level books and comment discussions stay navigable in both themes', 
     await page.getByTestId('book-chapters').first().scrollIntoViewIfNeeded();
     await capture('tree');
     for (let level=1;level<=3;level++) {
-      if (level>1) await page.getByTestId('book-chapter-link').filter({hasText:`Level ${level} ·`}).click();
+      // Each step waits for its page before the next click. The chapter links
+      // are on the page being left as well: clicked while the next page was
+      // still loading, the click landed on the old page and was lost (the case
+      // then found the parent of the wrong level).
+      if (level>1) {
+        await page.getByTestId('book-chapter-link').filter({hasText:`Level ${level} ·`}).click();
+        await expect(page).toHaveURL(new RegExp(`/deep-book-${level}$`));
+      }
       for (let n=1;n<=2;n++) {
         await page.locator(`[data-testid="book-chapter-link"][href="/deep-chapter-${level}-${n}"]`).click();
+        await expect(page).toHaveURL(new RegExp(`/deep-chapter-${level}-${n}$`));
         await expect(page.getByTestId('book-parent')).toHaveAttribute('href',`/deep-book-${level}`);
         const comments = page.getByTestId('comment-entry');
         await expect(comments).toHaveCount(3);
@@ -3197,6 +3205,7 @@ test('three-level books and comment discussions stay navigable in both themes', 
         await page.getByTestId('comments-back').click();
         expect(new URL(page.url()).searchParams.has('thread')).toBe(false);
         await page.getByTestId('book-parent').click();
+        await expect(page).toHaveURL(new RegExp(`/deep-book-${level}$`));
       }
     }
     await page.getByTestId('book-parent').click();
@@ -5336,4 +5345,146 @@ test('a pictured piece runs with its cover on the front page, and lists elsewher
     expect(thumbPhone.width / itemPhone.width).toBeLessThan(0.25);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('Folio sets a piece in two scripts as one line and keeps its furniture out of the way', async ({ page }) => {
+  test.skip(siteTheme !== 'folio');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto('/' + articleSlug);
+  await page.evaluate(async () => { await document.fonts.ready; });
+  const style = (target: Locator) => target.first().evaluate(node => {
+    const computed = getComputedStyle(node);
+    return { family: computed.fontFamily, weight: Number(computed.fontWeight), tracking: parseFloat(computed.letterSpacing) || 0, slant: computed.fontStyle };
+  });
+  // Headlines are in the text serif: its semibold has the colour of a bold Song
+  // face, where the display face left a Latin word a size lighter than the
+  // Chinese beside it. The nameplate keeps the display face. Both fall to the
+  // system's Song faces for Chinese.
+  const title = await style(page.locator('.article-title'));
+  expect(title.family).toMatch(/^"?Source Serif 4"?,.*Songti SC/);
+  expect(title.weight).toBe(700);
+  expect(title.tracking, 'a headline is not tracked in').toBeGreaterThanOrEqual(0);
+  expect((await style(page.locator('.folio-logo'))).family).toMatch(/^"?Cormorant Garamond"?,.*Songti SC/);
+  const neighbour = page.locator('.sibling-title');
+  if (await neighbour.count()) expect((await style(neighbour)).family, 'the neighbours are set as titles').toMatch(/^"?Source Serif 4/);
+
+  // A piece as a Chinese-language blog writes it: a one-line opening, then a heading.
+  const content = page.locator('[data-reading-content]');
+  await content.evaluate(node => {
+    node.innerHTML = '<p>最近进行了大量 Solana 开发。</p>'
+      + '<h2 id="tips">小提示 Tips<a class="vditor-anchor" href="#tips" aria-label="小提示 Tips"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 9h1v1H4z"/></svg></a></h2>'
+      + '<h3>CPI 调用</h3><p>在进行 CPI 调用时可能会遇到 account infos 超出数量限制的问题。</p>'
+      + '<blockquote><p>「实践是检验真理的唯一标准」，写给 10 年后的自己：keep shipping。</p></blockquote>';
+  });
+  for (const level of ['h2', 'h3']) {
+    const heading = await style(content.locator(level));
+    expect(heading.family, level).toMatch(/^"?Source Serif 4/);
+    expect(heading.weight, `${level} stands heavier than the paragraph under it`).toBeGreaterThanOrEqual(600);
+    expect(heading.tracking, level).toBeGreaterThanOrEqual(0);
+  }
+  // The opening paragraph holds its own drop cap: after a one-line opening the
+  // floated capital used to hang into the heading below.
+  const opening = content.locator('p').first();
+  const capital = await opening.evaluate(node => ({ float: getComputedStyle(node, '::first-letter').cssFloat, size: parseFloat(getComputedStyle(node, '::first-letter').fontSize) }));
+  expect(capital.float).toBe('left');
+  const [openingBox, headingBox] = [(await opening.boundingBox())!, (await content.locator('h2').boundingBox())!];
+  expect(openingBox.height, 'the paragraph is as tall as its capital').toBeGreaterThanOrEqual(capital.size * 0.8);
+  expect(headingBox.y, 'the heading starts below the capital').toBeGreaterThanOrEqual(openingBox.y + openingBox.height - 1);
+  // The mark that links to a heading waits for the pointer.
+  const anchor = content.locator('.vditor-anchor');
+  await page.mouse.move(5, 5);
+  await expect(anchor).toHaveCSS('opacity', '0');
+  await content.locator('h2').hover();
+  await expect(anchor).toHaveCSS('opacity', '1');
+  // A quotation stands upright: in italic only its Latin words and figures leaned.
+  expect((await style(content.locator('blockquote'))).slant).toBe('normal');
+  // A note is a few lines, set without the capital.
+  await page.getByTestId('site-article').evaluate(node => node.classList.add('folio-note'));
+  expect(await opening.evaluate(node => getComputedStyle(node, '::first-letter').cssFloat)).toBe('none');
+
+  // "Comments" outranks "Leave a comment"; with no comment yet only the form's heading shows.
+  await page.goto('/' + articleSlug);
+  const [comments, compose] = [page.locator('.comments-heading'), page.locator('.comment-form h3')];
+  if (await compose.count()) {
+    if (await page.getByTestId('comment-entry').count()) {
+      const [commentsSize, composeSize] = [await comments.evaluate(node => parseFloat(getComputedStyle(node).fontSize)), await compose.evaluate(node => parseFloat(getComputedStyle(node).fontSize))];
+      expect(commentsSize).toBeGreaterThan(composeSize);
+      expect((await style(comments)).weight).toBeGreaterThanOrEqual(600);
+    }
+    await page.locator('.comments-section').evaluate(section => {
+      for (const child of Array.from(section.children)) if (!child.matches('hr, .comments-heading, .comment-form')) child.remove();
+    });
+    expect((await comments.boundingBox())!.height, 'an empty "Comments" heading takes no room').toBeLessThanOrEqual(1);
+    await expect(page.locator('.comments-section > hr')).toBeHidden();
+    await expect(compose).toBeVisible();
+  }
+
+  // The archive is a ruled index: rows are parted by a rule and room, not 8px of nothing.
+  await page.goto('/posts/');
+  const rows = page.locator('.posts-listing .year-group').first().locator('.article-list-item');
+  expect(await rows.count()).toBeGreaterThan(2);
+  await expect(rows.nth(0)).toHaveCSS('border-top-width', '0px');
+  await expect(rows.nth(2)).toHaveCSS('border-top-width', '1px');
+  expect(await rows.nth(2).evaluate(node => parseFloat(getComputedStyle(node).paddingTop))).toBeGreaterThanOrEqual(14);
+  expect((await style(page.locator('.page-title'))).weight, 'a page title is bold on every page').toBe(700);
+  await page.goto('/readers/');
+  expect((await style(page.locator('.reader-circle-intro h1'))).weight).toBe(700);
+
+  // Tags are an index: several short columns, each count beside its name.
+  for (const [width, columns] of [[1366, 4], [820, 3], [390, 2]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/tags/');
+    const entries = page.getByTestId('tag-entry');
+    const places = await entries.evaluateAll(nodes => nodes.map(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node.firstChild!);
+      return { x: Math.round(node.getBoundingClientRect().x), height: node.getBoundingClientRect().height,
+        gap: node.querySelector('sup')!.getBoundingClientRect().x - range.getBoundingClientRect().right };
+    }));
+    expect(new Set(places.map(place => place.x)).size, `${width}px`).toBe(Math.min(columns, places.length));
+    for (const place of places) {
+      expect(place.gap, 'the count stands beside the name').toBeLessThan(24);
+      expect(place.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
+test('a note published without a title is headed by its date, not by its timestamp', async ({ page }) => {
+  test.skip(!adminEmail || !adminPassword, 'Requires isolated admin fixture.');
+  await signIn(page);
+  const origin = new URL(page.url()).origin;
+  // A note takes its timestamp as slug and, lacking a title, as title too.
+  const now = new Date(Date.now() - Math.floor(Math.random() * 86400000 * 300));
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const response = await page.request.post('/admin/publish', { maxRedirects: 0, headers: { Origin: origin },
+    form: { title: '', slug: stamp, content: 'A short thought, set down between two tasks.', template: '1', visibility: 'public', tags: 'Topic' } });
+  expect(response.status()).toBeLessThan(400);
+  await page.goto('/' + stamp);
+  // The fixtures of both themes share one site, and other cases count the notes
+  // on its front page: this one is removed again whatever happens below.
+  const noteID = new URL((await page.getByTestId('article-edit-link').getAttribute('href'))!, page.url()).searchParams.get('id')!;
+  try {
+    const heading = page.locator('#main-content h1').first();
+    await expect(heading).toBeVisible();
+    await expect(heading).not.toContainText(stamp);
+    await expect(heading).toContainText(time);
+    await expect(heading).toContainText(String(now.getFullYear()));
+    expect(await page.title()).not.toContain(stamp);
+    if (siteTheme === 'folio') {
+      // Folio sets a note without the drop cap of a full piece.
+      await expect(page.getByTestId('site-article')).toHaveClass(/folio-note/);
+      expect(await page.locator('[data-reading-content] > p').first().evaluate(node => getComputedStyle(node, '::first-letter').cssFloat)).toBe('none');
+    }
+    // Where the note is announced, it carries the same name.
+    await page.goto('/readers/');
+    const announced = await page.getByTestId('reader-circle-activity-link').allTextContents();
+    expect(announced.filter(text => text.includes(stamp))).toEqual([]);
+    expect(announced.some(text => text.includes(time) && text.includes(String(now.getFullYear()))), 'the newest entry is the note, by its date').toBe(true);
+  } finally {
+    expect((await page.request.delete('/admin/articles?id=' + noteID, { headers: { Origin: origin } })).status()).toBe(200);
+  }
 });

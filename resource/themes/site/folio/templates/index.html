@@ -115,7 +115,7 @@
             <ul class="home-comments-list" role="list">{{range $comments}}<li data-testid="home-recent-comment">
                 <a class="home-comment-excerpt" href="/{{pathEscape .ArticleSlug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="home-comment-link">{{clip .Content 160}}</a>
                 <div class="home-comment-byline">{{if .AccountID}}<a href="/users/{{.AccountID}}" data-testid="home-comment-author">{{.Nickname}}</a>{{else}}<span>{{.Nickname}}</span>{{end}}<span class="comment-role role-{{.Role}}">{{if eq .Role "admin"}}{{$.Tr.T "role_admin"}}{{else if eq .Role "editor"}}{{$.Tr.T "role_editor"}}{{else if eq .Role "user"}}{{$.Tr.T "role_user"}}{{else}}{{$.Tr.T "role_guest"}}{{end}}</span><time datetime="{{iso8601 .CreatedAt}}">{{tf .CreatedAt ($.Tr.T "date_format")}}</time></div>
-                <span class="home-comment-context">{{$.Tr.T "comment_on"}} {{.ArticleTitle}}</span>
+                <span class="home-comment-context">{{$.Tr.T "comment_on"}} {{noteTitle .ArticleTitle ($.Tr.T "date_format")}}</span>
             </li>{{end}}</ul>
         </section>
         {{end}}

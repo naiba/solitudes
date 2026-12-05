@@ -894,6 +894,8 @@ func setFuncMap(engine *html.Engine) {
 		"mdExcerpt":       mdExcerpt,
 		"hasPrefix":       strings.HasPrefix,
 		"tocHeadingCount": tocHeadingCount,
+		"tocSelfNumbered": tocSelfNumbered,
+		"noteTitle":       noteTitle,
 		"urlencode": func(s string) string {
 			return url.QueryEscape(s)
 		},

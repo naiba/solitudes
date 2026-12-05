@@ -35,5 +35,6 @@
     {"locale": "en", "key": "tags_cloud", "trans": "Tags Cloud"},
     {"locale": "en", "key": "access_members", "trans": "[Sign in]({0}) or [register]({1}) with a verified email to read this section."},
     {"locale": "en", "key": "access_editors", "trans": "This section is available to editors and administrators."},
-    {"locale": "en", "key": "access_private", "trans": "This section is available to the author and administrators."}
+    {"locale": "en", "key": "access_private", "trans": "This section is available to the author and administrators."},
+    {"locale": "en", "key": "date_format", "trans": "Jan 02, 2006"}
 ]

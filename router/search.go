@@ -39,9 +39,23 @@ var (
 	searchFragmentImageOrLink = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
 	searchFragmentBlockMarker = regexp.MustCompile(`(^|\s)#{1,6}\s+|(^|\n)[ \t]*&gt;[ \t]+`)
 	searchFragmentInlineMarks = regexp.MustCompile("\\*\\*|__|~~|`")
+	// The highlighter cuts a fragment wherever its window falls, often inside
+	// a link or an image, and marks the cut with "…". What is left of the
+	// syntax there is not prose: a result opened "…dcode-app) 做各种事情" and
+	// closed "支持阴历。![Screenshot20260220at092357…". Only an edge carrying the
+	// ellipsis is touched, so "a) first" at the start of a text and "items[0]"
+	// are left alone. A cut link keeps its label, a cut image goes.
+	searchFragmentCutTargetAtStart = regexp.MustCompile(`(?m)^…[^\s()（）\[\]<>]*\)[ \t]*`)
+	searchFragmentCutImageAtEnd    = regexp.MustCompile(`(?m)!\[[^\]\n]*(?:\]\([^)\s]*)?…$`)
+	searchFragmentCutLinkAtEnd     = regexp.MustCompile(`(?m)(^|[\s\p{Han}\p{P}])\[([^\]\n]*)(?:\]\([^)\s]*)?…$`)
 )
 
 func searchFragmentText(fragment string) string {
+	// Edges first: a whole-link match must not run from one fragment's cut
+	// link into the next fragment's cut target.
+	fragment = searchFragmentCutTargetAtStart.ReplaceAllString(fragment, "…")
+	fragment = searchFragmentCutImageAtEnd.ReplaceAllString(fragment, "…")
+	fragment = searchFragmentCutLinkAtEnd.ReplaceAllString(fragment, "$1$2…")
 	fragment = searchFragmentImageOrLink.ReplaceAllString(fragment, "$1")
 	// Two passes: adjacent markers ("> ## Title") share the whitespace between them.
 	for range 2 {

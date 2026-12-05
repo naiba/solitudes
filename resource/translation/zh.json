@@ -35,5 +35,6 @@
     {"locale": "zh", "key": "tags_cloud", "trans": "标签云"},
     {"locale": "zh", "key": "access_members", "trans": "[登录]({0})或[注册]({1})并验证邮箱后，可阅读这部分内容。"},
     {"locale": "zh", "key": "access_editors", "trans": "这部分内容仅限编辑和管理员阅读。"},
-    {"locale": "zh", "key": "access_private", "trans": "这部分内容仅限作者和管理员阅读。"}
+    {"locale": "zh", "key": "access_private", "trans": "这部分内容仅限作者和管理员阅读。"},
+    {"locale": "zh", "key": "date_format", "trans": "2006年01月02日"}
 ]

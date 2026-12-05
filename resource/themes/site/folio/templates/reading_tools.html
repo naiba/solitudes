@@ -24,7 +24,7 @@
 <aside class="reader-toc" data-testid="article-toc">
     <details>
         <summary><span>{{.Tr.T "toc"}}</span><span class="reader-progress-label" data-testid="reading-progress">0%</span></summary>
-        <nav aria-label="{{.Tr.T "toc"}}"><ol class="toc">{{template "site/article_title_item" (dict "Items" .Data.article.Toc "Prefix" "")}}</ol></nav>
+        <nav aria-label="{{.Tr.T "toc"}}"><ol class="toc">{{template "site/article_title_item" (dict "Items" .Data.article.Toc "Prefix" "" "Plain" (tocSelfNumbered .Data.article.Toc))}}</ol></nav>
     </details>
     <progress max="100" value="0" aria-label="{{.Tr.T "reading_progress"}}"></progress>
 </aside>

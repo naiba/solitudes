@@ -12,7 +12,7 @@
    titles that answer the pointer.
 
    Kept from the theme's definition: no card backgrounds, rules instead of
-   boxes, two typefaces (the serif for display, the sans for text).
+   boxes, serif and sans only.
    ========================================================================== */
 
 :root {
@@ -20,6 +20,43 @@
   --rule-strong: var(--text);
   --ornament: "\2766"; /* floral heart, the printer's end mark */
 }
+
+/* ==========================================================================
+   Three faces, each for a job
+   Display (Cormorant Garamond): the nameplate and the italic ornaments, that
+     is the tagline, story numbers, years, the colophon and the drop cap.
+   Text serif (Source Serif 4): headlines and prose.
+   Sans (Instrument Sans): what labels and operates the page.
+
+   Headlines used to be in the display face. Its bold is a fine line (600 and
+   700 are almost the same weight), and beside the system's bold Song a Latin
+   word looked a size lighter: "Fake Work" over "工作十年" in one list,
+   "CloudCode" beside "一站式云端" in one title. The text serif's semibold has
+   the colour of the Song bold, so a headline in two scripts reads as one line.
+   Do not move headlines back to the display face, and do not try to tell the
+   scripts apart with :lang(): <html lang> follows the reader's interface
+   language, not the language the piece is written in.
+
+   Chinese falls to the system's Song faces. Installs name the same family
+   differently (Google Fonts: "Noto Serif SC"; Linux packages: "Noto Serif CJK
+   SC"; Adobe: "Source Han Serif SC"), so each is listed.
+   ========================================================================== */
+:root {
+  --font-serif-cjk: "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun";
+  --font-display: "Cormorant Garamond", var(--font-serif-cjk), Georgia, serif;
+  --font-prose: "Source Serif 4", var(--font-serif-cjk), Georgia, serif;
+  --font-heading: var(--font-prose);
+}
+.journal-masthead h1, .folio-logo, .year-label, .posts-listing .year-label, .error-title { font-family: var(--font-display); }
+/* One weight for each rank, whatever the page: a page's own title is bold,
+   a section's heading and a story's title are semibold. Some were 500, which
+   Chinese faces do not have: "读者圈" stood in regular beside a bold "文章". */
+.page-title, .reader-circle-intro h1, .public-profile-name h1, .account-heading h1, .account-authorizations > h1, .account-clients > h1 { font-weight: 700; }
+.account-settings .account-card h2, .book-section > h2, .book-nav > h2, .account-authorizations .authorization-heading h2, .account-clients .account-card h2,
+.book-chapter-list .chapter-title, .book-continue .sibling-title, .comments-heading { font-weight: 600; }
+/* Headings inside a piece had no weight of their own and stood lighter than
+   the paragraph under them. */
+.app-prose :is(h1, h2, h3, h4, h5, h6) { font-weight: 600; }
 ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--text); }
 /* Italics are for text that has an italic: the display face does, Chinese,
    Japanese and Korean faces do not. Without this a browser slants those
@@ -61,7 +98,7 @@ html { font-synthesis-style: none; }
 .journal-masthead { display: block; padding: 2.25rem 0 0; border-bottom: 0; text-align: center; }
 .journal-masthead > div:first-child { padding-bottom: 1.6rem; }
 .journal-masthead h1 { font-size: clamp(2.75rem, 7vw, 5.25rem); line-height: 1; letter-spacing: -.04em; text-wrap: balance; }
-.journal-masthead h1 + p { margin: .9rem 0 0; color: var(--muted); font: italic 500 1.2rem/1.4 var(--font-heading); letter-spacing: .01em; }
+.journal-masthead h1 + p { margin: .9rem 0 0; color: var(--muted); font: italic 500 1.2rem/1.4 var(--font-display); letter-spacing: .01em; }
 .journal-masthead .journal-tools {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 1.5rem;
   flex: none; padding: .15rem 0; border-top: 3px double var(--rule-strong); border-bottom: 1px solid var(--rule-strong);
@@ -78,7 +115,7 @@ html { font-synthesis-style: none; }
    Front page: a lead with a standfirst, and stories numbered as they ran
    -------------------------------------------------------------------------- */
 .hero-featured .section-label, .journal-front-secondary > .section-label { color: var(--accent); font-weight: 600; }
-.hero-title { font-size: clamp(2.2rem, 4.2vw, 3.5rem); line-height: 1.12; letter-spacing: -.03em; text-wrap: balance; }
+.hero-title { font-size: clamp(2.2rem, 4.2vw, 3.5rem); line-height: 1.12; letter-spacing: 0; text-wrap: balance; }
 .hero-title a, .journal-secondary-story h2 a, .article-card-title, .search-result-title {
   background-image: linear-gradient(var(--accent), var(--accent)); background-repeat: no-repeat;
   background-position: 0 100%; background-size: 0 1px; transition: background-size .35s var(--ease), color .2s ease;
@@ -92,7 +129,7 @@ html { font-synthesis-style: none; }
 .journal-read-link:hover span { transform: translate(2px, -2px); }
 
 .journal-section-heading { align-items: center; border-top: 3px double var(--rule-strong); padding: 1.1rem 0 1rem; }
-.journal-section-heading h2 { font-size: 1.85rem; letter-spacing: -.015em; }
+.journal-section-heading h2 { font-size: 1.85rem; letter-spacing: 0; }
 .journal-section-heading > a { font-size: .75rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
 
 /* Stories carry their running number in the margin. */
@@ -100,14 +137,17 @@ html { font-synthesis-style: none; }
 .journal-story-grid .article-list-item { counter-increment: story; display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); column-gap: .6rem; padding: 1.25rem 0 1.35rem; }
 .journal-story-grid .article-list-item::before {
   content: counter(story, decimal-leading-zero); grid-column: 1; padding-top: .28rem;
-  color: var(--accent); font: italic 500 1.35rem/1 var(--font-heading); font-variant-numeric: lining-nums;
+  color: var(--accent); font: italic 500 1.35rem/1 var(--font-display); font-variant-numeric: lining-nums;
 }
 .journal-story-grid .article-list-item > .article-card { grid-column: 2; min-width: 0; }
-.article-list .article-card-title { letter-spacing: -.01em; }
+/* Headlines are not tracked in: the text serif is drawn to stand at its own
+   spacing, and Chinese characters are never set tighter than solid. (The
+   negative tracking here dated from the display face.) */
+.article-card-title, .article-list .article-card-title { letter-spacing: 0; }
 .article-card-excerpt { font-size: .93rem; line-height: 1.7; }
 .article-card-meta, .hero-meta { font-size: .78rem; }
 .article-card-meta > a, .hero-meta > a { font-weight: 600; font-size: .75rem; }
-.journal-secondary-story h2 { letter-spacing: -.012em; }
+.journal-secondary-story h2 { letter-spacing: 0; }
 
 /* Departments are named in small capitals in the margin. */
 .journal-department-label h3.section-label { font-weight: 600; }
@@ -116,17 +156,20 @@ html { font-synthesis-style: none; }
 /* --------------------------------------------------------------------------
    Inner pages: the same double rule opens every page
    -------------------------------------------------------------------------- */
-.page-title { letter-spacing: -.02em; }
+.page-title { letter-spacing: 0; }
 .year-label { color: var(--accent); font-style: italic; }
 
 /* --------------------------------------------------------------------------
    Reading: the text at ease, and a mark where the piece ends
    -------------------------------------------------------------------------- */
-.article-title { letter-spacing: -.025em; text-wrap: balance; }
+.article-title { letter-spacing: 0; text-wrap: balance; }
 .reading-content { font-size: 1.08rem; line-height: 1.9; }
 .reading-content > p { margin-block: 1.15em; }
-.reading-content :is(h2, h3) { letter-spacing: -.012em; }
-.reading-content blockquote { margin: 1.75rem 0; padding: .25rem 0 .25rem 1.5rem; border-left: 2px solid var(--accent); background: none; color: var(--text); font: italic 500 1.35rem/1.55 var(--font-heading); }
+.reading-content :is(h2, h3) { letter-spacing: 0; }
+/* A quotation stands upright, a size up, behind its rule. In italic only the
+   Latin words leaned (Chinese has no italic): "写给 10 年后的自己：keep
+   shipping" came out with a slanted "10" in an upright sentence. */
+.reading-content blockquote { margin: 1.75rem 0; padding: .25rem 0 .25rem 1.5rem; border-left: 2px solid var(--accent); background: none; color: var(--text); font: 400 1.3rem/1.6 var(--font-prose); }
 .reading-content blockquote p { margin: .4em 0; }
 .reading-content :is(pre, img, video) { border-radius: 3px; }
 .reading-content::after { content: var(--ornament); display: block; margin: 2.5rem 0 .5rem; color: var(--accent); font-size: 1.25rem; line-height: 1; text-align: center; }
@@ -137,7 +180,7 @@ html { font-synthesis-style: none; }
 .folio-footer { border-top: 0; padding: 0 0 2.5rem; }
 .folio-footer-inner { padding-top: 1.75rem; border-top: 3px double var(--rule-strong); }
 .folio-footer-inner::before { content: var(--ornament); flex: 0 0 100%; margin-bottom: .25rem; color: var(--accent); font-size: 1.1rem; line-height: 1; text-align: center; }
-.folio-footer-left { font: italic 500 1.05rem/1.5 var(--font-heading); letter-spacing: .01em; }
+.folio-footer-left { font: italic 500 1.05rem/1.5 var(--font-display); letter-spacing: .01em; }
 .folio-footer-right ul { gap: 1.5rem; }
 .folio-footer-right a { font-size: .75rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
 /* What an owner puts inside a menu link is theirs: an icon, a counter with
@@ -178,7 +221,7 @@ html { font-synthesis-style: none; }
    -------------------------------------------------------------------------- */
 .page-header { text-align: center; padding-top: .75rem; }
 .page-header .page-title { font-size: clamp(2.2rem, 5vw, 3.4rem); line-height: 1.1; }
-.page-header .page-description { margin: .7rem auto 0; font: italic 500 1.2rem/1.45 var(--font-heading); }
+.page-header .page-description { margin: .7rem auto 0; font: italic 500 1.2rem/1.45 var(--font-display); }
 .page-header .page-eyebrow { justify-content: center; }
 
 /* Search in the bar, and the name of the current colour scheme in the phone menu. */
@@ -196,7 +239,6 @@ html { font-synthesis-style: none; }
    Serif 4; the sans stays on what labels and operates the page. Chinese text
    falls to the system's Song faces listed after it.
    ========================================================================== */
-:root { --font-prose: "Source Serif 4", "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif; }
 .reading-content { font-family: var(--font-prose); font-size: 1.2rem; line-height: 1.75; font-optical-sizing: auto; }
 .reading-content > p { margin-block: 1.05em; }
 .reading-content :is(pre, code, kbd, table, .vditor-copy) { font-size: .85em; }
@@ -248,3 +290,54 @@ html { font-synthesis-style: none; }
   .article-card-thumb img { aspect-ratio: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .hero-cover img { transition: none; } .hero-featured:hover .hero-cover img { transform: none; } }
+
+/* ==========================================================================
+   What reading real pieces showed (Chinese and English mixed, long archives)
+   ========================================================================== */
+/* The mark that links to a heading waits for the pointer. Shown always, it
+   hung a grey chain after every heading of a piece. Without a pointer to
+   hover with it stays, faint, so a heading can still be linked to. */
+@media (hover: hover) {
+  .app-prose .vditor-anchor { opacity: 0; transition: opacity .15s var(--ease); }
+  .app-prose :is(h1, h2, h3, h4, h5, h6):hover .vditor-anchor, .app-prose .vditor-anchor:focus-visible { opacity: 1; }
+}
+/* The opening paragraph holds its own drop cap. A one-line opening let the
+   floated capital hang into whatever came next: it sat on top of the first
+   heading. */
+.reading-content > p:first-child { display: flow-root; }
+/* A note is a few lines, set a little larger and without the capital. */
+.folio-note .reading-content { font-size: 1.35rem; line-height: 1.7; }
+.folio-note .reading-content > p:first-child::first-letter { float: none; font: inherit; color: inherit; padding: 0; margin: 0; }
+
+/* The neighbours at the foot of a piece are titles, set as titles. */
+.sibling-title { color: var(--text); font: 600 1.15rem/1.4 var(--font-heading); transition: color .2s var(--ease); }
+.sibling-nav a:hover .sibling-title { color: var(--accent); }
+
+/* "Comments" and "Leave a comment" were the same size, the first lighter than
+   the second. With no comment yet the first has nothing under it and only
+   the form's heading shows. */
+.comments-heading { font-size: 1.6rem; }
+.comment-form h3 { font-size: 1.25rem; }
+.comments-heading:has(+ .comment-form) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The archive is a ruled index like the front page's list. Its rows were
+   8px apart with nothing between them: an excerpt ran into the next title. */
+.posts-listing:not(.posts-listing-books) .year-group .article-list { row-gap: 0; }
+.posts-listing:not(.posts-listing-books) .year-group .article-list-item { padding: 1.1rem 0; border-top: 1px solid var(--border); }
+.posts-listing:not(.posts-listing-books) .year-group .article-list-item:first-child { padding-top: 0; border-top: 0; }
+@media (min-width: 768px) {
+  .posts-listing:not(.posts-listing-books) .year-group .article-list-item:nth-child(2) { padding-top: 0; border-top: 0; }
+}
+
+/* Tags are an index: several columns of short ruled lines, the count beside
+   the name. Two columns of tall rows made sixty tags a page of 2400px, with
+   each count a column's width away from its name. */
+.tag-cloud { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 2.5rem; }
+.tag-cloud .tag-cloud-item { justify-content: flex-start; gap: .5rem; min-height: 44px; padding: .65rem 0; font: 600 1.1rem/1.4 var(--font-heading); overflow-wrap: anywhere; }
+.tag-cloud-item sup { font-size: .75rem; }
+@media (max-width: 1023px) { .tag-cloud { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 2rem; } }
+@media (max-width: 767px) { .tag-cloud { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.25rem; } .tag-cloud .tag-cloud-item { font-size: 1.05rem; } }
+
+/* A search result's passage is prose, like every other excerpt. */
+.search-result-excerpt { font-family: var(--font-prose); font-size: .95rem; }
+.comments-section > hr:has(+ .comments-heading + .comment-form) { display: none; }

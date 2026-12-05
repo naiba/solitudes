@@ -1,9 +1,7 @@
 /* Editorial layout: stories first, community second. Shared account controls
    retain their existing interaction and role-specific visibility. */
-/* CJK headings need a serif face too. System installs name the same family
-   differently (Google Fonts: "Noto Serif SC"; Linux packages: "Noto Serif CJK
-   SC"; Adobe: "Source Han Serif SC"), so list each before the generic serif. */
-:root { --font-heading: 'Cormorant Garamond', 'Noto Serif SC', 'Noto Serif CJK SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif; }
+/* The serif stacks, with their Chinese faces, are set in signature.css
+   ("Three faces, each for a job"). */
 .folio-header { padding: .55rem 0; }
 .folio-header-inner { gap: 1rem; }
 .folio-logo { min-width: 0; }
@@ -96,7 +94,7 @@
 /* Only a prose opening gets a drop cap: never a paragraph after a heading,
    a version/access notice, or one beginning with media or inline code. */
 .reading-content > p:first-child:not(:has(img, video, iframe, code))::first-letter {
-  float: left; font: 700 3em/.95 var(--font-heading); color: var(--accent);
+  float: left; font: 700 3em/.95 var(--font-display); color: var(--accent);
   padding-right: .12em; margin-top: .08em;
 }
 .article-header { text-align: center; padding-top: 2.25rem; margin-bottom: 2rem; }
