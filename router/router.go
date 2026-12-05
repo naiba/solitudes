@@ -163,7 +163,11 @@ func readableLinkText(rawURL string) string {
 			host += ":" + port
 		}
 	}
-	path := strings.TrimSuffix(parsed.Path, "/")
+	path := parsed.Path
+	// Only a bare trailing slash is noise; "example.com?a=1" would misstate "example.com/?a=1".
+	if parsed.RawQuery == "" && parsed.Fragment == "" {
+		path = strings.TrimSuffix(path, "/")
+	}
 	if parsed.RawQuery != "" {
 		path += "?" + parsed.RawQuery
 	}

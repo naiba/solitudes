@@ -39,7 +39,9 @@ func profileBio(text string) template.HTML {
 		}
 		result.WriteString(html.EscapeString(text[cursor:start]))
 		result.WriteString(`<a href="` + html.EscapeString(externalLink(candidate)) + `" target="_blank" rel="nofollow ugc noopener noreferrer">`)
-		result.WriteString(html.EscapeString(candidate))
+		// Bios are linkified here, outside the Markdown renderer, so they need
+		// the same readable label as Markdown autolinks (no scheme, Unicode IDN).
+		result.WriteString(html.EscapeString(readableLinkText(candidate)))
 		result.WriteString(`</a>`)
 		cursor = start + len(candidate)
 	}

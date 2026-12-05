@@ -18,23 +18,29 @@ func TestProfileBioLinks(t *testing.T) {
 	for _, tc := range []struct {
 		name, text string
 		urls       []string
+		labels     []string
 	}{
-		{"plain", "A writer & reader", nil},
-		{"multiple", "Blog: https://example.com/posts?a=1&b=2 and http://example.org", []string{"https://example.com/posts?a=1&b=2", "http://example.org"}},
-		{"punctuation", "主页：https://example.com。 (https://example.org/path).", []string{"https://example.com", "https://example.org/path"}},
-		{"balanced parentheses", "https://example.com/wiki/Go_(language)", []string{"https://example.com/wiki/Go_(language)"}},
-		{"HTML stays text", `<img src=x onerror=alert(1)> <script>alert(1)</script> https://example.com/`, []string{"https://example.com/"}},
-		{"unsafe schemes", "javascript:alert(1) data:text/html,hello ftp://example.com", nil},
-		{"invalid HTTP", "https:// http:///path https://user:secret@example.com", nil},
-		{"uppercase", "HTTPS://EXAMPLE.COM/path#anchor", []string{"HTTPS://EXAMPLE.COM/path#anchor"}},
-		{"unicode", "https://例子.测试/文章，欢迎", []string{"https://例子.测试/文章"}},
+		{"plain", "A writer & reader", nil, nil},
+		{"multiple", "Blog: https://example.com/posts?a=1&b=2 and http://example.org", []string{"https://example.com/posts?a=1&b=2", "http://example.org"}, []string{"example.com/posts?a=1&b=2", "example.org"}},
+		{"punctuation", "主页：https://example.com。 (https://example.org/path).", []string{"https://example.com", "https://example.org/path"}, []string{"example.com", "example.org/path"}},
+		{"balanced parentheses", "https://example.com/wiki/Go_(language)", []string{"https://example.com/wiki/Go_(language)"}, []string{"example.com/wiki/Go_(language)"}},
+		{"HTML stays text", `<img src=x onerror=alert(1)> <script>alert(1)</script> https://example.com/`, []string{"https://example.com/"}, []string{"example.com"}},
+		{"unsafe schemes", "javascript:alert(1) data:text/html,hello ftp://example.com", nil, nil},
+		{"invalid HTTP", "https:// http:///path https://user:secret@example.com", nil, nil},
+		{"uppercase", "HTTPS://EXAMPLE.COM/path#anchor", []string{"HTTPS://EXAMPLE.COM/path#anchor"}, []string{"EXAMPLE.COM/path#anchor"}},
+		{"unicode", "https://例子.测试/文章，欢迎", []string{"https://例子.测试/文章"}, []string{"例子.测试/文章"}},
+		{"punycode and www", "Podcast https://xn--9p9h.fm and https://www.example.com/a", []string{"https://xn--9p9h.fm", "https://www.example.com/a"}, []string{"🤡.fm", "example.com/a"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			doc, err := goquery.NewDocumentFromReader(strings.NewReader(string(profileBio(tc.text))))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if doc.Find("body").Text() != tc.text {
+			wantText := tc.text
+			for i := range tc.urls {
+				wantText = strings.Replace(wantText, tc.urls[i], tc.labels[i], 1)
+			}
+			if doc.Find("body").Text() != wantText {
 				t.Fatalf("changed description: %q", doc.Find("body").Text())
 			}
 			if doc.Find("script,img,iframe,svg").Length() != 0 {
@@ -56,8 +62,8 @@ func TestProfileBioLinks(t *testing.T) {
 				if err != nil || string(decoded) != tc.urls[i] {
 					t.Fatalf("redirect destination %q: %v", decoded, err)
 				}
-				if a.Text() != tc.urls[i] || a.AttrOr("rel", "") != "nofollow ugc noopener noreferrer" {
-					t.Fatal("wrong label or missing untrusted-link protection")
+				if a.Text() != tc.labels[i] || a.AttrOr("rel", "") != "nofollow ugc noopener noreferrer" {
+					t.Fatalf("label %q, want %q, or missing untrusted-link protection", a.Text(), tc.labels[i])
 				}
 			})
 		})
@@ -99,7 +105,7 @@ func TestProfileBioThemeRendering(t *testing.T) {
 					t.Fatalf("bios=%d want %d", bios.Length(), want)
 				}
 				bios.Each(func(_ int, s *goquery.Selection) {
-					if s.Text() != bio || s.Find("img,script").Length() != 0 || s.Find("a").Length() != 1 {
+					if s.Text() != `<img src=x onerror=alert(1)> Homepage: example.com/?a=1&b=2` || s.Find("img,script").Length() != 0 || s.Find("a").Length() != 1 {
 						t.Fatalf("unsafe or missing bio: %s", s.Text())
 					}
 					if s.Find("a").AttrOr("href", "") != externalLink("https://example.com/?a=1&b=2") {
