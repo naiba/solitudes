@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PuerkitoBio/goquery"
+
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/translator"
@@ -93,6 +95,90 @@ func TestFolioEditorialRendersLeadSixRecentAndIndependentRecommendations(t *test
 			}
 			if count == 1 && !strings.Contains(html, "journal-front-single") {
 				t.Error("single story should span the front page")
+			}
+		})
+	}
+}
+
+// One thing stands under the Folio nameplate: the owner's introduction when
+// there is one, otherwise the site description. With both printed (the
+// description under the name, the introduction in a band below the dateline)
+// the front page opened with two greetings and the lead story half a screen down.
+func TestFolioMastheadCarriesOneLineUnderTheNameplate(t *testing.T) {
+	t.Chdir("..")
+	previousSystem, previousEngine, previousTranslations := solitudes.System, globalDynamicEngine.engine, translator.Trans
+	t.Cleanup(func() {
+		solitudes.System, globalDynamicEngine.engine, translator.Trans = previousSystem, previousEngine, previousTranslations
+	})
+	const description = "Notes on software and remote work"
+	const introduction = `<div id="owner-introduction">Hi, I am the owner.</div>`
+	for name, tc := range map[string]struct {
+		introduction                interface{}
+		wantIntroduction, wantMotto int
+	}{
+		"an introduction replaces the description":   {introduction, 1, 0},
+		"without one the description is the motto":   {"", 0, 1},
+		"a blank introduction counts as none at all": {"  \n", 0, 1},
+		"a setting that was never saved":             {nil, 0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			config := &model.Config{}
+			config.Site.Theme, config.Admin.Theme = "folio", "default"
+			config.Site.SpaceName, config.Site.SpaceDesc, config.Site.Domain = "Test Journal", description, "example.test"
+			config.Site.ThemeConfig = map[string]interface{}{}
+			if tc.introduction != nil {
+				config.Site.ThemeConfig["folio.hometopcontent"] = tc.introduction
+			}
+			solitudes.System = &solitudes.SysVariable{Config: config}
+			if err := LoadTemplates(); err != nil {
+				t.Fatal(err)
+			}
+			app := newTestRouter(testHTTPOptions{Views: globalDynamicEngine})
+			app.Use(trans)
+			app.Get("/", func(writer http.ResponseWriter, httpRequest *http.Request) error {
+				binding := injectSiteData(writer, httpRequest, viewData{})
+				if tc.introduction == nil {
+					binding["Theme"] = viewData{}
+				}
+				binding["Queries"] = editorialFixtureQueries{articles: []*model.Article{{Slug: "story", Title: "Story"}}}
+				return renderPage(writer, httpRequest, http.StatusOK, "site/index", binding)
+			})
+			resp, err := testRequest(app, httptest.NewRequest("GET", "/", nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			doc, err := goquery.NewDocumentFromReader(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			masthead := doc.Find(`[data-testid="folio-masthead"]`)
+			if masthead.Length() != 1 {
+				t.Fatalf("%d mastheads", masthead.Length())
+			}
+			if text := masthead.Text(); strings.Contains(text, "%!") || strings.Contains(text, "<nil>") {
+				t.Errorf("the masthead prints a formatting slip: %q", text)
+			}
+			// The introduction stands inside the masthead, straight after the name.
+			if got := masthead.Find(`h1 + [data-testid="home-top-content"] #owner-introduction`).Length(); got != tc.wantIntroduction {
+				t.Errorf("%d introductions under the nameplate, want %d", got, tc.wantIntroduction)
+			}
+			if got := doc.Find(`[data-testid="home-top-content"]`).Length(); got != tc.wantIntroduction {
+				t.Errorf("%d introductions on the page, want %d", got, tc.wantIntroduction)
+			}
+			motto := masthead.Find("h1 + p")
+			if motto.Length() != tc.wantMotto {
+				t.Errorf("%d mottoes under the nameplate, want %d", motto.Length(), tc.wantMotto)
+			}
+			if tc.wantMotto == 1 && strings.TrimSpace(motto.Text()) != description {
+				t.Errorf("motto %q, want the site description", motto.Text())
+			}
+			// The description is still there for search engines, and nowhere else in the page.
+			if got := doc.Find(`meta[name="description"]`).AttrOr("content", ""); got != description {
+				t.Errorf("meta description %q", got)
+			}
+			if got := strings.Count(doc.Find("#main-content").Text(), description); got != tc.wantMotto {
+				t.Errorf("the description is printed %d times in the page, want %d", got, tc.wantMotto)
 			}
 		})
 	}

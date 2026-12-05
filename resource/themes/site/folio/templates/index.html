@@ -36,8 +36,17 @@
 </script>
 
 <main id="main-content" class="folio-journal">
+    {{/* Blank counts as none: a few stray spaces in the setting must not
+         leave an empty block under the nameplate and hide the description. */}}
+    {{ $top := "" }}{{ with index .Theme "folio.hometopcontent" }}{{ $top = trim (printf "%s" .) }}{{ end }}
     <header class="journal-masthead" data-testid="folio-masthead">
-        <div><h1>{{.Conf.Site.SpaceName}}</h1>{{if .Conf.Site.SpaceDesc}}<p>{{.Conf.Site.SpaceDesc}}</p>{{end}}</div>
+        {{/* One thing stands under the nameplate, where a paper prints its motto:
+             the owner's own introduction when there is one, otherwise the site
+             description. Never both. Printed together (the description under
+             the name, the introduction in a band of its own below the dateline)
+             they said the same thing twice and pushed the lead story half a
+             screen down. */}}
+        <div><h1>{{.Conf.Site.SpaceName}}</h1>{{if $top}}<section class="home-top-content app-prose" data-testid="home-top-content">{{(md "home-top" (printf "%s" $top))|unsafe}}</section>{{else if .Conf.Site.SpaceDesc}}<p>{{.Conf.Site.SpaceDesc}}</p>{{end}}</div>
         {{/* The line a paper prints under its name: when this edition is from,
              how to take it, and where to look something up. */}}
         <div class="journal-tools">
@@ -50,8 +59,6 @@
             </form>
         </div>
     </header>
-    {{ $top := index .Theme "folio.hometopcontent" }}
-    {{if $top}}<section class="home-top-content app-prose" data-testid="home-top-content">{{(md "home-top" (printf "%s" $top))|unsafe}}</section>{{end}}
 
     {{if $articles}}
     {{$featured := index $articles 0}}

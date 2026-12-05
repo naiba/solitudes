@@ -99,6 +99,13 @@ html { font-synthesis-style: none; }
 .journal-masthead > div:first-child { padding-bottom: 1.6rem; }
 .journal-masthead h1 { font-size: clamp(2.75rem, 7vw, 5.25rem); line-height: 1; letter-spacing: -.04em; text-wrap: balance; }
 .journal-masthead h1 + p { margin: .9rem 0 0; color: var(--muted); font: italic 500 1.2rem/1.4 var(--font-display); letter-spacing: .01em; }
+/* The owner's introduction takes the motto's place under the nameplate (see
+   index.html). It is theirs to mark up; the theme gives it the page's serif
+   and ink so that it reads as part of the nameplate, and keeps whatever
+   headings it holds from borrowing the nameplate's size. */
+.journal-masthead .home-top-content { max-width: 40rem; margin: 1rem auto 0; padding: 0; border: 0; color: var(--text); font-family: var(--font-prose); font-size: 1.05rem; line-height: 1.7; text-align: center; }
+.journal-masthead .home-top-content p { margin: .35rem 0 0; color: inherit; font-size: inherit; line-height: inherit; }
+.journal-masthead .home-top-content :is(h1, h2, h3) { margin: 0 0 .4rem; font: 700 1.5rem/1.3 var(--font-heading); letter-spacing: 0; text-wrap: balance; }
 .journal-masthead .journal-tools {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 1.5rem;
   flex: none; padding: .15rem 0; border-top: 3px double var(--rule-strong); border-bottom: 1px solid var(--rule-strong);

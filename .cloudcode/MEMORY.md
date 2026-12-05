@@ -116,6 +116,8 @@
   - “最后修改 X” 只在修改者不是作者本人时显示。
   - `searchFragmentText` 还会清掉片段首尾被截断的 Markdown 链接/图片残留（“…dcode-app) 做各种事情”“![Screenshot2026…”），只处理带省略号的那一端。
 - 评审工具新增：`live-capture.mjs`（抓线上页面，可 `--overlay=<theme>` 叠加本地样式、`--append=<css>` 试方向；需 `LIVE_ORIGIN`）、`strip.mjs`（把手机长截图切成并排的几段）、`mixed-script-seed.sql`（中英混排的评审数据：自编号标题、一行开头、无标题哔哔；英文夹具看不出这些问题）。整页截图里懒加载的头像要慢慢滚才会出来，空头像先怀疑截图而不是页面。
+- **Folio 报头下只放一样东西（2.2.4，用户看了线上首页后点名“副标题、自定义hero”）**：站长写了首页开场（`folio.hometopcontent`，空白视为没写）就放开场，没写才放站点描述，两者不同时出现。开场在报头内部、站名之下、刊期栏之上（`index.html`），主题只给它正文衬线体和正文墨色，不加自己的分隔线；刊期栏下面直接是文章。原先描述印在站名下、开场单独一条夹在刊期栏和头条之间：等于打了两遍招呼，手机上头条被压到首屏一半以下。这推翻了旧用例“自定义开场在报头下方”的约定（该用例已改名为 `the owner's home introduction stands under the Folio nameplate and keeps its script`，只在 `SOLITUDES_HOMETOP_FIXTURE=1` 时跑；CI 里由 `TestFolioMastheadCarriesOneLineUnderTheNameplate` 覆盖）。看线上首页时要连同站长自己的开场一起看，夹具默认没有开场。
+- 预览模板改动的办法：`page.route` 拦截线上页面的 HTML，按新模板的结构改写后再配本地样式（样式叠加只能看 CSS 改动）。
 - 仍未处理：独立页面（友链等）不显示页面标题是原设计，没动；首页“读者圈”在手机上按内容宽度折行（有契约测试要求 flex-wrap），没动；评论作者名、代码块配色没动。
 
 # 提交习惯

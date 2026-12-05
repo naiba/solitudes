@@ -3226,16 +3226,38 @@ test('three-level books and comment discussions stay navigable in both themes', 
   await expect(page.getByTestId('comment-entry').filter({hasText:message})).toBeVisible();
 });
 
-test('custom home intro stays below the Folio masthead without suppressing its script', async ({ page }) => {
+test('the owner\'s home introduction stands under the Folio nameplate and keeps its script', async ({ page }) => {
   test.skip(siteTheme !== 'folio' || process.env.SOLITUDES_HOMETOP_FIXTURE !== '1');
   for (const width of [1440, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    const masthead = (await page.getByTestId('folio-masthead').boundingBox())!;
-    const custom = (await page.getByTestId('home-top-content').boundingBox())!;
-    const stories = (await page.getByTestId('folio-frontpage').boundingBox())!;
-    expect(custom.y).toBeGreaterThanOrEqual(masthead.y + masthead.height);
-    expect(stories.y).toBeGreaterThanOrEqual(custom.y + custom.height);
+    await page.evaluate(async () => { await document.fonts.ready; });
+    const masthead = page.getByTestId('folio-masthead');
+    const custom = page.getByTestId('home-top-content');
+    // One thing stands under the nameplate: the introduction, in place of the
+    // site description. Printed together they greeted the reader twice.
+    await expect(custom).toHaveCount(1);
+    await expect(masthead.locator('h1 + p')).toHaveCount(0);
+    const description = await page.locator('meta[name="description"]').getAttribute('content');
+    expect(description).toMatch(/\S/);
+    await expect(page.locator('#main-content')).not.toContainText(description!);
+    const [name, intro, dateline, stories] = [
+      (await masthead.locator('h1').first().boundingBox())!, (await custom.boundingBox())!,
+      (await masthead.locator('.journal-tools').boundingBox())!, (await page.getByTestId('folio-frontpage').boundingBox())!];
+    expect(intro.y, 'the introduction follows the name').toBeGreaterThanOrEqual(name.y + name.height);
+    expect(dateline.y, 'the dateline closes the masthead under it').toBeGreaterThanOrEqual(intro.y + intro.height);
+    expect(Math.abs((intro.x + intro.width / 2) - (name.x + name.width / 2)), 'centred under the name').toBeLessThanOrEqual(1);
+    // The dateline dates the stories, so nothing stands between the two.
+    const gap = stories.y - (dateline.y + dateline.height);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap, 'the stories follow the dateline directly').toBeLessThan(48);
+    // The lead story opens in the upper part of the first screen, not below its fold.
+    expect(stories.y, `${width}px`).toBeLessThan(width >= 768 ? 520 : 600);
+    // It is the owner's to mark up; the theme lends it the page's serif and ink.
+    const lettering = await custom.evaluate(node => ({ family: getComputedStyle(node).fontFamily, ink: getComputedStyle(node).color, page: getComputedStyle(document.body).color, rule: getComputedStyle(node).borderBottomWidth }));
+    expect(lettering.family).toMatch(/^"?Source Serif 4/);
+    expect(lettering.ink).toBe(lettering.page);
+    expect(lettering.rule, 'no band of its own').toBe('0px');
     await expect(page.locator('#yearsSinceWorking')).toHaveText(/^\d+$/);
     await expect(page.locator('#yearsSinceRemoteWorking')).toHaveText(/^\d+$/);
     await expect(page.locator('.homepage-btn')).toHaveAttribute('href', 'https://nai.ba');
