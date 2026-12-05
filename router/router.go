@@ -34,6 +34,7 @@ import (
 	html "github.com/gofiber/template/html/v2"
 	"github.com/samber/lo"
 	"github.com/spf13/afero"
+	"golang.org/x/net/idna"
 	"gopkg.in/yaml.v3"
 	"gorm.io/gorm"
 
@@ -127,6 +128,52 @@ func init() {
 		}
 		return "</a>", ast.WalkContinue
 	}
+
+	// 文本就是网址本身的链接（裸 URL、<url>、www. 自动链接）改为展示可读的缩略网址。
+	luteEngine.Md2HTMLRendererFuncs[ast.NodeLinkText] = func(n *ast.Node, entering bool) (string, ast.WalkStatus) {
+		if !entering {
+			return "", ast.WalkContinue
+		}
+		text := string(n.Tokens)
+		if n.Parent != nil && n.Parent.Type == ast.NodeLink {
+			if dest := n.Parent.ChildByType(ast.NodeLinkDest); dest != nil {
+				destStr := string(dest.Tokens)
+				if destStr == text || destStr == "http://"+text {
+					return string(luteHtml.EscapeHTML([]byte(readableLinkText(destStr)))), ast.WalkContinue
+				}
+			}
+		}
+		// 与 Lute 默认的链接文本渲染保持一致（开启了 AutoSpace）。
+		return string(luteHtml.EscapeHTML([]byte(luteEngine.Space(text)))), ast.WalkContinue
+	}
+}
+
+// readableLinkText 把网址转成展示文本：去掉 http(s):// 和 www.（同 X、Mastodon 的做法），IDN 域名转成 Unicode，
+// 路径解码后过长时截断。解析失败时原样返回。
+func readableLinkText(rawURL string) string {
+	const maxPathRunes = 32
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return rawURL
+	}
+	host := strings.TrimPrefix(parsed.Host, "www.")
+	if unicodeHost, err := idna.ToUnicode(strings.TrimPrefix(parsed.Hostname(), "www.")); err == nil {
+		host = unicodeHost
+		if port := parsed.Port(); port != "" {
+			host += ":" + port
+		}
+	}
+	path := strings.TrimSuffix(parsed.Path, "/")
+	if parsed.RawQuery != "" {
+		path += "?" + parsed.RawQuery
+	}
+	if parsed.Fragment != "" {
+		path += "#" + parsed.Fragment
+	}
+	if pathRunes := []rune(path); len(pathRunes) > maxPathRunes {
+		path = string(pathRunes[:maxPathRunes-1]) + "…"
+	}
+	return host + path
 }
 
 // themeResourcePath 返回主题资源的物理路径。
