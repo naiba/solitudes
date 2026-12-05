@@ -228,5 +228,7 @@
     {"locale": "zh", "key": "image_viewer", "trans": "查看大图"},
     {"locale": "zh", "key": "image_enlarge", "trans": "放大图片"},
     {"locale": "zh", "key": "image_original", "trans": "查看原图"},
-    {"locale": "zh", "key": "image_zoom", "trans": "原始尺寸"}
+    {"locale": "zh", "key": "image_zoom", "trans": "原始尺寸"},
+    {"locale": "zh", "key": "image_previous", "trans": "上一张"},
+    {"locale": "zh", "key": "image_next", "trans": "下一张"}
 ]

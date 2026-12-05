@@ -228,5 +228,7 @@
     {"locale": "en", "key": "image_viewer", "trans": "Image viewer"},
     {"locale": "en", "key": "image_enlarge", "trans": "Enlarge image"},
     {"locale": "en", "key": "image_original", "trans": "View original"},
-    {"locale": "en", "key": "image_zoom", "trans": "Actual size"}
+    {"locale": "en", "key": "image_zoom", "trans": "Actual size"},
+    {"locale": "en", "key": "image_previous", "trans": "Previous"},
+    {"locale": "en", "key": "image_next", "trans": "Next"}
 ]

@@ -92,7 +92,7 @@
 .app-prose > p:first-of-type::first-letter { float: none; font: inherit; color: inherit; padding: 0; margin: 0; }
 /* Only a prose opening gets a drop cap: never a paragraph after a heading,
    a version/access notice, or one beginning with media or inline code. */
-.reading-content > p:first-child:not(:has(img, video, iframe, code))::first-letter {
+.reading-content > p:first-child:not(:has(img, video, audio, iframe, code))::first-letter {
   float: left; font: 700 3em/.95 var(--font-display); color: var(--accent);
   padding-right: .12em; margin-top: .08em;
 }

@@ -178,7 +178,7 @@ html { font-synthesis-style: none; }
    shipping" came out with a slanted "10" in an upright sentence. */
 .reading-content blockquote { margin: 1.75rem 0; padding: .25rem 0 .25rem 1.5rem; border-left: 2px solid var(--accent); background: none; color: var(--text); font: 400 1.3rem/1.6 var(--font-prose); }
 .reading-content blockquote p { margin: .4em 0; }
-.reading-content :is(pre, img, video) { border-radius: 3px; }
+.reading-content :is(pre, img, video, iframe) { border-radius: 3px; }
 .reading-content::after { content: var(--ornament); display: block; margin: 2.5rem 0 .5rem; color: var(--accent); font-size: 1.25rem; line-height: 1; text-align: center; }
 
 /* --------------------------------------------------------------------------

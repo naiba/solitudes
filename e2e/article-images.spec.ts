@@ -37,8 +37,21 @@ for (const theme of ['cactus', 'folio']) {
       await expect(page.locator('[data-image-full]')).toHaveAttribute('src', 'https://images.example/photo.svg');
       await expect(page.locator('[data-image-full]')).toHaveAttribute('alt', 'Accessible description');
       await expect(page.locator('[data-image-close]')).toBeFocused();
+      // Two pictures open in the viewer, so the focus cycle starts at stepping.
       await page.keyboard.press('Tab');
-      await expect(page.locator('[data-image-original]')).toBeFocused();
+      await expect(page.locator('[data-image-previous]')).toBeFocused();
+      await expect(page.locator('[data-image-position]')).toHaveText('1 / 2');
+      await page.locator('[data-image-next]').click();
+      await expect(page.locator('[data-image-full]')).toHaveAttribute('src', 'https://images.example/uncaptioned.svg');
+      await expect(page.locator('[data-image-position]')).toHaveText('2 / 2');
+      await expect(page.locator('[data-image-caption]')).toBeHidden();
+      await page.keyboard.press('ArrowRight');
+      await expect(page.locator('[data-image-full]')).toHaveAttribute('src', 'https://images.example/photo.svg');
+      await page.keyboard.press('ArrowLeft');
+      await expect(page.locator('[data-image-position]')).toHaveText('2 / 2');
+      await page.keyboard.press('ArrowRight');
+      await expect(page.locator('[data-image-caption]')).toHaveText('Visible caption & source');
+      await page.locator('[data-image-original]').focus();
       await page.locator('[data-image-zoom]').click();
       await expect(page.locator('[data-image-zoom]')).toHaveAttribute('aria-pressed', 'true');
       await expect.poll(() => page.locator('[data-image-full]').evaluate(el => el.getBoundingClientRect().width)).toBe(1800);
@@ -59,4 +72,45 @@ for (const theme of ['cactus', 'folio']) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });
   }
+}
+
+for (const theme of ['cactus', 'folio']) {
+  test(`${theme} media players fill the column and play one at a time`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const root = path.resolve(import.meta.dirname, '../resource/themes/site', theme);
+    // The markup is what Vditor.mediaRender leaves behind: players inside the link's paragraph.
+    await page.setContent(`<style>body{margin:20px} [data-reading-content]{max-width:700px;margin:auto}</style>
+      <div data-reading-content><p><iframe class="iframe__video" src="about:blank"></iframe></p>
+      <p><video controls></video></p><p><audio controls></audio></p></div>`);
+    for (const css of [theme === 'cactus' ? 'main.css' : 'style.css', 'reading.css']) await page.addStyleTag({ path: path.join(root, 'static/css', css) });
+    await page.addScriptTag({ path: path.join(root, 'static/js/reading.js') });
+    const column = page.locator('[data-reading-content]');
+    const boxes = async () => page.evaluate(() => ['iframe', 'video', 'audio'].map(tag => {
+      const box = document.querySelector(tag)!.getBoundingClientRect();
+      return { width: box.width, height: box.height };
+    }));
+    for (const columnWidth of [700, 360]) {
+      await column.evaluate((el, value) => { el.style.width = value + 'px'; }, columnWidth);
+      const measured = await boxes();
+      const [frame, video, audio] = [measured[0]!, measured[1]!, measured[2]!];
+      expect(frame.width).toBeCloseTo(columnWidth, 0);
+      expect(frame.height).toBeCloseTo(columnWidth * 9 / 16, 0);
+      expect(video.width).toBeCloseTo(columnWidth, 0);
+      expect(video.height).toBeCloseTo(columnWidth * 9 / 16, 0);
+      expect(audio.width).toBeCloseTo(columnWidth, 0);
+    }
+    const paused = await page.evaluate(() => {
+      const [video, audio] = [document.querySelector('video')!, document.querySelector('audio')!];
+      const pausedPlayers: string[] = [];
+      for (const player of [video, audio]) {
+        Object.defineProperty(player, 'pause', { value: () => pausedPlayers.push(player.tagName) });
+      }
+      audio.dispatchEvent(new Event('play'));
+      video.muted = true;
+      video.dispatchEvent(new Event('play'));
+      return pausedPlayers;
+    });
+    // Audio pauses the sounding video; a muted video starting pauses nothing.
+    expect(paused).toEqual(['VIDEO']);
+  });
 }

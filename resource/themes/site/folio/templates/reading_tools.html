@@ -34,6 +34,11 @@
 {{define "site/image_dialog"}}
 <dialog class="reader-image-dialog" id="article-image-dialog" aria-label="{{.Tr.T "image_viewer"}}" data-open-label="{{.Tr.T "image_enlarge"}}">
     <div class="reader-image-toolbar">
+        <span class="reader-image-browse" data-image-browse hidden>
+            <button type="button" data-image-previous>{{.Tr.T "image_previous"}}</button>
+            <span data-image-position aria-live="polite"></span>
+            <button type="button" data-image-next>{{.Tr.T "image_next"}}</button>
+        </span>
         <a data-image-original target="_blank" rel="noopener noreferrer">{{.Tr.T "image_original"}} ↗</a>
         <button type="button" data-image-zoom aria-pressed="false">{{.Tr.T "image_zoom"}}</button>
         <button type="button" data-image-close aria-label="{{.Tr.T "reading_close"}}">×</button>

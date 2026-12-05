@@ -69,4 +69,17 @@
 .reader-image-actual .reader-image-stage img { max-width: none; max-height: none; }
 .reader-image-dialog [data-image-caption] { max-width: 70ch; margin: .75rem auto 0; font-size: .9rem; overflow-wrap: anywhere; }
 @media (max-width: 600px) { [data-reading-content] figure.article-image { width: 100%; margin-block: 1.5rem; } }
+.reader-image-browse { display: flex; align-items: center; gap: .5rem; margin-inline-end: auto; }
+.reader-image-browse [data-image-position] { min-width: 3.5em; font: .85rem/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; text-align: center; }
+.reader-image-browse[hidden] { display: none; }
+
+/* Vditor.mediaRender (footer.html) turns media links into players. Embedded
+   video sites arrive as a bare 300x150 iframe, so CSS gives them the 16:9 frame
+   and the full column; a local video keeps its own shape once metadata loads.
+   Never cap players at a percentage of the column or size them once from JS:
+   the frame then keeps a stale height when the window or column changes. */
+:is([data-reading-content], .sl-topic) :is(video, iframe.iframe__video) { display: block; box-sizing: border-box; width: 100%; max-width: 100% !important; height: auto; max-height: 80dvh; aspect-ratio: 16 / 9; margin: 1.75rem auto; border: 0; background: #000; }
+:is([data-reading-content], .sl-topic) video { aspect-ratio: auto 16 / 9; object-fit: contain; }
+:is([data-reading-content], .sl-topic) audio { display: block; box-sizing: border-box; width: 100%; margin: 1.5rem 0; }
+:is([data-reading-content], .sl-topic) p:has(> :is(video, audio, iframe.iframe__video):only-child) { margin-block: 0; }
 @media print { .reader-image-dialog { display: none !important; } }

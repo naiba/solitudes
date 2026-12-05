@@ -905,8 +905,7 @@ article header .postdate { display: inline; }
   font-size: 1.2rem;
 }
 
-[data-reading-content] img,
-[data-reading-content] video {
+[data-reading-content] img {
   display: block;
   margin: auto;
   max-width: 80% !important;
@@ -1427,14 +1426,6 @@ p {
   margin-top: 10px;
 }
 
-.iframe__video {
-  border: unset;
-  display: block;
-  margin: 0 auto;
-  max-width: 80% !important;
-  aspect-ratio: 16 / 9;
-}
-
 /* Tags are a compact, naturally wrapping cluster, never a publication index.
    Keep colors in CSS: random inline backgrounds previously broke contrast. */
 #tags { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem 1.2rem; margin: 0; padding: 0; list-style: none; }
@@ -1504,12 +1495,7 @@ ul:has(li.vditor-task) {
     height: auto !important;
   }
   
-  [data-reading-content] img,
-  [data-reading-content] video {
-    max-width: 95% !important;
-  }
-  
-  .iframe__video {
+  [data-reading-content] img {
     max-width: 95% !important;
   }
 
