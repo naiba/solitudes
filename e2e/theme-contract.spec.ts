@@ -5452,6 +5452,13 @@ test('Folio sets a piece in two scripts as one line and keeps its furniture out 
   expect((await style(page.locator('.page-title'))).weight, 'a page title is bold on every page').toBe(700);
   await page.goto('/readers/');
   expect((await style(page.locator('.reader-circle-intro h1'))).weight).toBe(700);
+  // The site header already ends in a rule. A second rule opening the page right
+  // under it reads as a stray bar; inner pages close their title block instead.
+  await expect(page.locator('.reader-circle-intro')).toHaveCSS('border-top-width', '0px');
+  for (const route of ['/login', '/register']) {
+    await page.goto(route);
+    await expect(page.locator('.auth-card'), route).toHaveCSS('border-top-width', '0px');
+  }
 
   // Tags are an index: several short columns, each count beside its name.
   for (const [width, columns] of [[1366, 4], [820, 3], [390, 2]] as const) {

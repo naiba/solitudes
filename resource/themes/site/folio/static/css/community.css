@@ -16,7 +16,9 @@
    --------------------------------------------------------------------------- */
 .reader-circle { margin: 0 auto 3rem; }
 /* A masthead closes with the rule of the section below it, not with one of its own. */
-.reader-circle-intro { padding: 2.5rem 0; border-top: 3px double var(--border); text-align: center; }
+/* No opening rule: the site header already ends in one, and a double rule
+   right beneath it read as a stray bar. Inner pages close their title block. */
+.reader-circle-intro { padding: 2.5rem 0; text-align: center; }
 .reader-circle-intro h1 { margin: 0 0 .5rem; font: 500 clamp(2.5rem, 5vw, 4rem)/1.12 var(--font-heading); }
 .reader-circle-intro p { max-width: 60ch; margin: 0 auto; color: var(--community-muted); line-height: 1.7; }
 .circle-join { display: inline-flex; align-items: center; gap: .75rem; min-height: 44px; margin-top: 1.25rem; padding: .45rem .9rem; border-radius: 2px; background: var(--accent); color: var(--accent-contrast); font-size: .85rem; font-weight: 700; text-decoration: none; }
@@ -178,7 +180,7 @@
 .search-result-title { justify-self: start; color: var(--text); font: 600 1.45rem/1.35 var(--font-heading); overflow-wrap: anywhere; }
 .search-result-excerpt { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.7; }
 .search-result-excerpt mark { padding: 0 .1em; color: var(--text); background: color-mix(in srgb, var(--accent) 22%, var(--bg)); }
-.auth-shell .auth-card { border-radius: 0; box-shadow: none; border-top: 3px double var(--border); }
+.auth-shell .auth-card { border-radius: 0; box-shadow: none; }
 @media (max-width: 767px) {
  .tag-cloud, .search-result-item { grid-template-columns: minmax(0,1fr); }
  .posts-listing .year-group { grid-template-columns: minmax(0,1fr); gap: .75rem; }
@@ -215,7 +217,7 @@
    than the same centered utility sheet as Cactus. Supporting links follow the
    form in source order so narrow screens and keyboard navigation stay natural. */
 .auth-entry.auth-shell { max-width:62rem; margin-bottom:2.5rem; }
-.auth-entry .auth-card { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); grid-template-rows:auto 1fr; column-gap:3rem; padding:1.25rem 0 0; border:0; border-top:3px double var(--text); background:none; }
+.auth-entry .auth-card { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); grid-template-rows:auto 1fr; column-gap:3rem; padding:1.25rem 0 0; border:0; background:none; } /* no opening rule under the header, see .reader-circle-intro */
 .auth-entry .auth-editorial-heading { grid-column:1; grid-row:1; }
 .auth-entry .auth-editorial-heading h1 { font-size:clamp(2rem,4vw,2.8rem); margin:.45rem 0 .75rem; }
 .auth-entry .auth-editorial-heading p { margin:.5rem 0; line-height:1.55; }
