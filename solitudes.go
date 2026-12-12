@@ -20,6 +20,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/naiba/solitudes/internal/databaselog"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/internal/theme"
 	_ "github.com/naiba/solitudes/pkg/blevejieba"
@@ -171,7 +172,8 @@ func newDatabase(conf *model.Config) (*gorm.DB, error) {
 	if err := conf.ValidateDatabasePolicy(); err != nil {
 		return nil, err
 	}
-	db, err := gorm.Open(postgres.Open(conf.Database), &gorm.Config{})
+	// The default GORM logger logs every missing record with query values; see databaselog.New.
+	db, err := gorm.Open(postgres.Open(conf.Database), &gorm.Config{Logger: databaselog.New(os.Stdout, conf.Debug)})
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
