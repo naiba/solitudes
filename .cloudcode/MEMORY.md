@@ -130,6 +130,7 @@
 # Indie 主题与 Webmention（2026-12-12 起）
 
 - 用户要求“按规范支持双向 Webmention，并做一套 isellsoap.net 风格的主题”。参考站的特征：全站一种衬线字体（Newsreader，主题自带 woff2）、墨色文字 + 品红下划线的链接、页头第二行是浅灰色栏目带（当前项填充品红）、各区块标题带 # 锚点、条目先一行灰色事实（日期 / 类型 / 计数）再标题、文末是“事实”分组和 Webmentions。改 Indie 时保持这些，不要改成 Cactus/Folio 的骨架。
+- Indie 首页是多作者聚合页（用户纠正过：自带的“Hi, I'm the author”开场像单人博客）。默认不带开场，站长写的开场只是站点介绍，不是 h-card。参考 read.write.as：每个条目单独一行写“来自 头像 作者名”，链接到作者主页。个人主页才按个人网站首页的风格做。
 - Indie 的约定（契约测试已按 indie 分支覆盖）：单栏、首页是自上而下的 “Recent …” 区块（不并排）；所有页面共用 `#main-content` 的框（宽度 = 首页，gutter 在框外）；文章正文 46rem 居中；页头第一行不换行（站名省略号截断），保证有无页头搜索框的页面起点一致；输入框边线 `--field-border` 在浅灰卡片上也要 ≥3:1。
 - 接收端：`router/webmention.go`（`POST /webmention` 在 CSRF 分组之外；队列在数据库里，`runWebmentionWorker` 在 `Serve()` 启动）、协议解析在 `pkg/webmention`、后台管理 `/admin/webmentions`。隐藏用 is_spam 保留行，来源再次通知不会恢复显示。三个主题都通过 `site/webmentions` 模板展示，外链一律走 `/r/go`。
 - 发送端：`router/webmention_send.go` 读取渲染后正文里的外链，发布、修改、撤下时通知新旧所有目标（记录在 sent_webmentions）。用户选定（2026-12-13）：渲染后的 Markdown 外链（文章、首页区块、个人介绍）改为直链，方便对方验证，AGENTS.md 已按授权同步修改。评论、简介、收到的提及和机器可读内容仍走 `/r/go`。

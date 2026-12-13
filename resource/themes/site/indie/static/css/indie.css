@@ -213,20 +213,14 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
 .section-anchor:hover { color: var(--hyperlink-text); }
 .section-more { font-size: 1rem; margin-top: 1rem; }
 .home-section { margin-top: 3.5rem !important; }
+/* Without an owner introduction the first section starts the page, like the first block of any other page. */
+.home > .sr-only:first-child + .home-section { margin-top: 0 !important; }
 
 /* ---------------------------------------------------------- home intro */
-.home-intro {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 1.5rem;
-  align-items: center;
-  max-width: 52rem;
-}
-.home-intro-portrait { width: 7rem; height: 7rem; border-radius: 50%; object-fit: cover; box-shadow: var(--shadow); }
+.home-intro { max-width: 52rem; }
 .home-intro-text { font-size: clamp(1.25rem, 2.6vw, 1.6rem); line-height: 1.45; }
 .home-intro-text > * + * { margin-top: .75rem; }
 .home-intro-text p:not(:first-child) { font-size: 1.1875rem; line-height: 1.6; }
-@media (max-width: 34rem) { .home-intro { grid-template-columns: 1fr; } .home-intro-portrait { width: 5.5rem; height: 5.5rem; } }
 .home-bottom > * + * { margin-top: 1rem; }
 
 /* --------------------------------------------------------------- stream */
@@ -244,7 +238,9 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
 .entry-title a { text-decoration-thickness: .07em; }
 .entry-byline { display: flex; flex-wrap: wrap; gap: .1rem .75rem; margin-top: .35rem; font-size: .875rem; }
 .entry-byline:empty { display: none; }
-.entry-byline .post-author { font-weight: 600; text-decoration-color: currentColor; }
+.entry-source { display: flex; align-items: center; gap: .4rem; margin-top: .35rem; font-size: 1rem; color: var(--muted); }
+.entry-source-avatar { width: 1.25rem; height: 1.25rem; border-radius: 50%; background: #e8edf2; }
+.entry-source .post-author { color: var(--ink); font-weight: 600; }
 .entry-tag { color: var(--ink); text-decoration-color: var(--faint); }
 .entry-summary { margin-top: .75rem; }
 .entry-cover { display: block; margin-top: 1rem; max-width: 34rem; }

@@ -217,6 +217,7 @@
     {"locale": "zh", "key": "powered_by", "trans": "驱动："},
     {"locale": "zh", "key": "entry_book", "trans": "书"},
     {"locale": "zh", "key": "entry_article", "trans": "文章"},
+    {"locale": "zh", "key": "entry_from", "trans": "来自"},
     {"locale": "zh", "key": "entry_note", "trans": "笔记"},
     {"locale": "zh", "key": "entry_restricted", "trans": "受限"},
     {"locale": "zh", "key": "all_articles", "trans": "全部文章"},

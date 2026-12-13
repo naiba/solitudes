@@ -26,7 +26,10 @@
     {{else}}
     {{$layout := "2006-01-02"}}{{if .dateLayout}}{{$layout = .dateLayout}}{{end}}
     <h3 class="post-title-row entry-title"><a class="u-url p-name" data-testid="article-list-link" href="/{{pathEscape .article.Slug}}">{{.article.Title}}</a></h3>
-    <p class="entry-byline">{{template "site/article_list_author" .}}{{range .article.Tags}}<a class="entry-tag p-category" href="/tags/{{pathEscape .}}/">{{.}}</a>{{end}}</p>
+    {{/* A multi-author stream credits every entry, as read.write.as does:
+         "from" with the author's face and name on its own line. */}}
+    {{if .article.Author.Nickname}}<p class="entry-source">{{.tr.T "entry_from"}} {{if .article.Author.ID}}<img class="entry-source-avatar" src="{{generatedAvatarURL .article.Author.ID}}" alt="" width="20" height="20" loading="lazy">{{end}}{{template "site/article_list_author" .}}</p>{{end}}
+    <p class="entry-byline">{{range .article.Tags}}<a class="entry-tag p-category" href="/tags/{{pathEscape .}}/">{{.}}</a>{{end}}</p>
     <p class="entry-meta"><time class="post-date dt-published" datetime="{{iso8601 .article.CreatedAt}}" title="{{tf .article.CreatedAt (.tr.T "date_format")}}">{{tf .article.CreatedAt $layout}}</time><span class="entry-kind">{{if .article.IsBook}}<span aria-hidden="true">📚</span> {{.tr.T "entry_book"}}{{else}}<span aria-hidden="true">✍️</span> {{.tr.T "entry_article"}}{{end}}</span>{{if not .article.Public}}<span class="entry-private"><span aria-hidden="true">🔒</span> {{.tr.T "entry_restricted"}}</span>{{end}}{{if .article.CommentNum}}<span class="entry-count" aria-label="{{.tr.T "comments"}}"><span aria-hidden="true">💬</span> {{.article.CommentNum}}</span>{{end}}{{if .article.ReadNum}}<span class="entry-count" aria-label="{{.tr.T "views"}}"><span aria-hidden="true">👀</span> {{.article.ReadNum}}</span>{{end}}</p>
     {{if .full}}{{if .article.Content}}<p class="entry-summary p-summary">{{mdExcerpt .article.Content 200}}</p>{{end}}
     {{$cover := firstImage .article.Content ""}}{{if $cover}}<a class="entry-cover" href="/{{pathEscape .article.Slug}}" tabindex="-1" aria-hidden="true"><img class="u-photo" src="{{$cover}}" alt="" loading="lazy" decoding="async" data-testid="entry-cover"></a>{{end}}{{end}}

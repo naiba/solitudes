@@ -40,10 +40,11 @@
   <h1 class="sr-only p-name">{{.Conf.Site.SpaceName}}</h1>
 {{ $top := index .Theme "indie.hometopcontent" }}
 {{if $top}}
-<section class="home-intro h-card" data-testid="home-top-content">
-  <img class="home-intro-portrait u-photo" src="/logo.png" alt="" width="112" height="112">
-  <div class="home-intro-text p-note">{{(md "home-top" (printf "%s" $top))|unsafe}}</div>
-  <a class="u-url p-name sr-only" href="https://{{.Conf.Site.Domain}}/" rel="me">{{.Conf.Site.SpaceName}}</a>
+{{/* The home page belongs to a multi-author site: the owner's introduction
+     describes the site. It is not a person's h-card, and it has no default
+     text, so a fresh site never speaks as one author. */}}
+<section class="home-intro" data-testid="home-top-content">
+  <div class="home-intro-text">{{(md "home-top" (printf "%s" $top))|unsafe}}</div>
 </section>
 {{end}}
   <section class="home-section home-articles-section" id="recent-articles" aria-labelledby="recent-articles-title">

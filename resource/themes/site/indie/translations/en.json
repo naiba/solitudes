@@ -217,6 +217,7 @@
     {"locale": "en", "key": "powered_by", "trans": "Powered by"},
     {"locale": "en", "key": "entry_book", "trans": "book"},
     {"locale": "en", "key": "entry_article", "trans": "article"},
+    {"locale": "en", "key": "entry_from", "trans": "from"},
     {"locale": "en", "key": "entry_note", "trans": "note"},
     {"locale": "en", "key": "entry_restricted", "trans": "restricted"},
     {"locale": "en", "key": "all_articles", "trans": "All articles"},

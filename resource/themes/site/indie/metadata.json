@@ -6,7 +6,7 @@
   "description": "A personal website in the IndieWeb manner: one serif voice, underlined links, a dated stream of writing, and the replies, likes and reposts that other sites send by Webmention",
   "link": "https://lifelonglearn.ing",
   "config": {
-    "indie.hometopcontent": "**Hi, I'm the author.** Welcome to my little corner of the web.\n\nThis is a self-hosted home: a place to write, experiment and document what I'm up to.\n",
+    "indie.hometopcontent": "",
     "indie.homebottomcontent": "",
     "indie.headermenus": [
       {

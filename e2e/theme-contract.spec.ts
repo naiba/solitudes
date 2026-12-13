@@ -5379,15 +5379,29 @@ test('the front page introduces its newest piece and shows pictures only where a
     // depends on what the other cases published; the pictured lead has its own case.)
     expect(await lead.evaluate(node => node.classList.contains('home-lead-pictured'))).toBe(await lead.getByTestId('home-lead-cover').count() === 1);
   } else if (siteTheme === 'indie') {
-    // No lead story: the owner's introduction, then the stream, each entry with its opening lines.
+    // A multi-author site: Indie ships no introduction of its own (it read as
+    // one author speaking for everyone), so the stream starts the page.
     const description = await page.locator('meta[name="description"]').getAttribute('content');
     await expect(page.locator('#main-content')).not.toContainText(description!);
-    const intro = page.getByTestId('home-top-content');
-    await expect(intro).toBeVisible();
+    await expect(page.getByTestId('home-top-content')).toHaveCount(0);
     const entries = page.locator('.home-articles-section .stream-entry');
     expect(await entries.count()).toBeGreaterThan(1);
     await expect(entries.first().locator('.entry-summary')).toHaveText(/\S{3,}/);
-    expect((await entries.first().boundingBox())!.y, 'the stream follows the introduction').toBeGreaterThan((await intro.boundingBox())!.y);
+    const heading = (await page.locator('#recent-articles-title').boundingBox())!;
+    const header = (await page.locator('body > header, .site-header').first().boundingBox())!;
+    expect(heading.y - (header.y + header.height), 'no gap is left for a missing introduction').toBeLessThan(80);
+    // Every entry credits its author on a line of its own, linked to their page.
+    const credits = await entries.evaluateAll(items => items.filter(item => !item.querySelector('[data-testid="topic-entry"]')).map(item => {
+      const source = item.querySelector('.entry-source');
+      const link = source?.querySelector('[data-testid="article-author-link"]');
+      return { text: source?.textContent?.trim() ?? '', href: link?.getAttribute('href') ?? '', avatar: !!source?.querySelector('img.entry-source-avatar') };
+    }));
+    expect(credits.length).toBeGreaterThan(0);
+    for (const credit of credits) {
+      expect(credit.text).toMatch(/^(from|来自)\s+\S/);
+      expect(credit.href).toMatch(/^\/users\//);
+      expect(credit.avatar).toBe(true);
+    }
     // A picture frame exists only around a picture.
     const frames = await entries.evaluateAll(items => items.map(item => item.querySelector('.entry-cover img')?.getAttribute('src') ?? null));
     expect(frames.filter(source => source === ''), 'no empty frames').toEqual([]);
