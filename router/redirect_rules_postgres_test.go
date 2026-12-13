@@ -20,7 +20,7 @@ import (
 func articleRedirectFixture(t *testing.T) (*gorm.DB, *testHTTPRouter, *model.Article) {
 	t.Helper()
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.RedirectRule{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.RedirectRule{}); err != nil {
 		t.Fatal(err)
 	}
 	index, err := bleve.NewMemOnly(bleve.NewIndexMapping())

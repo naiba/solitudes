@@ -23,8 +23,9 @@ func TestAutolinkDisplaysReadableShortURL(t *testing.T) {
 		if !strings.Contains(rendered, tc.wantText) {
 			t.Errorf("render %q = %q, want link text %q", tc.markdown, rendered, tc.wantText)
 		}
-		if !strings.Contains(rendered, `href="/r/go?url=`) {
-			t.Errorf("render %q = %q, want /r/go link", tc.markdown, rendered)
+		// Direct links, so a Webmention receiver finds the link it verifies.
+		if strings.Contains(rendered, "/r/go") || !strings.Contains(rendered, `href="http`) {
+			t.Errorf("render %q = %q, want a direct link", tc.markdown, rendered)
 		}
 	}
 }

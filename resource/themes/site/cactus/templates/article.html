@@ -155,6 +155,7 @@
         {{end}}
     </article>
 
+    {{template "site/webmentions" .}}
     {{if or (not .Data.article.DisableComment) (gt .Data.article.CommentNum 0)}}
     <span id="comments"></span><div id="reply-list">
         <h2>{{.Tr.T "comments"}}</h2>

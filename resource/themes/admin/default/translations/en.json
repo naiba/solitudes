@@ -277,5 +277,14 @@
     {"locale": "en", "key": "user.nickname.update", "trans": "Update user nickname"},
     {"locale": "en", "key": "user.disable", "trans": "Ban user"},
     {"locale": "en", "key": "user_disable_effect", "trans": "Banning replaces the nickname with “已封禁用户”, prevents sign-in and revokes existing sessions."},
-    {"locale": "en", "key": "user_disable_confirm", "trans": "I confirm banning this user"}
+    {"locale": "en", "key": "user_disable_confirm", "trans": "I confirm banning this user"},
+    {"locale":"en","key":"manage_webmentions","trans":"Webmentions"},
+    {"locale":"en","key":"webmentions_subtitle","trans":"Replies, likes and mentions that other sites sent to your articles. Hidden responses stay hidden when their source notifies again."},
+    {"locale":"en","key":"all_webmentions","trans":"All"},
+    {"locale":"en","key":"webmention_visible","trans":"Shown"},
+    {"locale":"en","key":"webmention_pending","trans":"Verifying"},
+    {"locale":"en","key":"webmention_hidden","trans":"Hidden"},
+    {"locale":"en","key":"webmention_hide","trans":"Hide"},
+    {"locale":"en","key":"webmention_recheck","trans":"Verify again"},
+    {"locale":"en","key":"confirm_delete_webmention","trans":"Delete this response? It will come back if its source notifies again; hide it to keep it away."}
 ]

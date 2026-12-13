@@ -1,0 +1,69 @@
+{{define "site/footer"}}
+<footer class="site-footer" id="footer">
+    <nav class="site-footer-links" aria-label="{{.Tr.T "footer_links"}}">
+        {{range index .Theme "indie.footermenus"}}<a href="{{.link}}"{{if .black}} target="_blank" rel="noopener noreferrer"{{end}}{{if and .icon (not .name)}} aria-label="{{.link}}" title="{{.link}}"{{end}}>{{template "site/menu_icon" .}}{{.name}}</a>{{end}}
+    </nav>
+    {{/* All three choices are on show: the current one is marked, any other is one click away. */}}
+    <span class="theme-switch" role="group" aria-label="{{.Tr.T "toggle_theme"}}" data-testid="site-theme-toggle" data-theme-switch><button type="button" data-theme-choice="auto" data-testid="site-theme-auto" aria-pressed="true">{{.Tr.T "theme_auto"}}</button><button type="button" data-theme-choice="light" data-testid="site-theme-light" aria-pressed="false">{{.Tr.T "theme_light"}}</button><button type="button" data-theme-choice="dark" data-testid="site-theme-dark" aria-pressed="false">{{.Tr.T "theme_dark"}}</button></span>
+    <p class="site-colophon">&copy; <a href="https://{{.Conf.Site.Domain}}">{{.Conf.Site.SpaceName}}</a> · {{.Tr.T "powered_by"}} <a href="https://github.com/naiba/solitudes" target="_blank" rel="noopener noreferrer">Solitudes</a> <span class="site-build">build·{{.BuildVersion}}</span></p>
+</footer>
+<script src="/static/site/indie/js/main.js?v=1.0.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/vditor@4.0.1/dist/method.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark-dimmed.min.css" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark-dimmed.min.css"></noscript>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js"></script>
+<script src="https://unpkg.com/highlightjs-copy@1.0.5/dist/highlightjs-copy.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/highlightjs-copy@1.0.5/dist/highlightjs-copy.min.css" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://unpkg.com/highlightjs-copy@1.0.5/dist/highlightjs-copy.min.css"></noscript>
+
+<script>
+    (function () {
+        try {
+            document.querySelectorAll(".language-echarts,.language-mindmap").forEach(e => {
+                e.style.height = e.offsetWidth * 0.5 + 'px';
+            })
+        } catch (error) {
+            console.log(error);
+        }
+        try {
+
+            const renders = {
+                "mermaidRender": Vditor.mermaidRender,
+                "mindmapRender": Vditor.mindmapRender,
+                "chartRender": Vditor.chartRender,
+                "mediaRender": Vditor.mediaRender,
+                "mathRender": Vditor.mathRender,
+                "graphvizRender": Vditor.graphvizRender,
+                "plantumlRender": Vditor.plantumlRender,
+            };
+            for (let i = 0; i < Object.keys(renders).length; i++) {
+                const render = renders[Object.keys(renders)[i]];
+                try {
+                    if (Object.keys(renders)[i] == "mermaidRender") {
+                        // Follow the palette actually painted (fixed scheme or the
+                        // visitor's choice). The site theme id is "indie", never
+                        // "dark", so comparing it left diagrams light on dark pages.
+                        let theme = isDarkPalette() ? "dark" : undefined;
+                        render(document, undefined, theme)
+                    } else {
+                        render(document)
+                    }
+                } catch (error) {
+                    console.log(Object.keys(renders)[i], error);
+                }
+            }
+        } catch (error) {
+            console.log(error);
+        }
+        hljs.addPlugin(new CopyButtonPlugin());
+        hljs.highlightAll();
+    })()
+</script>
+{{ $code := index .Theme "indie.customcode" }}{{ if $code }}{{ printf "%s" $code | unsafe }}{{ end }}
+{{if eq .OgType "article"}}{{template "site/share_dialog" .}}{{end}}
+{{if .Data.article}}{{template "site/image_dialog" .}}{{end}}
+<script defer src="/static/site/indie/js/reading.js?v=1.0.0"></script>
+</body>
+
+</html>
+{{end}}

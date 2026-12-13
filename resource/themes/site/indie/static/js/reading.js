@@ -1,0 +1,168 @@
+(function () {
+  'use strict';
+  const dialog = document.querySelector('#article-share-dialog');
+  if (dialog) {
+    const url = dialog.dataset.url;
+    const status = dialog.querySelector('[role="status"]');
+    const input = dialog.querySelector('input');
+    const native = dialog.querySelector('[data-share-native]');
+    let opener;
+    let previousOverflow;
+    native.hidden = typeof navigator.share !== 'function';
+    document.querySelectorAll('[data-share-open]').forEach(button => {
+      button.addEventListener('click', () => {
+        if (dialog.open) return;
+        opener = button;
+        status.textContent = '';
+        previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        dialog.showModal();
+        dialog.querySelector('[data-share-copy]').focus();
+      });
+    });
+    dialog.querySelector('[data-share-close]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('keydown', event => {
+      if (event.key !== 'Tab') return;
+      const controls = Array.from(dialog.querySelectorAll('button:not(:disabled), input, a[href]')).filter(el => el.getClientRects().length);
+      const first = controls[0], last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    });
+    dialog.addEventListener('click', event => {
+      const rect = dialog.getBoundingClientRect();
+      if (event.target === dialog && (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)) dialog.close();
+    });
+    dialog.addEventListener('close', () => {
+      document.body.style.overflow = previousOverflow || '';
+      if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+    });
+    input.addEventListener('click', () => input.select());
+    dialog.querySelector('[data-share-copy]').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        status.textContent = dialog.dataset.copied;
+      } catch (_) {
+        status.textContent = dialog.dataset.hint;
+        input.focus();
+        input.select();
+      }
+    });
+    native.addEventListener('click', async () => {
+      native.disabled = true;
+      try {
+        await navigator.share({ title: dialog.dataset.title, url });
+        dialog.close();
+      } catch (error) {
+        // Cancelling the operating-system sheet is not a failed copy request.
+        if (error.name !== 'AbortError') {
+          status.textContent = dialog.dataset.hint;
+          input.focus();
+          input.select();
+        }
+      } finally {
+        native.disabled = false;
+      }
+    });
+  }
+
+})();
+
+(function () {
+  'use strict';
+  const dialog = document.querySelector('#article-image-dialog');
+  if (!dialog || typeof dialog.showModal !== 'function') return;
+  const full = dialog.querySelector('[data-image-full]');
+  const caption = dialog.querySelector('[data-image-caption]');
+  const original = dialog.querySelector('[data-image-original]');
+  const zoom = dialog.querySelector('[data-image-zoom]');
+  const close = dialog.querySelector('[data-image-close]');
+  const stage = dialog.querySelector('.reader-image-stage');
+  const browse = dialog.querySelector('[data-image-browse]');
+  const previous = dialog.querySelector('[data-image-previous]');
+  const next = dialog.querySelector('[data-image-next]');
+  const position = dialog.querySelector('[data-image-position]');
+  const pictures = [];
+  let opener, previousOverflow, current = 0;
+  const showPicture = index => {
+    const image = pictures[index];
+    let source;
+    try { source = new URL(image.currentSrc || image.src, location.href); } catch (_) { return false; }
+    if (!['http:', 'https:'].includes(source.protocol)) return false;
+    current = index;
+    full.src = source.href;
+    full.alt = image.alt;
+    original.href = source.href;
+    caption.textContent = image.closest('figure').querySelector('figcaption')?.textContent || '';
+    caption.hidden = !caption.textContent;
+    position.textContent = (index + 1) + ' / ' + pictures.length;
+    dialog.classList.remove('reader-image-actual');
+    zoom.setAttribute('aria-pressed', 'false');
+    stage.scrollTo(0, 0);
+    return true;
+  };
+  // Stepping wraps around and skips pictures whose address cannot be shown.
+  const step = direction => {
+    for (let offset = 1; offset < pictures.length; offset++) {
+      if (showPicture((current + direction * offset + pictures.length) % pictures.length)) return;
+    }
+  };
+  document.querySelectorAll('[data-reading-content] figure.article-image img').forEach(image => {
+    // Linked illustrations are navigation, not zoom controls. Never hijack them.
+    if (image.closest('a, button')) return;
+    const index = pictures.push(image) - 1;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'article-image-open';
+    button.setAttribute('aria-label', dialog.dataset.openLabel + (image.alt ? ': ' + image.alt : ''));
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-controls', dialog.id);
+    image.before(button);
+    button.append(image);
+    button.addEventListener('click', () => {
+      if (!showPicture(index)) return;
+      opener = button;
+      previousOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      dialog.showModal();
+      close.focus();
+    });
+  });
+  const browsing = pictures.length > 1;
+  browse.hidden = !browsing;
+  previous.addEventListener('click', () => step(-1));
+  next.addEventListener('click', () => step(1));
+  zoom.addEventListener('click', () => {
+    const actual = dialog.classList.toggle('reader-image-actual');
+    zoom.setAttribute('aria-pressed', String(actual));
+  });
+  close.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  });
+  dialog.addEventListener('keydown', event => {
+    if (browsing && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { event.preventDefault(); step(event.key === 'ArrowLeft' ? -1 : 1); return; }
+    if (event.key !== 'Tab') return;
+    const first = browsing ? previous : original;
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); close.focus(); }
+    else if (!event.shiftKey && document.activeElement === close) { event.preventDefault(); first.focus(); }
+  });
+  dialog.addEventListener('close', () => {
+    document.body.style.overflow = previousOverflow || '';
+    full.removeAttribute('src');
+    opener?.focus({ preventScroll: true });
+  });
+})();
+
+(function () {
+  'use strict';
+  // One voice at a time: starting a player with sound pauses the others on the
+  // page. Muted loops (videos used as animations) are neither paused nor pausing.
+  document.addEventListener('play', event => {
+    if (event.target.muted) return;
+    document.querySelectorAll('video, audio').forEach(player => {
+      if (player !== event.target && !player.muted) player.pause();
+    });
+  }, true);
+})();

@@ -16,6 +16,7 @@
     {"locale": "zh", "key": "login_providers", "trans": "登录方式"},
     {"locale": "zh", "key": "manage_articles", "trans": "管理文章"},
     {"locale": "zh", "key": "manage_comments", "trans": "管理评论"},
+    {"locale": "zh", "key": "manage_webmentions", "trans": "网络回应"},
     {"locale": "zh", "key": "manage_media", "trans": "管理文件"},
     {"locale": "zh", "key": "manage_tags", "trans": "管理标签"},
     {"locale": "zh", "key": "posts", "trans": "文章"},

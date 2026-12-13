@@ -43,7 +43,7 @@ func TestPostgresArticleComparisonSEOAndRenderedContent(t *testing.T) {
 	t.Cleanup(func() {
 		solitudes.System, globalDynamicEngine.engine, translator.Trans = previous, engine, translations
 	})
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		cfg := &model.Config{}
 		cfg.Site.Theme, cfg.Admin.Theme, cfg.Site.Domain = theme, "default", "example.test"
 		solitudes.System = &solitudes.SysVariable{DB: db, Config: cfg}

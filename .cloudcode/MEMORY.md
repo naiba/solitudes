@@ -126,3 +126,15 @@
 - 推送到 `master` 后，用户自己的线上站点很快就会跑新构建（上次推送后约一小时内页脚的构建号就变成了新提交）。所以推 `master` 等于上线：推之前本地要跑完整矩阵，改动里影响首页和页脚这类“每页都有”的部分时，要用线上页面叠加本地样式预览一遍（Playwright `page.route` 把线上的 `signature.css` 换成本地文件），因为线上的菜单、页脚项和首页介绍都是站长自定义的，和测试夹具不一样。
 - Cactus 页脚：明暗开关是页脚里最高的元素，页脚上下留白 1.25rem/1.75rem，左右两部分同行时垂直居中，换行时各行相隔 .75–.9rem，手机上开关独占一行（契约测试 `the Cactus footer keeps its parts apart on every screen`）。用户的页脚菜单里有自己加的绝对定位角标（订阅人数），上方要留得出位置。
 
+
+# Indie 主题与 Webmention（2026-12-12 起）
+
+- 用户要求“按规范支持双向 Webmention，并做一套 isellsoap.net 风格的主题”。参考站的特征：全站一种衬线字体（Newsreader，主题自带 woff2）、墨色文字 + 品红下划线的链接、页头第二行是浅灰色栏目带（当前项填充品红）、各区块标题带 # 锚点、条目先一行灰色事实（日期 / 类型 / 计数）再标题、文末是“事实”分组和 Webmentions。改 Indie 时保持这些，不要改成 Cactus/Folio 的骨架。
+- Indie 的约定（契约测试已按 indie 分支覆盖）：单栏、首页是自上而下的 “Recent …” 区块（不并排）；所有页面共用 `#main-content` 的框（宽度 = 首页，gutter 在框外）；文章正文 46rem 居中；页头第一行不换行（站名省略号截断），保证有无页头搜索框的页面起点一致；输入框边线 `--field-border` 在浅灰卡片上也要 ≥3:1。
+- 接收端：`router/webmention.go`（`POST /webmention` 在 CSRF 分组之外；队列在数据库里，`runWebmentionWorker` 在 `Serve()` 启动）、协议解析在 `pkg/webmention`、后台管理 `/admin/webmentions`。隐藏用 is_spam 保留行，来源再次通知不会恢复显示。三个主题都通过 `site/webmentions` 模板展示，外链一律走 `/r/go`。
+- 发送端：`router/webmention_send.go` 读取渲染后正文里的外链，发布、修改、撤下时通知新旧所有目标（记录在 sent_webmentions）。用户选定（2026-12-13）：渲染后的 Markdown 外链（文章、首页区块、个人介绍）改为直链，方便对方验证，AGENTS.md 已按授权同步修改。评论、简介、收到的提及和机器可读内容仍走 `/r/go`。
+- ActivityPub：`router/activitypub*.go` 和 `pkg/activitypub`。账号设了用户名才联邦（作者自动，读者需自己开启）。Actor id 用账号 UUID（`/ap/users/{id}`），改用户名不影响关注者。远端回复存为 comments（source=activitypub）。真实 Mastodon 互通需要公网 HTTPS，尚未在真实实例上验收。
+- 给 Account 加列时，同时改 `router/identity_integration_test.go` 里 SQLite 手写的 accounts 表。不带 tag 的 `go test ./...` 和 `-tags postgres_test` 两套都要跑。
+- 后台 goroutine 不要读 `solitudes.System.DB`：服务或测试释放数据库后会空指针崩溃。只写数据库队列的通知（联邦投递、Webmention 记录）在请求里同步做，只把网络发送放后台。
+- 后台长测试用 `setsid nohup` 启动，否则命令会话结束时进程会被一起回收。
+- 本机跑测试时不要在完整浏览器矩阵运行期间另起 Playwright（共用 test-results 目录会中断矩阵）；某次命令结束时 PostgreSQL 被一起回收过，跑长测试前先 `pg_lsclusters` 确认在线。

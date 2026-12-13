@@ -86,6 +86,20 @@ func deleteComment(writer http.ResponseWriter, httpRequest *http.Request) error 
 		return fmt.Errorf("failed to fetch comment for deletion: %w", err)
 	}
 
+	// A comment published to the fediverse is withdrawn there as well; the
+	// activity is built while the comment still exists.
+	federateComment(cm.ID, "Delete")
+	return removeComment(cm)
+}
+
+// removeComment deletes one comment. Its replies move up to the comment it
+// answered, and the article's root-comment count follows.
+func removeComment(cm model.Comment) error {
+	id := cm.ID
+	articleID := ""
+	if cm.ArticleID != nil {
+		articleID = *cm.ArticleID
+	}
 	err := solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
 		var promotedVisibleChildren int64
 		if cm.ReplyTo == nil {
@@ -96,15 +110,18 @@ func deleteComment(writer http.ResponseWriter, httpRequest *http.Request) error 
 			}
 		}
 
-		if err := tx.Delete(&model.Comment{}, "id = ?", id).Error; err != nil {
-			return fmt.Errorf("failed to delete comment: %w", err)
-		}
+		// Re-parent the replies before deleting: comments.reply_to has a
+		// foreign key to comments.id, so deleting a comment that still has
+		// replies fails. Deleting first broke the removal of any answered comment.
 		var newReplyTo interface{}
 		if cm.ReplyTo != nil {
 			newReplyTo = *cm.ReplyTo
 		}
 		if err := tx.Model(&model.Comment{}).Where("reply_to = ?", id).Update("reply_to", newReplyTo).Error; err != nil {
 			return fmt.Errorf("failed to update child comments: %w", err)
+		}
+		if err := tx.Delete(&model.Comment{}, "id = ?", id).Error; err != nil {
+			return fmt.Errorf("failed to delete comment: %w", err)
 		}
 
 		if cm.ReplyTo == nil {
@@ -145,6 +162,7 @@ func reportSpam(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return fmt.Errorf("failed to fetch article for reporting: %w", err)
 	}
 
+	federateComment(cm.ID, "Delete")
 	changed := false
 	err := solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&model.Comment{}).Where("id = ? AND is_spam = ?", id, false).Update("is_spam", true)
@@ -218,6 +236,7 @@ func restoreSpam(writer http.ResponseWriter, httpRequest *http.Request) error {
 	}
 
 	submitAkismetFeedback(cm, article, string(httpRequest.Referer()), false)
+	federateComment(cm.ID, "Create")
 	return nil
 }
 

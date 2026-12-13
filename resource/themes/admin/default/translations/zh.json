@@ -277,5 +277,14 @@
     {"locale": "zh", "key": "user.nickname.update", "trans": "修改用户昵称"},
     {"locale": "zh", "key": "user.disable", "trans": "封禁用户"},
     {"locale": "zh", "key": "user_disable_effect", "trans": "封禁后昵称统一显示为“已封禁用户”，禁止登录并立即撤销已有会话。"},
-    {"locale": "zh", "key": "user_disable_confirm", "trans": "我确认封禁此用户"}
+    {"locale": "zh", "key": "user_disable_confirm", "trans": "我确认封禁此用户"},
+    {"locale":"zh","key":"manage_webmentions","trans":"网络回应"},
+    {"locale":"zh","key":"webmentions_subtitle","trans":"其他网站发来的回复、喜欢和提及。隐藏的回应即使来源再次通知也不会重新显示。"},
+    {"locale":"zh","key":"all_webmentions","trans":"全部"},
+    {"locale":"zh","key":"webmention_visible","trans":"已显示"},
+    {"locale":"zh","key":"webmention_pending","trans":"验证中"},
+    {"locale":"zh","key":"webmention_hidden","trans":"已隐藏"},
+    {"locale":"zh","key":"webmention_hide","trans":"隐藏"},
+    {"locale":"zh","key":"webmention_recheck","trans":"重新验证"},
+    {"locale":"zh","key":"confirm_delete_webmention","trans":"删除这条回应？来源再次通知时它会重新出现；想永久不显示请用“隐藏”。"}
 ]

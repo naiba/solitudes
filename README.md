@@ -94,13 +94,25 @@ Audits retain logins, consent decisions, sensitive changes and failures. Routine
 
 The default `audit_retention_days: 0` keeps audit details indefinitely. A positive value permanently deletes older details, retaining only aggregate login statistics. Back up or archive important audit records separately.
 
+### Webmention
+
+Public articles and pages that accept comments receive [Webmentions](https://www.w3.org/TR/webmention/): replies, likes, reposts, bookmarks and mentions published on other sites. The endpoint is `/webmention`; article pages advertise it in an HTTP `Link` header and a `<link rel="webmention">`. The site fetches each source in the background, keeps only sources that link to the article, reads their microformats2 markup, and removes a mention when its source is deleted or no longer links. Sources on private or reserved addresses are never fetched.
+
+Moderate received mentions in **Admin → Webmentions**. Hiding keeps a mention hidden when its source notifies again; deleting does not. To collect replies from Mastodon or Bluesky, post the article there and connect the account to [Bridgy](https://brid.gy/), which sends the replies as Webmentions.
+
+Publishing, editing or withdrawing a public article also sends Webmentions to every site it links to, including sites whose links were removed, so they can update or drop the mention. Links in rendered articles are direct so that receivers can verify them; comments and other visitor-supplied links still go through `/r/go`.
+
+### ActivityPub (Fediverse)
+
+Authors and readers can be followed from Mastodon and other Fediverse software. Set a username in **My Account**; the account becomes `@username@your-domain` (WebFinger, NodeInfo and signed HTTP requests are supported). Authors with a username are federated; readers must turn on federation themselves. Followers receive new, edited and deleted articles. Replies from the Fediverse appear as comments and go through the same spam check; likes and boosts appear with the Webmentions. Local comments are sent back to the Fediverse as replies. The site URL must be public HTTPS.
+
 ## Themes
 
-Cactus and Folio site themes and one default admin theme are bundled. Switch them independently in **Admin → System Settings**.
+Cactus, Folio and Indie site themes and one default admin theme are bundled. Indie is a personal-website theme in the IndieWeb manner: one serif face, a stream of dated entries, and the Webmentions of each piece. Switch them independently in **Admin → System Settings**.
 
 Custom themes live in `resource/themes/{site,admin}/<name>/`, containing `metadata.json`, `screenshot.png`, `templates/`, `static/` and `translations/`. The metadata `id` must match the directory name; see [Cactus](resource/themes/site/cactus/metadata.json) for the format.
 
-Both site themes follow the device's light or dark appearance and let the visitor override it; the choice is kept in the shared `solitudes_theme` key. Cactus has one light and one dark palette and no colour-scheme setting. Folio additionally loads Tailwind 2 for utility classes in owner-written content, but its own layout does not depend on that request.
+All site themes follow the device's light or dark appearance and let the visitor override it; the choice is kept in the shared `solitudes_theme` key. Cactus has one light and one dark palette and no colour-scheme setting. Folio additionally loads Tailwind 2 for utility classes in owner-written content, but its own layout does not depend on that request.
 
 After changing a bundled site theme, regenerate its `screenshot.png` from the real templates:
 
@@ -134,7 +146,7 @@ cd ..
 go test -tags 'e2e postgres_test' ./router -run TestBrowserThemeMatrix -count=1 -v -timeout 20m
 ```
 
-CI builds images after tests pass. E2E covers core flows in both themes, not every feature. WebAuthn uses a virtual authenticator; real upstream OAuth providers and physical authenticators require separate testing.
+CI builds images after tests pass. E2E covers core flows in every bundled site theme, not every feature. WebAuthn uses a virtual authenticator; real upstream OAuth providers and physical authenticators require separate testing.
 
 ## Credits and license
 

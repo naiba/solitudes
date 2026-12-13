@@ -94,13 +94,25 @@ docker compose up -d solitudes
 
 `audit_retention_days: 0` 默认永久保留审计。设为正整数后会永久删除超期详情，只保留累计登录统计；重要部署请另行备份或归档。
 
+### Webmention
+
+允许评论的公开文章和独立页面可以接收 [Webmention](https://www.w3.org/TR/webmention/)，即其他网站发布的回复、喜欢、转发、收藏和提及。接收端点是 `/webmention`，文章页会在 HTTP `Link` 头和 `<link rel="webmention">` 里声明它。站点在后台抓取每个来源，只保留确实链接到该文章的来源，读取它的 microformats2 标记；来源被删除或不再链接时，对应的提及也会移除。指向私有或保留地址的来源一律不抓取。
+
+在“后台 → 网络回应”管理收到的提及。“隐藏”后，来源再次通知也不会重新显示；“删除”则会在下次通知时重新出现。要收集 Mastodon 或 Bluesky 上的回复，可以把文章发到这些平台，再把账号连接到 [Bridgy](https://brid.gy/)，由它把回复转成 Webmention 发过来。
+
+发布、修改或撤下公开文章时，站点也会向文中链接的每个网站发送 Webmention，包括已删掉链接的网站，让对方更新或移除这条提及。文章正文里的外链是直链，方便对方验证；评论等访客提供的链接仍经 `/r/go` 中转。
+
+### ActivityPub（联邦宇宙）
+
+作者和读者都可以被 Mastodon 等联邦宇宙软件关注。在“个人中心”设置用户名后，账号就是 `@用户名@你的域名`（支持 WebFinger、NodeInfo 和 HTTP 签名）。设置了用户名的作者自动加入联邦，读者需要自己开启。关注者会收到新发布、修改和删除的文章。联邦宇宙的回复显示为评论，同样经过垃圾评论检查；喜欢和转嘟和 Webmention 显示在一起。本站评论也会作为回复发回联邦宇宙。站点地址必须是公网 HTTPS。
+
 ## 主题
 
-内置 Cactus、Folio 前台主题和一个默认后台主题，可在“后台 → 系统设置”独立切换。
+内置 Cactus、Folio、Indie 三个前台主题和一个默认后台主题，可在“后台 → 系统设置”独立切换。Indie 是 IndieWeb 风格的个人网站主题：全站一种衬线字体、按日期排列的条目流，以及每篇文章收到的 Webmention。
 
 自定义主题放在 `resource/themes/{site,admin}/<主题名>/`，包含 `metadata.json`、`screenshot.png`、`templates/`、`static/` 和 `translations/`。`metadata.json` 的 `id` 必须与目录名一致，格式参考 [Cactus](resource/themes/site/cactus/metadata.json)。
 
-两个前台主题都默认跟随设备的明暗外观，访客可以自行切换，选择保存在共用的 `solitudes_theme` 键里。Cactus 只有一套浅色和一套深色，不再提供配色设置。Folio 另外加载 Tailwind 2，供站长自写内容使用工具类，但主题自身的布局不依赖该请求。
+所有前台主题都默认跟随设备的明暗外观，访客可以自行切换，选择保存在共用的 `solitudes_theme` 键里。Cactus 只有一套浅色和一套深色，不再提供配色设置。Folio 另外加载 Tailwind 2，供站长自写内容使用工具类，但主题自身的布局不依赖该请求。
 
 修改内置前台主题后，用真实模板重新生成 `screenshot.png`：
 
@@ -134,7 +146,7 @@ cd ..
 go test -tags 'e2e postgres_test' ./router -run TestBrowserThemeMatrix -count=1 -v -timeout 20m
 ```
 
-CI 通过测试后构建镜像。E2E 覆盖两主题的核心流程，不代表全部功能；WebAuthn 使用虚拟认证器，真实上游 OAuth 和物理认证器需另测。
+CI 通过测试后构建镜像。E2E 覆盖所有内置前台主题的核心流程，不代表全部功能；WebAuthn 使用虚拟认证器，真实上游 OAuth 和物理认证器需另测。
 
 ## 鸣谢与许可
 

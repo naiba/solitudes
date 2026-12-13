@@ -194,7 +194,7 @@ func TestHomeLeadStoryShowsViewAndCommentCounts(t *testing.T) {
 	t.Cleanup(func() {
 		solitudes.System, globalDynamicEngine.engine, translator.Trans = previousSystem, previousEngine, previousTranslations
 	})
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			config := &model.Config{}
 			config.Site.Theme, config.Admin.Theme = theme, "default"
@@ -219,6 +219,16 @@ func TestHomeLeadStoryShowsViewAndCommentCounts(t *testing.T) {
 			doc, err := goquery.NewDocumentFromReader(resp.Body)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if theme == "indie" {
+				// Indie has no lead story: every entry of the stream carries its
+				// counts on the line of facts above the title.
+				facts := doc.Find(".stream-entry .entry-meta").First()
+				views, comments := facts.Find(`[aria-label="Views"]`), facts.Find(`[aria-label="Comments"]`)
+				if views.Length() != 1 || comments.Length() != 1 || !strings.Contains(views.Text(), "4321") || !strings.Contains(comments.Text(), "87") {
+					t.Fatalf("entry facts = %q, want labelled views 4321 and comments 87", strings.Join(strings.Fields(facts.Text()), " "))
+				}
+				return
 			}
 			stats := doc.Find(`[data-testid="home-lead-stats"]`)
 			if stats.Length() != 1 {

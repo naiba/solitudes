@@ -39,28 +39,3 @@ func TestEditorContentAllowed_BrowserRenderedBlocksArePrivileged(t *testing.T) {
 		})
 	}
 }
-
-// Only the host and path decide whether a link is a video. Matching the whole
-// URL let a link carry a video site's name in its fragment or query and skip
-// the /r/go interstitial every other external link goes through.
-func TestIsVideoLinkLooksAtHostAndPathOnly(t *testing.T) {
-	for link, want := range map[string]bool{
-		"https://www.youtube.com/watch?v=abc":            true,
-		"https://youtu.be/abc":                           true,
-		"https://YOUTUBE.com/watch?v=abc":                true,
-		"https://www.ted.com/talks/some_talk":            true,
-		"https://www.facebook.com/someone/videos/123":    true,
-		"https://www.facebook.com/someone/photos/123":    false,
-		"https://www.ted.com/about":                      false,
-		"https://evil.example/#youtube.com":              false,
-		"https://evil.example/?next=youtube.com":         false,
-		"https://evil.example/youtube.com":               false,
-		"https://notyoutube.com/watch":                   false,
-		"https://youtube.com.evil.example/watch":         false,
-		"https://evil.example/x/facebook.com/a/videos/1": false,
-	} {
-		if got := isVideoLink(link); got != want {
-			t.Errorf("isVideoLink(%q) = %t, want %t", link, got, want)
-		}
-	}
-}

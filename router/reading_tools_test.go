@@ -9,7 +9,7 @@ import (
 )
 
 func TestArticleSharingDoesNotHaveAStandaloneActionRow(t *testing.T) {
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		for _, name := range []string{"article.html", "page.html"} {
 			file := filepath.Join("..", "resource", "themes", "site", theme, "templates", name)
 			raw, err := os.ReadFile(file)

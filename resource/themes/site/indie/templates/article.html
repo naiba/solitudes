@@ -1,0 +1,339 @@
+{{define "site/article"}}
+{{template "site/header" .}}
+{{if not .Noindex}}
+{{/* Escape article slugs as path segments before JSON/HTML escaping; # and ? belong to the slug. */}}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "@id": "https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}#article",
+  "version": "{{.Data.article.Version}}",
+  "isPartOf": {
+    "@type": "Blog",
+    "@id": "https://{{.Conf.Site.Domain}}/#blog",
+    "name": "{{.Conf.Site.SpaceName}}",
+    "url": "https://{{.Conf.Site.Domain}}/"
+  },
+  "hasPart": {
+    "@type": "WebPageElement",
+    "@id": "https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}#article-body",
+    "name": "{{.Data.article.Title}}"
+  },
+  "mainEntityOfPage": {
+    "@type": "WebPage",
+    "@id": "https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}"
+  },
+  "headline": "{{.Data.article.Title}}",
+  "url": "https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}",
+  "image": "{{firstImage .Data.article.Content (printf "https://%s/logo.png" .Conf.Site.Domain)}}",
+  "author": {
+    "@type": "Person",
+    "name": "{{.Data.article.Author.Nickname}}",
+    "url": "https://{{.Conf.Site.Domain}}/{{if .Data.article.Author.ID}}users/{{.Data.article.Author.ID}}{{end}}"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "{{.Conf.Site.SpaceName}}",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://{{.Conf.Site.Domain}}/logo.png"
+    }
+  },
+  "datePublished": "{{iso8601 .Data.article.CreatedAt}}",
+  "dateModified": "{{iso8601 .Data.article.UpdatedAt}}",
+  "description": "{{.Desc}}"{{if .Data.article.Tags}},
+  "keywords": [{{range $i, $tag := .Data.article.Tags}}{{if $i}}, {{end}}"{{$tag}}"{{end}}]{{end}}
+}
+</script>
+{{end}}
+{{template "site/menu" .}}
+<main id="main-content" class="article-page">
+    <article class="post h-entry" data-testid="site-article">
+        <header class="article-header">
+            <h1 class="posttitle p-name">{{.Data.article.Title}}</h1>
+            <div class="article-byline" data-testid="article-byline">
+            <p class="meta entry-meta" data-testid="article-meta">
+                <span class="author p-author h-card">{{if .Data.article.Author.ID}}<img class="author-avatar u-photo" src="{{generatedAvatarURL .Data.article.Author.ID}}" alt="" width="24" height="24"><a class="p-name u-url" href="/users/{{.Data.article.Author.ID}}" rel="author" data-testid="article-author-link">{{.Data.article.Author.Nickname}}</a>{{else}}<span class="p-name">{{.Data.article.Author.Nickname}}</span>{{end}}</span>
+                <a class="u-url" href="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}"><time class="dt-published" datetime="{{iso8601 .Data.article.CreatedAt}}">{{tf .Data.article.CreatedAt (.Tr.T "date_format")}}</time></a>
+                {{if readingMinutes .Data.article.Content}}<span class="reading-time" data-testid="article-reading-time">{{.Tr.T "reading_minutes" (int2str (readingMinutes .Data.article.Content))}} · {{.Tr.T "reading_words" (int2str (readingWords .Data.article.Content))}}</span>{{end}}
+                {{/* Only another hand is credited: "by A, last edited by A" says nothing. */}}{{if and .Data.article.UpdatedBy.ID (ne .Data.article.UpdatedBy.ID .Data.article.Author.ID) (.Data.article.UpdatedAt.After .Data.article.CreatedAt)}}<span class="article-updated-by" data-testid="article-updated-by">{{.Tr.T "last_edited_by"}} <a href="/users/{{.Data.article.UpdatedBy.ID}}">{{.Data.article.UpdatedBy.Nickname}}</a></span>{{end}}
+                {{if and .Login (or .Account.Role.IsAdmin (eq .Account.ID .Data.article.Author.ID))}}<a href="/admin/publish?id={{.Data.article.ID}}" data-testid="article-edit-link">{{.Tr.T "edit_article"}}</a>{{end}}
+            </p>
+            {{template "site/share_button" .}}
+            </div>
+        </header>
+        {{if gt .Data.article.NewVersion .Data.article.Version}}
+        <aside class="article-revision-notice" data-testid="article-revision-notice" aria-label="{{.Tr.T "article_history"}}">
+            <span>{{.Tr.T "has_new_version" (.Data.article.Version|uint2str)}}</span>
+            <a href="/{{pathEscape .Data.article.Slug}}/compare/v{{.Data.article.Version}}...v{{.Data.article.NewVersion}}" data-testid="article-compare-link">{{.Tr.T "compare_revisions"}}</a>
+            <a href="/{{pathEscape .Data.article.Slug}}" data-testid="article-latest-version">{{.Tr.T "article_latest_version" (.Data.article.NewVersion|uint2str)}}</a>
+        </aside>
+        {{end}}
+        {{/* A list of contents helps a long piece; for one or two headings it is noise. */}}
+        {{if ge (tocHeadingCount .Data.article.Toc) 3}}
+        <details class="article-contents">
+            <summary>{{.Tr.T "toc"}}</summary>
+            {{template "site/reading_toc" .}}
+        </details>
+        {{end}}
+        <div class="content e-content" data-reading-content id="article-body">
+            {{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|unsafe}}
+        </div>
+        {{if .Data.article.IsBook}}
+        <section class="book-section" data-testid="book-section" aria-labelledby="book-chapters-title">
+            <h2 id="book-chapters-title">{{.Tr.T "chapters"}}</h2>
+            {{template "site/article_chapters" (dict "article" .Data.article "tr" .Tr "Conf" $.Conf "Queries" $.Queries)}}
+        </section>
+        {{end}}
+        {{if .Data.article.Book}}
+        <nav class="book-navigation" aria-labelledby="book-parent-title" data-testid="book-navigation">
+            <h2 id="book-parent-title"><span class="book-context">{{.Tr.T "book_context"}}</span><a href="/{{pathEscape .Data.article.Book.Slug}}" data-testid="book-parent" aria-label="{{.Tr.T "back_to_book"}}: {{.Data.article.Book.Title}}">{{.Data.article.Book.Title}}</a></h2>
+            {{if or .Data.article.SibilingArticle.Prev.ID .Data.article.SibilingArticle.Next.ID}}
+            <ul class="book-neighbors">
+                {{if .Data.article.SibilingArticle.Prev.ID}}<li class="book-previous"><a href="/{{pathEscape .Data.article.SibilingArticle.Prev.Slug}}" data-testid="book-previous"><span class="book-direction">{{.Tr.T "prev_chapter"}}</span><span>{{.Data.article.SibilingArticle.Prev.Title}}</span></a></li>{{end}}
+                {{if .Data.article.SibilingArticle.Next.ID}}<li class="book-next"><a href="/{{pathEscape .Data.article.SibilingArticle.Next.Slug}}" data-testid="book-next"><span class="book-direction">{{.Tr.T "next_chapter"}}</span><span>{{.Data.article.SibilingArticle.Next.Title}}</span></a></li>{{end}}
+            </ul>
+            {{end}}
+        </nav>
+        {{end}}
+        {{/* The facts of the piece, where it ends: when, what about, where else
+             it lives and how the web answered. Groups sit side by side. */}}
+        <footer class="article-facts" data-testid="article-facts">
+            <dl class="facts">
+                <div class="facts-group"><dt><span aria-hidden="true">📅</span> {{.Tr.T "published"}}</dt>
+                    <dd><time datetime="{{iso8601 .Data.article.CreatedAt}}">{{tf .Data.article.CreatedAt (.Tr.T "date_format")}}</time></dd>
+                    {{if ne (tf .Data.article.CreatedAt "2006-01-02") (tf .Data.article.UpdatedAt "2006-01-02")}}<dd>{{.Tr.T "updated_at"}} <time class="dt-updated" datetime="{{iso8601 .Data.article.UpdatedAt}}">{{tf .Data.article.UpdatedAt (.Tr.T "date_format")}}</time></dd>{{end}}
+                    <dd>v{{.Data.article.Version}}{{if and .Data.can_read_history (gt .Data.article.Version 1) (not (gt .Data.article.NewVersion .Data.article.Version))}} · <a href="/{{pathEscape .Data.article.Slug}}/compare" data-testid="article-compare-latest">{{.Tr.T "compare_revisions"}}</a>{{end}}</dd>
+                </div>
+                {{if .Data.article.Tags}}<div class="facts-group"><dt><span aria-hidden="true">🏷️</span> {{.Tr.T "tags"}}</dt>
+                    {{/* Escape tags as path segments: #, ?, and / are tag text, not URL delimiters. */}}
+                    <dd class="article-tag">{{range .Data.article.Tags}}<a class="tag-link p-category" href="https://{{$.Conf.Site.Domain}}/tags/{{pathEscape .}}/">{{.}}</a>{{end}}</dd>
+                </div>{{end}}
+                <div class="facts-group" data-testid="article-reactions"><dt><span aria-hidden="true">🧪</span> {{.Tr.T "reactions"}}</dt>
+                    <dd><span aria-hidden="true">👀</span> {{.Tr.T "reaction_views" (uint2str .Data.article.ReadNum)}}</dd>
+                    <dd><span aria-hidden="true">💬</span> {{.Tr.T "reaction_comments" (uint2str .Data.article.CommentNum)}}</dd>
+                    {{with .Data.webmentions}}{{if .Responses}}<dd><span aria-hidden="true">📣</span> {{$.Tr.T "reaction_mentions" (int2str (len .Responses))}}</dd>{{end}}{{if .Reposts}}<dd><span aria-hidden="true">🔁</span> {{$.Tr.T "reaction_reposts" (int2str (len .Reposts))}}</dd>{{end}}{{if .Likes}}<dd><span aria-hidden="true">⭐️</span> {{$.Tr.T "reaction_likes" (int2str (len .Likes))}}</dd>{{end}}{{if .Bookmarks}}<dd><span aria-hidden="true">🔖</span> {{$.Tr.T "reaction_bookmarks" (int2str (len .Bookmarks))}}</dd>{{end}}{{end}}
+                </div>
+                {{if and .Data.can_read_history (gt .Data.article.Version 1) (not (gt .Data.article.NewVersion .Data.article.Version))}}{{$versions := .Data.article.PreviousVersions}}
+                <div class="facts-group"><dt><span aria-hidden="true">🗂️</span> {{.Tr.T "article_history"}}</dt>
+                    <dd><details class="article-revisions" data-testid="article-history"><summary>{{.Tr.T "article_history"}} <span class="revision-count">· {{len $versions}}</span></summary><nav aria-label="{{.Tr.T "article_history"}}">{{range $versions}}<a href="/{{pathEscape $.Data.article.Slug}}/v{{.}}">v{{.}}</a>{{end}}</nav></details></dd>
+                </div>{{end}}
+            </dl>
+        </footer>
+        {{/* Who wrote it, where the piece ends: a face, a name and a line about them. */}}
+        {{if .Data.article.Author.ID}}
+        <aside class="author-card" data-testid="article-author-card" aria-label="{{.Tr.T "about_author"}}">
+            <img class="author-card-avatar" src="{{generatedAvatarURL .Data.article.Author.ID}}" alt="" width="56" height="56" loading="lazy">
+            <div class="author-card-body">
+                <p class="author-card-label">{{.Tr.T "about_author"}}</p>
+                <a class="author-card-name" href="/users/{{.Data.article.Author.ID}}">{{.Data.article.Author.Nickname}}</a>
+                {{if .Data.article.Author.Bio}}<p class="author-card-bio">{{profileBio .Data.article.Author.Bio}}</p>{{end}}
+            </div>
+        </aside>
+        {{end}}
+        {{if and (not .Data.article.Book) (or .Data.article.SibilingArticle.Prev.ID .Data.article.SibilingArticle.Next.ID)}}
+        <nav class="article-neighbors pagination-links" aria-label="{{.Tr.T "posts"}}" data-testid="article-neighbors">
+            <ul class="book-neighbors">
+                {{if .Data.article.SibilingArticle.Next.ID}}<li><a rel="next" href="/{{pathEscape .Data.article.SibilingArticle.Next.Slug}}" data-testid="article-neighbor-next"><span class="book-direction">{{.Tr.T "next_post"}}</span><span>{{.Data.article.SibilingArticle.Next.Title}}</span></a></li>{{end}}
+                {{if .Data.article.SibilingArticle.Prev.ID}}<li><a rel="prev" href="/{{pathEscape .Data.article.SibilingArticle.Prev.Slug}}" data-testid="article-neighbor-previous"><span class="book-direction">{{.Tr.T "previous_post"}}</span><span>{{.Data.article.SibilingArticle.Prev.Title}}</span></a></li>{{end}}
+            </ul>
+        </nav>
+        {{end}}
+    </article>
+    {{template "site/webmentions" .}}
+    {{if or (not .Data.article.DisableComment) (gt .Data.article.CommentNum 0)}}
+    <span id="comments"></span><div id="reply-list">
+        <h2>{{.Tr.T "comments"}}</h2>
+{{template "site/comment_navigation" .}}
+{{template "site/comments_entry" (dict "comments" .Data.article.Comments "tr" .Tr "Conf" $.Conf "thread" .Data.thread)}}
+    </div>
+    {{template "site/pagination" (dict "nav" .Data.comment_navigation "tr" .Tr)}}
+    {{if not .Data.article.DisableComment}}
+    <div id="reply" data-testid="comment-form">
+{{/* Encode the inner path first; html/template escapes the complete return_to query value once. */}}
+{{if .Account}}<p class="comment-identity">{{.Tr.T "comment_as"}} <a href="/users/{{.Account.ID}}">{{.Account.Nickname}}</a> · {{.Tr.T "verified_member"}}</p>{{else}}<div class="comment-identity comment-guest-prompt"><p>{{.Tr.T "guest_comment_hint"}}</p><div class="comment-auth-actions"><a class="comment-auth-login" href="/login?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-sign-in">{{.Tr.T "sign_in"}}</a><a class="comment-auth-register" href="/register?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-register">{{.Tr.T "create_account"}}</a></div></div>{{end}}
+        <label for="id_content" class="sr-only">{{.Tr.T "comment_content"}}</label>
+        {{/* How replies are notified stays readable while typing; as the
+             field's placeholder it vanished with the first keystroke. */}}
+        <p class="comment-form-hint" id="comment-reply-hint">{{.Tr.T "comment_reply_notification_hint"}}</p>
+        <textarea cols="40" rows="6" id="id_content" data-testid="comment-content" aria-describedby="comment-reply-hint"
+            placeholder='{{.Tr.T "comment_content"}}'></textarea>
+        {{if .Account}}
+        <input type="hidden" maxlength="64" id="id_nickname">
+        {{else}}
+        <div class="row">
+            <label for="id_nickname" class="sr-only">{{.Tr.T "nickname"}}</label>
+            <input type="text" placeholder='{{.Tr.T "nickname"}}' maxlength="64" id="id_nickname" data-testid="comment-nickname" autocomplete="name">
+            <label for="id_email" class="sr-only">{{.Tr.T "email"}}</label>
+            <input type="email" placeholder='{{.Tr.T "email"}} ({{.Tr.T "not_required"}})' maxlength="254" id="id_email" data-testid="comment-email" autocomplete="email">
+            <label for="id_website" class="sr-only">{{.Tr.T "website"}}</label>
+            <input type="url" placeholder='{{.Tr.T "website"}} ({{.Tr.T "not_required"}})' maxlength="200" id="id_website" autocomplete="url">
+        </div>
+        {{end}}
+        <button type="button" onclick="comment(this)" data-testid="comment-submit" class="base-button">{{.Tr.T "submit"}}</button>
+        <input type="hidden" value="{{.Data.article.Slug}}" id="id_slug">
+        <input type="hidden" id="id_reply_to" value="">
+    </div>
+    {{end}}
+    {{end}}
+    </main>
+    <script>
+        (function () {
+            const nickname = document.querySelector("#id_nickname");
+            if (nickname) nickname.value = {{if .Account}}'{{.Account.Nickname}}'{{else}}localStorage.getItem("solitudes_cm_nickname") || ''{{end}}
+            if (document.querySelector("#id_email")) {
+                document.querySelector("#id_email").value = localStorage.getItem("solitudes_cm_email") || ''
+            }
+            if (document.querySelector("#id_website")) {
+                document.querySelector("#id_website").value = localStorage.getItem("solitudes_cm_website") || ''
+            }
+            // JavaScript string escaping does not encode query values.
+            fetch("/api/count?action=article&slug={{urlencode .Data.article.Slug}}", { method: "POST" })
+        })()
+
+        let loadCommenterInfoTimeout
+        const queriedFields = new Set()
+        
+        function loadCommenterInfo() {
+            clearTimeout(loadCommenterInfoTimeout)
+            loadCommenterInfoTimeout = setTimeout(() => {
+                const nickname = document.querySelector('#id_nickname').value.trim()
+                const email = document.querySelector('#id_email') ? document.querySelector('#id_email').value.trim() : ''
+                const website = document.querySelector('#id_website') ? document.querySelector('#id_website').value.trim() : ''
+
+                if (!nickname && !email && !website) return
+
+                if (nickname && email && website) return
+
+                const params = new URLSearchParams()
+                if (nickname) params.append('nickname', nickname)
+                if (email) params.append('email', email)
+                if (website) params.append('website', website)
+
+                const url = `/api/commenter-info?${params.toString()}`
+                
+                fetch(url, {
+                    method: 'GET',
+                    headers: {
+                        'Accept': 'application/json'
+                    }
+                }).then(resp => resp.json()).then(data => {
+                    if (data.success && data.data) {
+                        const nicknameInput = document.querySelector('#id_nickname')
+                        const websiteInput = document.querySelector('#id_website')
+                        
+                        if (nicknameInput && data.data.nickname && !nicknameInput.value && !queriedFields.has('nickname')) {
+                            nicknameInput.value = data.data.nickname
+                            queriedFields.add('nickname')
+                        }
+                        if (websiteInput && data.data.website && !websiteInput.value && !queriedFields.has('website')) {
+                            websiteInput.value = data.data.website
+                            queriedFields.add('website')
+                        }
+                    }
+                }).catch(e => {
+                    console.error('Failed to load commenter info:', e)
+                })
+            }, 300)
+        }
+
+        const nicknameInput = document.querySelector('#id_nickname')
+        if (nicknameInput) {
+            nicknameInput.addEventListener('blur', loadCommenterInfo)
+            nicknameInput.addEventListener('input', () => {
+                if (queriedFields.has('nickname')) {
+                    queriedFields.delete('nickname')
+                }
+            })
+            nicknameInput.addEventListener('focus', () => {
+                if (queriedFields.has('nickname')) {
+                    queriedFields.delete('nickname')
+                }
+            })
+        }
+
+        const emailInput = document.querySelector('#id_email')
+        if (emailInput) {
+            emailInput.addEventListener('blur', loadCommenterInfo)
+        }
+
+        const websiteInput = document.querySelector('#id_website')
+        if (websiteInput) {
+            websiteInput.addEventListener('blur', loadCommenterInfo)
+            websiteInput.addEventListener('input', () => {
+                if (queriedFields.has('website')) {
+                    queriedFields.delete('website')
+                }
+            })
+            websiteInput.addEventListener('focus', () => {
+                if (queriedFields.has('website')) {
+                    queriedFields.delete('website')
+                }
+            })
+        }
+
+        function reply_to(cid, nickname) {
+            const idContent = document.querySelector("#id_content");
+            idContent.value = '@' + nickname + ' ' + idContent.value;
+            document.querySelector("#id_reply_to").value = cid
+            idContent.focus();
+        }
+
+        function comment(btn) {
+            if (btn.disabled) {
+                return
+            }
+            btn.disabled = true
+            btn.textContent = '{{.Tr.T "submitting"}}'
+            if (!document.querySelector("#id_nickname").value || !document.querySelector("#id_content").value) {
+                btn.disabled = false
+                alert('{{.Tr.T "comment_required_fields"}}')
+                return
+            }
+            const cm_nickname = document.querySelector('#id_nickname') ? document.querySelector('#id_nickname').value : "";
+            const cm_email = document.querySelector('#id_email') ? document.querySelector('#id_email').value : "";
+            const cm_website = document.querySelector('#id_website') ? document.querySelector('#id_website').value : "";
+            {{if not .Account}}
+            localStorage.setItem("solitudes_cm_nickname", cm_nickname)
+            localStorage.setItem("solitudes_cm_email", cm_email)
+            localStorage.setItem("solitudes_cm_website", cm_website)
+            {{end}}
+            var data = {
+                nickname: cm_nickname,
+                email: cm_email,
+                website: cm_website,
+                content: document.querySelector('#id_content').value,
+                version: parseInt('{{.Data.article.Version}}'),
+                slug: document.querySelector('#id_slug').value,
+            }
+            if (document.querySelector('#id_reply_to').value) {
+                data.reply_to = document.querySelector('#id_reply_to').value
+            }
+            fetch("/api/comment", {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(data)
+            }).then(resp => {
+                if (resp.status == 200) {
+                    return resp.json().then(function(result) {
+                        window.location.href = result.id
+                            ? location.pathname + '?thread=' + encodeURIComponent(result.id) + '#comment-' + encodeURIComponent(result.id)
+                            : location.pathname + '?comment_page=1#comments';
+                    });
+                }
+                resp.text().then(str => {
+                    alert('{{.Tr.T "submit_failed"}} ' + str)
+                })
+            }).catch(e => {
+                alert('{{.Tr.T "submit_failed"}} ' + e)
+            }).finally(() => {
+                btn.disabled = false
+                btn.textContent = '{{.Tr.T "submit"}}'
+            })
+        }
+    </script>
+    {{template "site/footer" .}}
+    {{end}}

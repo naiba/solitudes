@@ -17,7 +17,7 @@ import (
 
 func TestPostgresHistoryInheritsLatestAudienceAndHistoricalFragments(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
@@ -60,7 +60,7 @@ func TestPostgresHistoryInheritsLatestAudienceAndHistoricalFragments(t *testing.
 	t.Cleanup(func() {
 		solitudes.System, globalDynamicEngine.engine, translator.Trans = previous, engine, translations
 	})
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			conf := &model.Config{}
 			conf.Site.Theme, conf.Admin.Theme = theme, "default"

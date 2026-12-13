@@ -15,7 +15,7 @@ func TestAccountPasswordSetupThemes(t *testing.T) {
 	t.Chdir("..")
 	previous := translator.Trans
 	t.Cleanup(func() { translator.Trans = previous })
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		translator.Reload(theme, "default")
 		tr, _ := translator.Trans.GetTranslator("en")
 		engine := html.New("resource/themes/site/"+theme+"/templates", ".html")

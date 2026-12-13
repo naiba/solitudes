@@ -1,0 +1,61 @@
+{{define "site/posts"}}
+{{template "site/header" .}}
+{{if .Data.navigation.Previous}}
+<link rel="prev" href="{{.Data.navigation.Previous}}">
+{{end}}
+{{if .Data.navigation.Next}}
+<link rel="next" href="{{.Data.navigation.Next}}">
+{{end}}
+{{template "site/menu" .}}
+<main id="main-content" class="archive-page">
+<header class="page-heading">
+  {{if eq .Data.what "books"}}<h1 class="page-title">{{.Tr.T "books"}}</h1>
+  <p class="page-summary">{{.Tr.T "books_all_the_books"}}</p>
+  {{else if eq .Data.what "tags"}}<h1 class="page-title"><a href="/tags/">{{.Tr.T "tags"}}</a><span class="page-title-separator" aria-hidden="true">/</span>{{.Data.tag}}</h1>
+  {{else}}<h1 class="page-title">{{.Tr.T "posts"}}</h1>{{end}}
+</header>
+<section id="posts">
+    {{if not .Data.articles}}
+    <ul class="post-list">
+    <li class="post-item">
+      <span>{{.Tr.T "no_article"}}</span>
+    </li>
+    </ul>
+    {{else}}
+    {{range $s := .Data.articles}}
+    {{range $j,$a := $s}}
+    {{if eq $j 0}}<section class="archive-year"><h2>{{$a.CreatedAt.Year}}</h2><ul class="post-list">{{end}}
+    {{template "site/article_list_entry" (dict "article" $a "tr" $.Tr "Conf" $.Conf "Queries" $.Queries "dateLayout" "01-02" "full" true)}}
+    {{end}}
+    </ul></section>
+    {{end}}
+    {{end}}
+  {{/* The same row as every other list: previous, where you are, next. The
+       archive adds its totals and a page jump because it is the long one. */}}
+  <nav class="list-pagination" data-testid="pagination" aria-label="{{.Tr.T "page_number" (int2str .Data.page.Page)}}">
+    {{if .Data.navigation.Previous}}<a href="{{.Data.navigation.Previous}}" data-testid="pagination-previous" rel="prev">{{.Tr.T "previous_page"}}</a>{{end}}
+    {{$kind := .Tr.T "posts"}}{{if eq .Data.what "books"}}{{$kind = .Tr.T "books"}}{{end}}
+    <span class="page-number" aria-current="page">{{.Tr.T "pagination" (int2str .Data.page.Page) (int2str .Data.page.TotalPage) (int2str .Data.page.TotalRecord) $kind}}</span>
+    {{if .Data.navigation.Next}}<a href="{{.Data.navigation.Next}}" data-testid="pagination-next" rel="next">{{.Tr.T "next_page"}}</a>{{end}}
+    {{if gt .Data.page.TotalPage 1}}
+    <div class="pagination-jump">
+      <label for="page-input" class="sr-only">{{.Tr.T "go_to_page"}}</label>
+      <input id="page-input" value="{{.Data.page.Page}}" class="search-input pagination-input" type="number" min="1" max="{{if gt .Data.page.TotalPage 1000}}1000{{else}}{{.Data.page.TotalPage}}{{end}}">
+      <button type="button" class="base-button">{{.Tr.T "go_to_page"}}</button>
+    </div>
+    {{end}}
+  </nav>
+</section>
+</main>
+<script>
+  document.querySelector('.pagination-jump button')?.addEventListener('click', function () {
+    const input = document.querySelector('.pagination-jump input');
+    const page = Number(input.value);
+    if (!input.reportValidity() || !Number.isInteger(page) || page < 1) return;
+    if (page) {
+      window.location.href = '{{.Data.archive_base}}' + page + '/';
+    }
+  });
+</script>
+{{template "site/footer" .}}
+{{end}}

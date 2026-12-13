@@ -15,7 +15,7 @@ import (
 
 func TestPostgresCactusRecommendationsUsePopularVisiblePool(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 15; i++ {

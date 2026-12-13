@@ -4,7 +4,9 @@
 <div class="comment-item" id="comment-{{.ID}}" data-testid="comment-entry">
     <div class="comment-header">
         <div class="comment-avatar">
-            {{if and .Email (not .AccountID)}}
+            {{if .RemoteAvatar}}
+        <img src="{{.RemoteAvatar}}" alt="{{.PublicName}}" loading="lazy" referrerpolicy="no-referrer">
+        {{else if and .Email (not .AccountID)}}
             <img src="https://gravatar.loli.net/avatar/{{.Email|md5}}.jpg?s=100&amp;d=mm&amp;r=g" alt="{{.PublicName}}" loading="lazy">
             {{else}}
             <img src="{{if .AccountID}}{{generatedAvatarURL .AccountID}}{{else}}{{generatedAvatarURL .Nickname}}{{end}}" alt="{{.PublicName}}" loading="lazy">
@@ -13,7 +15,7 @@
         <div class="comment-meta-info">
             <span class="comment-author{{if eq .PublicRole "admin"}} admin{{end}}">
                 {{if .Account}}<a href="/users/{{.Account.ID}}" data-testid="comment-author-link">{{.PublicName}}</a>{{else if .Website}}<a href="{{.Website | externalLink}}" target="_blank" rel="nofollow noopener">{{.PublicName}}</a>{{else}}<strong>{{.PublicName}}</strong>{{end}}
-                <span class="comment-role role-{{.PublicRole}}" data-testid="comment-role">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "user"}}{{$.tr.T "role_user"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>
+                <span class="comment-role role-{{.PublicRole}}" data-testid="comment-role">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "user"}}{{$.tr.T "role_user"}}{{else if eq .PublicRole "fediverse"}}{{$.tr.T "role_fediverse"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>
             </span>
             <span class="comment-time">
                 <time datetime="{{iso8601 .CreatedAt}}">{{tf .CreatedAt ($.tr.T "date_format")}}</time>

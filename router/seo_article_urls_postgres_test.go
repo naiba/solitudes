@@ -22,7 +22,7 @@ import (
 func articleURLFixture(t *testing.T) (*gorm.DB, *testHTTPRouter) {
 	t.Helper()
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.FeedVisit{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.FeedVisit{}); err != nil {
 		t.Fatal(err)
 	}
 	previous, engine, translations := solitudes.System, globalDynamicEngine.engine, translator.Trans

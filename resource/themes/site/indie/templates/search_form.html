@@ -1,0 +1,23 @@
+{{define "site/search_form"}}
+<section id="search">
+    {{/* The search page passes heading "h1": there this form is the page, while
+         the home and error pages embed it as one section among others. */}}
+    {{if eq .heading "h1"}}<h1 class="page-title">{{.Tr.T "search"}}</h1>{{else}}<h2 class="h1">{{.Tr.T "search"}}</h2>{{end}}
+    <form action="/search/" method="get">
+        <div class="row">
+            <label for="search-input" class="sr-only">{{.Tr.T "search"}}</label>
+            <input id="search-input" class="search-input" name="w" data-testid="site-search-input">
+            <button class="base-button" type="submit" data-testid="site-search-submit">{{.Tr.T "search"}}</button>
+        </div>
+    </form>
+</section>
+<script>
+    const urlSearchParams = new URLSearchParams(window.location.search);
+    const params = Object.fromEntries(urlSearchParams.entries());
+    document.querySelector('input.search-input').value = params.w || ''
+    {{/* Arriving without a query (the header's search button on a phone) puts
+         the cursor in the field; with results on screen it would only cover them. */}}
+    {{if eq .heading "h1"}}if (!params.w) document.querySelector('input.search-input').focus();{{end}}
+    document.title = document.title.replace("#SOL.9527.WORD#", params.w)
+</script>
+{{end}}

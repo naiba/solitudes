@@ -125,6 +125,10 @@ func commentHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 
 		notify.TGNotify(&cm, article, emailErr)
 	}()
+	// Federation only queues a delivery in the database, so it runs in the
+	// request. In a goroutine it read solitudes.System.DB after the handler
+	// returned and crashed with a nil DB once that was released.
+	federateComment(cm.ID, "Create")
 	// Return only the new identifier, so paginated clients can navigate to the
 	// posted comment without echoing email, IP or notification tracking data.
 	return writeJSON(writer, http.StatusOK, viewData{"id": cm.ID})

@@ -1,0 +1,15 @@
+{{define "site/article_chapters"}}
+{{/* Chapters are numbered in reading order; a part nests its own list. */}}
+{{if .article.Chapters}}
+<ol class="book-chapter-list" data-testid="book-chapters">
+    {{range .article.Chapters}}
+    <li><a href="/{{pathEscape .Slug}}" data-testid="book-chapter-link">{{.Title}}</a>
+        <span class="chapter-facts">{{if .IsBook}}<span aria-hidden="true">📚</span> {{end}}{{if not .Public}}<span aria-hidden="true">🔒</span> {{end}}<time datetime="{{iso8601 .CreatedAt}}">{{tf .CreatedAt ($.tr.T "date_format")}}</time>{{if .CommentNum}} · <span aria-label="{{$.tr.T "comments"}}"><span aria-hidden="true">💬</span> {{.CommentNum}}</span>{{end}}</span>
+    {{if .IsBook}}
+    {{template "site/article_chapters" (dict "article" . "tr" $.tr "Conf" $.Conf "Queries" $.Queries)}}
+    {{end}}
+    </li>
+    {{end}}
+</ol>
+{{else}}<p class="book-empty" data-testid="book-empty">{{.tr.T "book_empty"}}</p>{{end}}
+{{end}}

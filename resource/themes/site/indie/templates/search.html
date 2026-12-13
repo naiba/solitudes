@@ -1,0 +1,32 @@
+{{define "site/search"}}
+{{/* Article slugs are single URL path segments, not query strings or fragments. */}}
+{{template "site/header" .}}
+{{template "site/menu" .}}
+<article class="post search-page" id="main-content" tabindex="-1">
+  <div class="content">
+    {{template "site/search_form" (dict "Tr" .Tr "heading" "h1")}}
+    <section aria-label="{{.Tr.T "search"}}">
+      {{if .Data.results}}
+      <div id="search-result">
+        <ul class="search-result-list">
+          {{range .Data.results}}
+          <li>
+            <a href="/{{pathEscape .Slug}}" class="search-result-title">{{noteTitle .Title ($.Tr.T "date_format")}}</a>
+            {{if .Content}}
+            <p class="search-result">
+              {{.Content|unsafe}}
+            </p>
+            {{end}}
+          </li>
+          {{end}}
+        </ul>
+      </div>
+      {{else if .Data.searched}}
+      <p class="search-no-result" style="display: block;">{{.Tr.T "no_search_results"}}</p>
+      {{end}}
+    </section>
+  </div>
+{{template "site/pagination" (dict "nav" .Data.navigation "tr" .Tr)}}
+</article>
+{{template "site/footer" .}}
+{{end}}

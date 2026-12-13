@@ -78,7 +78,7 @@ func TestThemeCanonicalAndStructuredMetadata(t *testing.T) {
 	previous, translations := solitudes.System, translator.Trans
 	t.Cleanup(func() { solitudes.System, translator.Trans = previous, translations })
 	translator.Init()
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			conf := &model.Config{}
 			conf.Site.Domain = "example.test"
@@ -160,7 +160,7 @@ func TestArticleCitationMetadataAndServerRenderedCaptions(t *testing.T) {
 	previous, translations := solitudes.System, translator.Trans
 	t.Cleanup(func() { solitudes.System, translator.Trans = previous, translations })
 	translator.Init()
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			conf := &model.Config{}
 			conf.Site.Domain = "example.test"

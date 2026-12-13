@@ -19,6 +19,18 @@ type Account struct {
 	Email    string `gorm:"uniqueIndex;not null" json:"email"`
 	Nickname string `gorm:"not null" json:"nickname"`
 	Bio      string `gorm:"type:text" json:"bio,omitempty"`
+	// Username is the stable public handle: /@username and @username@domain
+	// in the fediverse. Optional for accounts created before it existed.
+	Username *string `gorm:"uniqueIndex;default:NULL" json:"username,omitempty"`
+	// Introduction is the longer Markdown "about me" of the personal home page.
+	Introduction string `gorm:"type:text" json:"-"`
+	// Links are the owner's other profiles, one URL per line, published with
+	// rel="me" so other sites can verify the identity.
+	Links string `gorm:"type:text" json:"-"`
+	// FederationEnabled lets a reader's comments be published to the
+	// fediverse under their own handle. Authors federate once they have a
+	// username, since their articles are public already.
+	FederationEnabled bool `gorm:"not null;default:false" json:"-"`
 	// Accounts participate in the reader circle unless they opt out.
 	DirectoryHidden bool       `gorm:"not null;default:false" json:"-"`
 	PasswordHash    string     `json:"-"`

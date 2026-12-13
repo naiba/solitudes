@@ -89,7 +89,7 @@ func TestSiteThemeCommunityComposition(t *testing.T) {
 		}
 		return rows
 	}
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			translator.Reload(theme, "default")
 			catalog, _ := translator.Trans.GetTranslator("en")
@@ -126,6 +126,18 @@ func TestSiteThemeCommunityComposition(t *testing.T) {
 					// Without topics the writing log takes their place.
 					count(t, quiet, `.home-articles-section [data-testid="article-list-link"]`, 10)
 					count(t, quiet, `.home-topics-section`, 0)
+					return
+				}
+				if theme == "indie" {
+					// One column of "Recent …" sections, nothing beside anything else.
+					count(t, busy, `.home > .home-section`, 5)
+					count(t, busy, `.home-articles-section [data-testid="article-list-link"]`, 5)
+					count(t, busy, `.home-topics-section [data-testid="topic-entry"]`, 5)
+					count(t, busy, `.home-comments [data-testid="home-recent-comment"]`, 6)
+					count(t, busy, `.reader-circle-home [data-testid="reader-circle-member"]`, 8)
+					count(t, busy, `.fill-rows, [class*="grid"], [class*="side"]`, 0)
+					count(t, quiet, `.home-topics-section`, 0)
+					count(t, quiet, `.home > .home-section`, 4)
 					return
 				}
 				// Departments stack down the page; each fills whole rows of its own grid.

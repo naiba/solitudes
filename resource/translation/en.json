@@ -16,6 +16,7 @@
     {"locale": "en", "key": "login_providers", "trans": "Sign-in providers"},
     {"locale": "en", "key": "manage_articles", "trans": "Manage Articles"},
     {"locale": "en", "key": "manage_comments", "trans": "Manage Comments"},
+    {"locale": "en", "key": "manage_webmentions", "trans": "Webmentions"},
     {"locale": "en", "key": "manage_media", "trans": "Manage Media"},
     {"locale": "en", "key": "manage_tags", "trans": "Manage Tags"},
     {"locale": "en", "key": "posts", "trans": "Posts"},

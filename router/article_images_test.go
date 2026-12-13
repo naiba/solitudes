@@ -39,7 +39,7 @@ func TestArticleImageFigures(t *testing.T) {
 			if doc.Find("img").Length() != 1 {
 				t.Fatalf("lost image: %s", rendered)
 			}
-			if tc.name == "linked image" && doc.Find(`figure a[href="/r/go?url=aHR0cHM6Ly9leGFtcGxlLnRlc3Qvc291cmNl"] img`).Length() != 1 {
+			if tc.name == "linked image" && doc.Find(`figure a[href="https://example.test/source"] img`).Length() != 1 {
 				t.Fatalf("lost link: %s", rendered)
 			}
 			if tc.name == "caption" && doc.Find("img").AttrOr("alt", "") != "Accessible description" {

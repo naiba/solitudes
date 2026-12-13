@@ -156,7 +156,7 @@ func TestPostgresHistoryTitleMigrationDoesNotInventOldTitles(t *testing.T) {
 
 func TestPostgresHistoricalTitleRenderingAndMissingTitle(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	a := model.Article{Title: "Latest title", Slug: "history-titles", Content: "Current body", TemplateID: solitudes.ArticleTemplateID, Version: 3}
@@ -177,7 +177,7 @@ func TestPostgresHistoricalTitleRenderingAndMissingTitle(t *testing.T) {
 	t.Cleanup(func() {
 		solitudes.System, globalDynamicEngine.engine, translator.Trans = previous, engine, translations
 	})
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		cfg := &model.Config{}
 		cfg.Site.Theme, cfg.Admin.Theme = theme, "default"
 		solitudes.System = &solitudes.SysVariable{DB: db, Config: cfg}

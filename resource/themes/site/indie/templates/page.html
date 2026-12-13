@@ -1,0 +1,161 @@
+{{define "site/page"}}
+{{template "site/header" .}}
+{{if not .Noindex}}
+{{/* Escape article slugs as path segments before JSON/HTML escaping; # and ? belong to the slug. */}}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "{{.Data.article.Title}}",
+  "url": "https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}",
+  "description": "{{.Desc}}",
+  "datePublished": "{{iso8601 .Data.article.CreatedAt}}",
+  "dateModified": "{{iso8601 .Data.article.UpdatedAt}}",
+  "author": {
+    "@type": "Person",
+    "name": "{{.Data.article.Author.Nickname}}",
+    "url": "https://{{.Conf.Site.Domain}}/{{if .Data.article.Author.ID}}users/{{.Data.article.Author.ID}}{{end}}"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "{{.Conf.Site.SpaceName}}",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://{{.Conf.Site.Domain}}/logo.png"
+    }
+  },
+  "isPartOf": {
+    "@type": "WebSite",
+    "name": "{{.Conf.Site.SpaceName}}",
+    "url": "https://{{.Conf.Site.Domain}}/"
+  }
+}
+</script>
+{{end}}
+{{template "site/menu" .}}
+<main class="post standalone-page" id="main-content" data-testid="site-page" aria-label="{{.Data.article.Title}}" tabindex="-1">
+  <div class="content" data-reading-content id="article-body">
+    {{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|unsafe}}
+  </div>
+  <p class="page-dates" data-testid="page-dates">
+    <span>{{.Tr.T "page_created_at"}} <time datetime="{{iso8601 .Data.article.CreatedAt}}" data-testid="page-created-at">{{tf .Data.article.CreatedAt (.Tr.T "date_format")}} {{tf .Data.article.CreatedAt "15:04"}}</time></span>
+    {{if and (.Data.article.UpdatedAt.After .Data.article.CreatedAt) (ne (tf .Data.article.CreatedAt "2006-01-02 15:04") (tf .Data.article.UpdatedAt "2006-01-02 15:04"))}}
+    <span>{{.Tr.T "updated_at"}} <time datetime="{{iso8601 .Data.article.UpdatedAt}}" data-testid="page-updated-at">{{tf .Data.article.UpdatedAt (.Tr.T "date_format")}} {{tf .Data.article.UpdatedAt "15:04"}}</time></span>
+    {{end}}
+    {{if and .Login (or .Account.Role.IsAdmin (and .Account.Role.CanPublish (eq .Account.ID .Data.article.Author.ID)))}}<a class="page-edit-link" href="/admin/publish?id={{.Data.article.ID}}" data-testid="page-edit-link">{{.Tr.T "edit_page"}}</a>{{end}}
+  </p>
+{{/* Responses belong to the page, inside its frame. */}}
+{{template "site/webmentions" .}}
+{{if or (not .Data.article.DisableComment) (gt .Data.article.CommentNum 0)}}
+<span id="comments"></span><div id="reply-list">
+    <h2>{{.Tr.T "comments"}}</h2>
+{{template "site/comment_navigation" .}}
+{{template "site/comments_entry" (dict "comments" .Data.article.Comments "tr" .Tr "Conf" $.Conf "thread" .Data.thread)}}
+</div>
+{{template "site/pagination" (dict "nav" .Data.comment_navigation "tr" .Tr)}}
+{{if not .Data.article.DisableComment}}
+<div id="reply" data-testid="comment-form">
+{{/* Encode the inner path first; html/template escapes the complete return_to query value once. */}}
+{{if .Account}}<p class="comment-identity">{{.Tr.T "comment_as"}} <a href="/users/{{.Account.ID}}">{{.Account.Nickname}}</a> · {{.Tr.T "verified_member"}}</p>{{else}}<div class="comment-identity comment-guest-prompt"><p>{{.Tr.T "guest_comment_hint"}}</p><div class="comment-auth-actions"><a class="comment-auth-login" href="/login?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-sign-in">{{.Tr.T "sign_in"}}</a><a class="comment-auth-register" href="/register?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-register">{{.Tr.T "create_account"}}</a></div></div>{{end}}
+    <label for="id_content" class="sr-only">{{.Tr.T "comment_content"}}</label>
+    <p class="comment-form-hint" id="comment-reply-hint">{{.Tr.T "comment_reply_notification_hint"}}</p>
+    <textarea cols="40" rows="6" id="id_content" data-testid="comment-content" aria-describedby="comment-reply-hint"
+        placeholder='{{.Tr.T "comment_content"}}'></textarea>
+    {{if .Account}}
+    <input type="hidden" maxlength="64" id="id_nickname">
+    {{else}}
+    <div class="row">
+        <label for="id_nickname" class="sr-only">{{.Tr.T "nickname"}}</label>
+        <input type="text" placeholder='{{.Tr.T "nickname"}}' maxlength="64" id="id_nickname" data-testid="comment-nickname" autocomplete="name">
+        <label for="id_email" class="sr-only">{{.Tr.T "email"}}</label>
+        <input type="email" placeholder='{{.Tr.T "email"}} ({{.Tr.T "not_required"}})' maxlength="254" id="id_email" data-testid="comment-email" autocomplete="email">
+        <label for="id_website" class="sr-only">{{.Tr.T "website"}}</label>
+        <input type="url" placeholder='{{.Tr.T "website"}} ({{.Tr.T "not_required"}})' maxlength="200" id="id_website" autocomplete="url">
+    </div>
+    {{end}}
+    <button type="button" onclick="comment(this)" data-testid="comment-submit" class="base-button">{{.Tr.T "submit"}}</button>
+    <input type="hidden" value="{{.Data.article.Slug}}" id="id_slug">
+    <input type="hidden" id="id_reply_to" value="">
+</div>
+{{end}}
+{{end}}
+</main>
+
+<script>
+  window.onload = function () {
+    // JavaScript string escaping does not encode query values.
+    fetch("/api/count?action=article&slug={{urlencode .Data.article.Slug}}", { method: "POST" })
+    {{if .Account}}
+    if (document.querySelector("#id_nickname")) document.querySelector("#id_nickname").value = '{{.Account.Nickname}}'
+    {{else}}
+    document.querySelector("#id_nickname") && (document.querySelector("#id_nickname").value = localStorage.getItem("solitudes_cm_nickname") || '')
+    document.querySelector("#id_email") && (document.querySelector("#id_email").value = localStorage.getItem("solitudes_cm_email") || '')
+    document.querySelector("#id_website") && (document.querySelector("#id_website").value = localStorage.getItem("solitudes_cm_website") || '')
+    {{end}}
+  }
+
+  function reply_to(cid, nickname) {
+      const idContent = document.querySelector("#id_content");
+      idContent.value = '@' + nickname + ' ' + idContent.value;
+      document.querySelector("#id_reply_to").value = cid
+      idContent.focus();
+  }
+
+  function comment(btn) {
+      if (btn.disabled) {
+          return
+      }
+      btn.disabled = true
+      btn.textContent = '{{.Tr.T "submitting"}}'
+      if (!document.querySelector("#id_nickname").value || !document.querySelector("#id_content").value) {
+          btn.disabled = false
+          alert('{{.Tr.T "comment_required_fields"}}')
+          return
+      }
+      const cm_nickname = document.querySelector('#id_nickname') ? document.querySelector('#id_nickname').value : "";
+      const cm_email = document.querySelector('#id_email') ? document.querySelector('#id_email').value : "";
+      const cm_website = document.querySelector('#id_website') ? document.querySelector('#id_website').value : "";
+      {{if not .Account}}
+      localStorage.setItem("solitudes_cm_nickname", cm_nickname)
+      localStorage.setItem("solitudes_cm_email", cm_email)
+      localStorage.setItem("solitudes_cm_website", cm_website)
+      {{end}}
+      var data = {
+          nickname: cm_nickname,
+          email: cm_email,
+          website: cm_website,
+          content: document.querySelector('#id_content').value,
+          version: parseInt('{{.Data.article.Version}}'),
+          slug: document.querySelector('#id_slug').value,
+      }
+      if (document.querySelector('#id_reply_to').value) {
+          data.reply_to = document.querySelector('#id_reply_to').value
+      }
+      fetch("/api/comment", {
+          method: 'POST',
+          headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(data)
+      }).then(resp => {
+          if (resp.status == 200) {
+              return resp.json().then(function(result) {
+                        window.location.href = result.id
+                            ? location.pathname + '?thread=' + encodeURIComponent(result.id) + '#comment-' + encodeURIComponent(result.id)
+                            : location.pathname + '?comment_page=1#comments';
+                    });
+          }
+          resp.text().then(str => {
+              alert('{{.Tr.T "submit_failed"}} ' + str)
+          })
+      }).catch(e => {
+          alert('{{.Tr.T "submit_failed"}} ' + e)
+      }).finally(() => {
+          btn.disabled = false
+          btn.textContent = '{{.Tr.T "submit"}}'
+      })
+  }
+</script>
+{{template "site/footer" .}}
+{{end}}

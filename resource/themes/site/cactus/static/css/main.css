@@ -1566,6 +1566,7 @@ ul:has(li.vditor-task) {
 .comment-role.role-editor { --role: #7a5cd6; }
 .comment-role.role-user { --role: #0f9d7a; }
 .comment-role.role-guest { --role: var(--color-subtle); }
+.comment-role.role-fediverse { --role: var(--color-subtle); }
 .comment-identity { font-size: .9rem; line-height: 1.6; }
 .comment-guest-prompt { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .85rem 1.2rem; }
 .comment-guest-prompt p { margin: 0; flex: 1 1 260px; }

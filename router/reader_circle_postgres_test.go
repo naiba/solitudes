@@ -13,7 +13,7 @@ import (
 
 func TestPostgresReaderCirclePrivacyAndActivity(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	previous := solitudes.System
@@ -109,7 +109,7 @@ func TestPostgresReaderCirclePrivacyAndActivity(t *testing.T) {
 // Quiet communities must still show their latest contributions, even years later.
 func TestPostgresReaderCircleKeepsOlderActivityInLatestOrder(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	previous := solitudes.System

@@ -87,6 +87,10 @@ func deleteArticle(writer http.ResponseWriter, httpRequest *http.Request) error 
 	if len(id) < 10 {
 		return errors.New("invalid article id")
 	}
+	var withdrawn model.Article
+	if err := solitudes.System.DB.Take(&withdrawn, "id = ?", id).Error; err != nil {
+		return fmt.Errorf("failed to find article for deletion: %w", err)
+	}
 	var a model.Article
 	if err := solitudes.System.DB.Select("id", "author_id").Preload("ArticleHistories").Take(&a, "id = ?", id).Error; err != nil {
 		return fmt.Errorf("failed to find article for deletion: %w", err)
@@ -129,7 +133,29 @@ func deleteArticle(writer http.ResponseWriter, httpRequest *http.Request) error 
 	for _, indexID := range indexIDs {
 		solitudes.System.Search.Delete(indexID)
 	}
+	if withdrawn.Public() {
+		federateArticle(&withdrawn, "Delete")
+		sendArticleWebmentions(&withdrawn, true)
+	}
 	return nil
+}
+
+// announceArticleChange tells other sites what a save changed: a newly
+// public article is created, an edited public one updated, and one that left
+// the public withdrawn.
+func announceArticleChange(before, after model.Article) {
+	wasPublic := before.ID != "" && before.Public()
+	switch {
+	case after.Public() && !wasPublic:
+		federateArticle(&after, "Create")
+	case after.Public():
+		federateArticle(&after, "Update")
+	case wasPublic:
+		federateArticle(&after, "Delete")
+	}
+	if after.Public() || wasPublic {
+		sendArticleWebmentions(&after, !after.Public())
+	}
 }
 
 type publishArticle struct {
@@ -294,6 +320,9 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 	errIndex := solitudes.IndexArticle(newArticle)
 	numAfter, _ := solitudes.System.Search.DocCount()
 	log.Printf("Doc %s indexed %d --> %d %+v\n", newArticle.GetIndexID(), numBefore, numAfter, errIndex)
+	// Synchronous on purpose: it only queues work in the database; network
+	// delivery happens in background workers.
+	announceArticleChange(originalArticle, *newArticle)
 
 	return writeJSON(writer, http.StatusOK, newArticle)
 }

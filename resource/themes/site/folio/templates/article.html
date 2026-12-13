@@ -166,6 +166,7 @@
         {{end}}
     </article>
 
+    {{template "site/webmentions" .}}
     <!-- Comments section -->
     {{if or (not .Data.article.DisableComment) (gt .Data.article.CommentNum 0)}}
     <section class="comments-section folio-narrow" id="comments">

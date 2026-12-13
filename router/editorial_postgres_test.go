@@ -96,7 +96,7 @@ func (homeContractViews) Render(w io.Writer, _ string, binding interface{}, _ ..
 
 func TestPostgresHomeDataContractDoesNotDependOnThemeName(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	previous := solitudes.System

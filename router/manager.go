@@ -130,7 +130,7 @@ func isUploadRequest(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.URL.Path == "/admin/upload"
 }
 
-var errUnsafeFetchURL = errors.New("remote image URL must resolve to a public HTTP(S) address")
+var errUnsafeFetchURL = errors.New("remote URL must resolve to a public HTTP(S) address")
 
 var blockedFetchNetworks = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
@@ -169,12 +169,11 @@ func validateFetchURL(raw string) error {
 	return nil
 }
 
-func fetchImage(ctx context.Context, raw string) ([]byte, string, error) {
-	if err := validateFetchURL(raw); err != nil {
-		return nil, "", err
-	}
+// publicFetchClient fetches URLs that come from users or other sites. It
+// resolves every host itself and refuses private, loopback and reserved
+// addresses, including after redirects, and never uses environment proxies.
+func publicFetchClient() *http.Client {
 	transport := &http.Transport{
-		// Never use environment proxies for user-provided URLs.
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(address)
 			if err != nil {
@@ -192,8 +191,7 @@ func fetchImage(ctx context.Context, raw string) ([]byte, string, error) {
 			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, net.JoinHostPort(addresses[0].IP.String(), port))
 		},
 	}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{
+	return &http.Client{
 		Transport: transport,
 		Timeout:   15 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -203,6 +201,14 @@ func fetchImage(ctx context.Context, raw string) ([]byte, string, error) {
 			return validateFetchURL(req.URL.String())
 		},
 	}
+}
+
+func fetchImage(ctx context.Context, raw string) ([]byte, string, error) {
+	if err := validateFetchURL(raw); err != nil {
+		return nil, "", err
+	}
+	client := publicFetchClient()
+	defer client.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {
 		return nil, "", err

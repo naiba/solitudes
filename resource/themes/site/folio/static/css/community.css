@@ -70,6 +70,11 @@
 .public-profile-name h1 { margin: 0; font: 500 clamp(2.5rem, 5vw, 4rem)/1.15 var(--font-heading); }
 .public-profile-joined { margin: .65rem 0 0; color: var(--community-muted); font-size: .85rem; }
 .public-profile-bio { max-width: 45ch; margin: 0; color: var(--community-muted); font: 1.2rem/1.6 var(--font-heading); white-space: pre-wrap; }
+.public-profile-links { display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; margin: .75rem 0 0; padding: 0; list-style: none; font-size: .95rem; }
+.public-profile-links a { overflow-wrap: anywhere; }
+.public-profile-handle span { color: var(--community-muted); }
+.public-profile-introduction { max-width: 60ch; margin-top: 1rem; line-height: 1.7; }
+.public-profile-introduction > * + * { margin-top: .9rem; }
 .public-profile-activity > section { min-width: 0; scroll-margin-top: 7rem; }
 .public-profile-activity > section + section { margin-top: 2.25rem; }
 .public-profile-activity h2 { margin: 0; padding: 1rem 0; border-top: 1px solid var(--text); font: 600 1.5rem/1.3 var(--font-heading); }
@@ -281,3 +286,29 @@
 /* An application list with nothing in it says so, in the manner of the other
    empty lists; a bare heading above blank paper looked unfinished. */
 .account-clients .account-empty { margin: .5rem 0 0; color: var(--muted); font-size: .9rem; line-height: 1.6; }
+
+/* Webmentions: letters from other sites, ruled like the comments. Reactions
+   are a line of small portraits; replies are signed and dated. The heading
+   has its own class: tests and scripts find the comment heading by its class. */
+.webmentions.folio-narrow { margin-top: 2.5rem; }
+.webmentions > hr { margin: 0 0 1.5rem; }
+.webmentions-heading { margin-bottom: 1rem; font-family: var(--font-heading); font-size: 1.6rem; font-weight: 600; }
+.webmentions .reaction-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-bottom: .75rem; }
+.webmentions .reaction-label { margin: 0; min-width: 6.5rem; color: var(--community-muted); font-variant: small-caps; letter-spacing: .03em; }
+.webmentions .facepile { display: flex; flex-wrap: wrap; margin: 0; padding: 0 0 0 .35rem; list-style: none; }
+.webmentions .facepile li { margin-left: -.35rem; }
+.webmentions .facepile a { display: block; border-radius: 50%; }
+.webmentions .facepile img { display: block; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--bg); background: var(--community-border); }
+.webmentions .response-list { margin: 1rem 0 0; padding: 0; list-style: none; }
+.webmentions .response { padding: 1rem 0; border-top: 1px solid var(--community-border); }
+.webmentions .response-byline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .6rem; margin: 0; }
+.webmentions .response-author { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; color: var(--text); text-decoration: none; }
+.webmentions .response-author img { width: 20px; height: 20px; border-radius: 50%; align-self: center; }
+.webmentions .response-permalink, .webmentions .response-kind { color: var(--community-muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.webmentions .response-text { margin: .35rem 0 0; font-family: var(--font-body); }
+.webmention-form { margin-top: 1rem; }
+.webmention-form label { display: block; margin-bottom: .4rem; color: var(--community-muted); }
+.webmention-form-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.webmention-form-row input[type="url"] { flex: 1 1 14rem; min-height: 44px; padding: .4rem .6rem; border: 1px solid var(--field-border, var(--border)); background: transparent; color: inherit; font: inherit; }
+.webmention-status { margin: .5rem 0 0; color: var(--community-muted); }
+.webmention-status:empty { display: none; }

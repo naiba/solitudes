@@ -257,7 +257,7 @@ func TestPostgresRegistrationSMTPAndVerifiedLogin(t *testing.T) {
 
 func TestPostgresEditorCannotAlterAnotherAuthorsArticle(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	search, err := bleve.NewMemOnly(bleve.NewIndexMapping())
@@ -829,7 +829,7 @@ func TestPostgresOIDCProviderAuthorizationAndTokenRotation(t *testing.T) {
 
 func TestPostgresSiblingArticleQueriesDoNotShareConditions(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	previous := solitudes.System
@@ -852,7 +852,7 @@ func TestPostgresSiblingArticleQueriesDoNotShareConditions(t *testing.T) {
 
 func TestPostgresSiblingArticlesStayWithinTheirKind(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	previous := solitudes.System

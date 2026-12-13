@@ -17,6 +17,13 @@
       <form action="/account/profile" method="post" data-testid="account-profile-form">
         <label for="profile-nickname">{{.Tr.T "nickname"}}</label><input id="profile-nickname" name="nickname" autocomplete="nickname" data-testid="account-profile-nickname" value="{{.Account.Nickname}}" maxlength="80" required>
         <label for="profile-bio">{{.Tr.T "profile_bio"}}</label><textarea id="profile-bio" name="bio" data-testid="account-profile-bio" maxlength="500" rows="4" aria-describedby="profile-privacy">{{.Account.Bio}}</textarea>
+        <label for="profile-username">{{.Tr.T "username"}}</label><input id="profile-username" name="username" value="{{derefString .Account.Username}}" maxlength="30" pattern="[a-z0-9_]{1,30}" autocapitalize="none" autocomplete="username" spellcheck="false" aria-describedby="username-hint" data-testid="account-profile-username">
+        <p class="circle-privacy" id="username-hint">{{.Tr.T "username_hint"}}{{if .Account.Username}} <code>@{{derefString .Account.Username}}@{{.Conf.Site.Domain}}</code>{{end}}</p>
+        <label for="profile-introduction">{{.Tr.T "profile_introduction"}}</label><textarea id="profile-introduction" name="introduction" data-testid="account-profile-introduction" maxlength="5000" rows="5">{{.Account.Introduction}}</textarea>
+        <label for="profile-links">{{.Tr.T "profile_links"}}</label><textarea id="profile-links" name="links" data-testid="account-profile-links" rows="3" placeholder="https://" aria-describedby="links-hint">{{.Account.Links}}</textarea>
+        <p class="circle-privacy" id="links-hint">{{.Tr.T "profile_links_hint"}}</p>
+        <label class="circle-preference" for="federation-enabled"><input id="federation-enabled" name="federation_enabled" type="checkbox" value="on" aria-describedby="federation-privacy" data-testid="account-federation-enabled" {{if .Account.FederationEnabled}}checked{{end}}> {{.Tr.T "federation_enabled_label"}}</label>
+        <p class="circle-privacy" id="federation-privacy">{{.Tr.T "federation_privacy"}}</p>
         <label class="circle-preference" for="directory-visible"><input id="directory-visible" name="directory_visible" type="checkbox" value="on" aria-describedby="directory-privacy" data-testid="account-directory-listed" {{if not .Account.DirectoryHidden}}checked{{end}}> {{.Tr.T "directory_visible_label"}}</label>
         <p class="circle-privacy" id="directory-privacy">{{.Tr.T "reader_circle_privacy"}} <a href="/readers/">{{.Tr.T "reader_circle"}}</a></p>
         <button type="submit" data-testid="account-profile-save">{{.Tr.T "save_profile"}}</button>

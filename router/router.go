@@ -2,7 +2,6 @@ package router
 
 import (
 	"crypto/md5"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
@@ -112,9 +111,11 @@ func init() {
 				return "", ast.WalkContinue
 			}
 			destStr := string(dest.Tokens)
-			if isExternalLink(destStr) && !isVideoLink(destStr) {
-				encodedURL := base64.URLEncoding.EncodeToString([]byte(destStr))
-				attrs := [][]string{{"href", "/r/go?url=" + encodedURL}, {"target", "_blank"}, {"rel", "noopener noreferrer"}}
+			// External links in rendered Markdown are direct: a Webmention
+			// receiver verifies that the source page links to the target, and
+			// a /r/go link made every sent Webmention fail that check.
+			if isExternalLink(destStr) {
+				attrs := [][]string{{"href", luteUtil.BytesToStr(luteHtml.EscapeHTML(dest.Tokens))}, {"target", "_blank"}, {"rel", "noopener noreferrer"}}
 				if title := n.ChildByType(ast.NodeLinkTitle); nil != title && nil != title.Tokens {
 					attrs = append(attrs, []string{"title", luteUtil.BytesToStr(luteHtml.EscapeHTML(title.Tokens))})
 				}
@@ -272,56 +273,6 @@ func uploadStaticHandler(writer http.ResponseWriter, httpRequest *http.Request) 
 // isAdminPath 判断请求是否为后台路径
 func isAdminPath(path string) bool {
 	return strings.HasPrefix(path, "/admin/")
-}
-
-var videoHostPatterns = []string{
-	"youtube.com",
-	"youtu.be",
-	"bilibili.com",
-	"v.youku.com",
-	"v.qq.com",
-	"coub.com",
-	"facebook.com/*/videos/",
-	"dailymotion.com",
-	"ted.com/talks/",
-}
-
-func isVideoLink(urlStr string) bool {
-	parsed, err := url.Parse(urlStr)
-	if err != nil || parsed.Host == "" {
-		return false
-	}
-	// 只看主机名和路径：按整串子串匹配的话，https://evil.example/#youtube.com
-	// 这样把视频站域名放在查询串或片段里的链接也会被当成视频，绕开 /r/go 跳转页。
-	host := strings.ToLower(parsed.Hostname())
-	path := strings.ToLower(parsed.EscapedPath())
-	for _, pattern := range videoHostPatterns {
-		patternHost, patternPath, _ := strings.Cut(pattern, "/")
-		if host != patternHost && !strings.HasSuffix(host, "."+patternHost) {
-			continue
-		}
-		if videoPathMatches(path, "/"+patternPath) {
-			return true
-		}
-	}
-	return false
-}
-
-// videoPathMatches 判断路径是否以模式开头；模式里的 * 匹配一段不含 / 的路径。
-func videoPathMatches(path, pattern string) bool {
-	literal, afterWildcard, hasWildcard := strings.Cut(pattern, "*")
-	if !strings.HasPrefix(path, literal) {
-		return false
-	}
-	if !hasWildcard {
-		return true
-	}
-	rest := path[len(literal):]
-	segmentEnd := strings.Index(rest, "/")
-	if segmentEnd <= 0 {
-		return false
-	}
-	return videoPathMatches(rest[segmentEnd:], afterWildcard)
 }
 
 func isExternalLink(urlStr string) bool {
@@ -516,6 +467,22 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 			app.Handle(path+"/*", serveEndpoint(oidcHTTPHandler(activeOIDCProvider)))
 		}
 	}
+	// Other sites post Webmentions here without a browser session or a
+	// same-origin header, so the endpoint stays outside the CSRF-guarded group.
+	app.Post(webmentionPath, serveEndpoint(receiveWebmention))
+	// ActivityPub: other servers sign their requests, there is no session.
+	// The two discovery documents sit under /.well-known next to the OIDC
+	// provider's; chi prefers these literal routes to its wildcard.
+	app.Get("/.well-known/webfinger", serveEndpoint(webfinger))
+	app.Get("/.well-known/nodeinfo", serveEndpoint(nodeinfoDiscovery))
+	app.Get("/nodeinfo/2.1", serveEndpoint(nodeinfo))
+	app.Get("/ap/actor", serveEndpoint(instanceActor))
+	app.Get("/ap/users/{id}", serveEndpoint(fediverseActor))
+	app.Get("/ap/users/{id}/{collection}", serveEndpoint(fediverseCollection))
+	app.Post("/ap/users/{id}/inbox", serveEndpoint(fediverseInbox))
+	app.Post("/inbox", serveEndpoint(fediverseInbox))
+	app.Get("/ap/articles/{id}", serveEndpoint(fediverseArticle))
+	app.Get("/ap/comments/{id}", serveEndpoint(fediverseComment))
 	app.Group(func(site chi.Router) {
 		site.Use(before(trans), before(auth), before(csrfGuard))
 		site.Get("/", serveEndpoint(index))
@@ -530,6 +497,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Get("/search", serveEndpoint(search))
 		site.Get("/readers", serveEndpoint(readerCircle))
 		site.Get("/users/{id}", serveEndpoint(publicUserProfile))
+		site.Get("/@{username}", serveEndpoint(profileByUsername))
 		site.Get("/tags/{tag}", serveEndpoint(tags))
 		site.Get("/tags/{tag}/{page}", serveEndpoint(tags))
 		site.Get("/tags", serveEndpoint(tagsCloud))
@@ -603,6 +571,9 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 			admin.Post("/upload", serveEndpoint(upload))
 			admin.Post("/fetch", serveEndpoint(requireAdmin, fetch))
 			admin.Get("/comments", serveEndpoint(requireAdmin, comments))
+			admin.Get("/webmentions", serveEndpoint(requireAdmin, webmentionsPage))
+			admin.Post("/webmentions/{id}/{action}", serveEndpoint(requireAdmin, moderateWebmention))
+			admin.Delete("/webmentions/{id}", serveEndpoint(requireAdmin, deleteWebmention))
 			admin.Delete("/comments", serveEndpoint(requireAdmin, deleteComment))
 			admin.Post("/report-spam", serveEndpoint(requireAdmin, reportSpam))
 			admin.Post("/restore-spam", serveEndpoint(requireAdmin, restoreSpam))
@@ -682,6 +653,8 @@ func applicationError(writer http.ResponseWriter, httpRequest *http.Request, e e
 
 // Serve web service
 func Serve() {
+	go runWebmentionWorker()
+	go runDeliveryWorker()
 	if err := (&http.Server{Addr: ":8080", Handler: newApp(), ReadHeaderTimeout: 10 * time.Second}).ListenAndServe(); err != nil {
 		log.Printf("web server stopped: %v", err)
 	}
@@ -857,6 +830,12 @@ func sitemapHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 func setFuncMap(engine *html.Engine) {
 	funcMap := template.FuncMap{
 		// Account surfaces must share the comment avatar seed; nicknames can change.
+		"derefString": func(value *string) string {
+			if value == nil {
+				return ""
+			}
+			return *value
+		},
 		"generatedAvatarURL": func(seed string) string {
 			return "https://api.dicebear.com/9.x/lorelei/svg?seed=" + url.QueryEscape(seed)
 		},

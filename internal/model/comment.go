@@ -23,6 +23,15 @@ type Comment struct {
 	// EmailTrackingToken is used to verify email tracking requests (prevents spoofing)
 	EmailTrackingToken *string `gorm:"type:varchar(255);default:NULL;uniqueIndex:idx_email_tracking_token"`
 
+	// Source is "" for comments written on this site and "activitypub" for
+	// replies received from the fediverse. RemoteID is the ActivityPub
+	// object id, so an Update or Delete from the origin finds the comment.
+	Source          string  `gorm:"type:varchar(16);not null;default:''" form:"-"`
+	RemoteID        *string `gorm:"uniqueIndex;default:NULL" form:"-"`
+	RemoteURL       string  `form:"-"`
+	RemoteAuthorURL string  `form:"-"`
+	RemoteAvatar    string  `form:"-"`
+
 	ArticleID     *string `gorm:"type:uuid;index;default:NULL" form:"article_id" validate:"required,uuid"`
 	Article       *Article
 	ReplyCount    int64      `gorm:"-" form:"-"`
@@ -43,6 +52,9 @@ func (c Comment) CountsTowardArticle() bool {
 // PublicRole is derived from an authenticated account, never from a visitor's
 // nickname or email.
 func (c Comment) PublicRole() string {
+	if c.Source == "activitypub" {
+		return "fediverse"
+	}
 	if c.AccountID != nil && c.Account != nil {
 		switch c.Account.Role {
 		case RoleAdmin, RoleEditor, RoleUser:

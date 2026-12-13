@@ -217,3 +217,29 @@
     });
   }, true);
 })();
+
+/* The Webmention form posts to the site's own endpoint. Without script it is a
+   plain form; with script the answer is shown in place instead of a bare page. */
+(function () {
+  'use strict';
+  const form = document.querySelector('[data-testid="webmention-form"]');
+  if (!form) return;
+  const status = form.querySelector('[role="status"]');
+  const button = form.querySelector('button[type="submit"]');
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    button.disabled = true;
+    fetch(form.action, {method: 'POST', body: new URLSearchParams(new FormData(form))})
+      .then(response => {
+        if (response.ok) {
+          status.textContent = form.dataset.sent;
+          form.reset();
+          return;
+        }
+        return response.text().then(text => { status.textContent = form.dataset.failed + ' ' + text; });
+      })
+      .catch(error => { status.textContent = form.dataset.failed + ' ' + error; })
+      .finally(() => { button.disabled = false; });
+  });
+})();

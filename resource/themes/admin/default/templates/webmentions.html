@@ -1,0 +1,83 @@
+{{define "admin/webmentions"}}
+{{template "admin/header" .}}
+{{/* Responses that other sites sent by Webmention. Hiding keeps the row so a
+     repeated notification cannot bring a hidden response back. */}}
+<div class="admin-container">
+    <div class="page-header">
+        <h1 class="page-title">{{.Tr.T "manage_webmentions"}}</h1>
+        <p class="page-subtitle">{{.Tr.T "webmentions_subtitle"}}</p>
+    </div>
+
+    <nav class="comment-filter-bar" aria-label="{{.Tr.T "status"}}">
+        <a href="?status=all" class="comment-filter-link{{if eq .Data.status "all"}} active{{end}}">{{.Tr.T "all_webmentions"}} <span>{{.Data.total_count}}</span></a>
+        <a href="?status=visible" class="comment-filter-link{{if eq .Data.status "visible"}} active{{end}}">{{.Tr.T "webmention_visible"}} <span>{{.Data.visible_count}}</span></a>
+        <a href="?status=pending" class="comment-filter-link{{if eq .Data.status "pending"}} active{{end}}">{{.Tr.T "webmention_pending"}} <span>{{.Data.pending_count}}</span></a>
+        <a href="?status=hidden" class="comment-filter-link{{if eq .Data.status "hidden"}} active{{end}}">{{.Tr.T "webmention_hidden"}} <span>{{.Data.hidden_count}}</span></a>
+    </nav>
+
+    <div class="wf-card">
+        {{if .Data.webmentions}}
+        <div class="table-scroll">
+            <table class="wf-table mobile-card-table comment-table" data-testid="admin-webmentions">
+                <thead>
+                    <tr>
+                        <th>{{.Tr.T "content"}}</th>
+                        <th>{{.Tr.T "status"}}</th>
+                        <th>{{.Tr.T "author"}}</th>
+                        <th>{{.Tr.T "article"}}</th>
+                        <th>{{.Tr.T "created_at"}}</th>
+                        <th>{{.Tr.T "manage"}}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{range .Data.webmentions}}
+                    <tr{{if .IsSpam}} class="spam-row"{{end}} data-testid="admin-webmention">
+                        <td data-label="{{$.Tr.T "content"}}"><div class="comment-content-text"><span class="text-gray-500 text-xs">{{.Type}}</span> {{.Content}}</div>
+                            <div class="text-xs"><a href="{{externalLink .Source}}" target="_blank" rel="nofollow noopener noreferrer" class="text-blue-600 hover:underline break-all">{{.Source}}</a></div></td>
+                        <td data-label="{{$.Tr.T "status"}}">
+                            {{if .IsSpam}}<span class="comment-status-badge spam"><i class="fa-solid fa-eye-slash"></i> {{$.Tr.T "webmention_hidden"}}</span>
+                            {{else if eq .Status "pending"}}<span class="comment-status-badge"><i class="fa-regular fa-clock"></i> {{$.Tr.T "webmention_pending"}}</span>
+                            {{else}}<span class="comment-status-badge visible"><i class="fa-solid fa-circle-check"></i> {{$.Tr.T "webmention_visible"}}</span>{{end}}
+                        </td>
+                        <td data-label="{{$.Tr.T "author"}}" class="text-sm">{{if .AuthorURL}}<a href="{{externalLink .AuthorURL}}" target="_blank" rel="nofollow noopener noreferrer" class="text-blue-600 hover:underline">{{.AuthorName}}</a>{{else}}{{.AuthorName}}{{end}}</td>
+                        <td data-label="{{$.Tr.T "article"}}">{{if .Article}}<a target="_blank" rel="noopener noreferrer" href="//{{$.Conf.Site.Domain}}/{{pathEscape .Article.Slug}}#webmentions" class="text-blue-600 hover:underline text-sm">{{.Article.Title}}</a>{{end}}</td>
+                        <td data-label="{{$.Tr.T "created_at"}}" class="text-gray-600 text-sm">{{tf .CreatedAt ($.Tr.T "date_format")}}</td>
+                        <td data-label="{{$.Tr.T "manage"}}" class="actions-cell">
+                            <div class="flex gap-2">
+                                <button type="button" onclick="moderateWebmention('{{.ID}}', 'recheck')" class="admin-button compact">{{$.Tr.T "webmention_recheck"}}</button>
+                                {{if .IsSpam}}<button type="button" onclick="moderateWebmention('{{.ID}}', 'show')" class="admin-button compact success"><i class="fa-solid fa-rotate-left"></i> {{$.Tr.T "restore"}}</button>
+                                {{else}}<button type="button" onclick="moderateWebmention('{{.ID}}', 'hide')" class="admin-button compact spam"><i class="fa-solid fa-eye-slash"></i> {{$.Tr.T "webmention_hide"}}</button>{{end}}
+                                <button type="button" onclick="deleteWebmention('{{.ID}}')" class="admin-button compact danger"><i class="fa-solid fa-trash"></i> {{$.Tr.T "delete"}}</button>
+                            </div>
+                        </td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+        </div>
+        <nav class="admin-pagination" aria-label="{{.Tr.T "page_number" (int2str .Data.page.Page)}}">
+            {{if and (gt .Data.page.PrevPage 0) (ne .Data.page.PrevPage .Data.page.Page)}}<a href="?status={{.Data.status}}&page={{.Data.page.PrevPage}}" class="admin-button"><i class="fa-solid fa-chevron-left"></i> {{.Tr.T "previous"}}</a>{{end}}
+            <span class="admin-pagination-current" aria-current="page">{{.Tr.T "page_number" (int2str .Data.page.Page)}}</span>
+            {{if and (gt .Data.page.NextPage 0) (ne .Data.page.NextPage .Data.page.Page)}}<a href="?status={{.Data.status}}&page={{.Data.page.NextPage}}" class="admin-button">{{.Tr.T "next"}} <i class="fa-solid fa-chevron-right"></i></a>{{end}}
+        </nav>
+        {{else}}
+        <div class="admin-empty-state">
+            <i class="fa-regular fa-comments" aria-hidden="true"></i>
+            <p>{{.Tr.T "no_data"}}</p>
+        </div>
+        {{end}}
+    </div>
+</div>
+
+<script>
+    function moderateWebmention(id, action) {
+        ajaxRequest({ url: "/admin/webmentions/" + id + "/" + action, type: 'POST', success: () => window.location.reload() })
+    }
+    function deleteWebmention(id) {
+        if (!confirm('{{.Tr.T "confirm_delete_webmention"}}')) return
+        ajaxRequest({ url: "/admin/webmentions/" + id, type: 'DELETE', success: () => window.location.reload() })
+    }
+</script>
+
+{{template "admin/footer" .}}
+{{end}}

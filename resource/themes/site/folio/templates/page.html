@@ -47,6 +47,7 @@
     {{if and .Login (or .Account.Role.IsAdmin (and .Account.Role.CanPublish (eq .Account.ID .Data.article.Author.ID)))}}<a class="page-edit-link" href="/admin/publish?id={{.Data.article.ID}}" data-testid="page-edit-link">{{.Tr.T "edit_page"}}</a>{{end}}
   </p>
 
+    {{template "site/webmentions" .}}
     <!-- Comments section -->
     {{if or (not .Data.article.DisableComment) (gt .Data.article.CommentNum 0)}}
     <section class="comments-section" id="comments">

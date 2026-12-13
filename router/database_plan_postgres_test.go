@@ -21,7 +21,7 @@ type databaseQueryPlan struct {
 
 func TestPostgresDatabaseListQueryPlans(t *testing.T) {
 	db, _, _ := auditTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCAuthRequest{}, &model.FeedVisit{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCAuthRequest{}, &model.FeedVisit{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := model.MigrateDatabasePolicy(db); err != nil {

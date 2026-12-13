@@ -41,7 +41,7 @@ func TestBrowserThemeMatrix(t *testing.T) {
 		t.Skip("install e2e dependencies first: bun install --cwd e2e")
 	}
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.FeedVisit{},
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.FeedVisit{},
 		&model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.ExternalIdentity{},
 		&model.OIDCClient{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{},
 		&model.OIDCRefreshToken{}, &model.OIDCConsent{}, &model.DatabaseMigration{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}); err != nil {
@@ -251,7 +251,7 @@ func TestBrowserThemeMatrix(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("SOLITUDES_E2E", "1")
-	for _, site := range []string{"cactus", "folio"} {
+	for _, site := range []string{"cactus", "folio", "indie"} {
 		for _, adminTheme := range []string{"default"} {
 			t.Run(site+"-"+adminTheme, func(t *testing.T) {
 				if err := db.Where("account_id = ?", reader.ID).Delete(&model.Passkey{}).Error; err != nil {

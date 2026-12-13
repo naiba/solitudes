@@ -3,7 +3,10 @@ package router
 import (
 	"errors"
 	"fmt"
+	"github.com/microcosm-cc/bluemonday"
+	"html/template"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -31,8 +34,17 @@ func publicUserProfile(writer http.ResponseWriter, httpRequest *http.Request) er
 	if err != nil {
 		return err
 	}
+	if wantsActivityJSON(httpRequest) {
+		if federated, err := federatedAccountByID(id.String()); err == nil {
+			document, err := actorDocument(federated)
+			if err != nil {
+				return err
+			}
+			return writeActivityJSON(writer, http.StatusOK, document)
+		}
+	}
 	var account model.Account
-	if err := solitudes.System.DB.Select("id, nickname, bio, role, created_at").Take(&account, "id = ?", id.String()).Error; err != nil {
+	if err := solitudes.System.DB.Select("id, nickname, bio, role, created_at, username, introduction, links, federation_enabled, disabled_at").Take(&account, "id = ?", id.String()).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return newHTTPError(http.StatusNotFound)
 		}
@@ -82,9 +94,43 @@ func publicUserProfile(writer http.ResponseWriter, httpRequest *http.Request) er
 	}
 	return renderPage(writer, httpRequest, http.StatusOK, "site/user_profile", injectSiteData(writer, httpRequest, viewData{
 		"title": account.Nickname, "desc": account.Bio, "profile": account, "noindex": noindex,
-		"articles": articles, "comments": comments,
+		"profile_links": profileLinks(account.Links), "fediverse_handle": fediverseHandleIfFederated(&account),
+		// Readers write the introduction: only safe user markup survives.
+		"introduction_html": profileIntroductionHTML(&account),
+		"articles":          articles, "comments": comments,
 		"articles_page": articlePage, "comments_page": commentPage,
 		"articles_previous": articlePage > 1, "articles_more": articlesMore,
 		"comments_previous": commentPage > 1, "comments_more": commentsMore,
 	}))
+}
+
+// profileByUsername serves /@username: the actor to ActivityPub clients,
+// the personal home page to everyone else.
+func profileByUsername(writer http.ResponseWriter, httpRequest *http.Request) error {
+	var account model.Account
+	if err := solitudes.System.DB.Take(&account, "username = ? AND disabled_at IS NULL", strings.ToLower(routeParam(httpRequest, "username"))).Error; err != nil {
+		return page404(writer, httpRequest)
+	}
+	if wantsActivityJSON(httpRequest) && isFederated(&account) {
+		document, err := actorDocument(&account)
+		if err != nil {
+			return err
+		}
+		return writeActivityJSON(writer, http.StatusOK, document)
+	}
+	return redirectResponse(writer, httpRequest, "/users/"+account.ID, http.StatusFound)
+}
+
+func fediverseHandleIfFederated(account *model.Account) string {
+	if !isFederated(account) {
+		return ""
+	}
+	return fediverseHandle(account)
+}
+
+// profileIntroductionHTML renders a profile introduction. Its links are
+// direct (rel=me verification and Webmention need the real address) and the
+// UGC policy marks them nofollow, because readers write introductions too.
+func profileIntroductionHTML(account *model.Account) template.HTML {
+	return template.HTML(bluemonday.UGCPolicy().Sanitize(mdRender("profile-"+account.ID, account.Introduction)))
 }

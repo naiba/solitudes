@@ -1,0 +1,39 @@
+{{define "site/article_list_entry"}}
+{{/* One entry of the stream: a quiet line of facts (when, what kind, how many
+     responses), then the title, the tags, and on full lists the opening lines
+     and the first picture. Each entry is an h-entry for IndieWeb readers.
+     The source keeps title, author, date so assistive technology hears the
+     title first; CSS sets the line of facts above the title. */}}
+<li class="post-item stream-entry h-entry">
+    {{if .article.IsTopic}}
+{{$comments := .Queries.Comments .article.ID 5}}
+    <div class="topic-entry" data-testid="topic-entry" data-topic-slug="{{.article.Slug}}">
+        <div class="topic-note" data-testid="topic-bubble">
+        <div class="e-content" data-testid="topic-content">{{(md .article.ID .article.Content)|unsafe}}</div>
+        {{if $comments}}
+        <ul class="topic-comments-preview" role="list" data-testid="topic-comments">
+            {{range $comments}}
+            <li class="topic-comment-item" data-testid="topic-comment">
+                <span class="topic-comment-byline">{{if .Account}}<a href="/users/{{.Account.ID}}" data-testid="comment-author-link">{{.PublicName}}</a>{{else}}<span>{{.PublicName}}</span>{{end}}<span class="comment-role role-{{.PublicRole}}">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "user"}}{{$.tr.T "role_user"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span></span>
+                <a class="topic-comment-text" href="/{{pathEscape $.article.Slug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="topic-comment-link">{{.Content}}</a>
+            </li>
+            {{end}}
+        </ul>
+        {{end}}
+        </div>
+        {{template "site/article_list_byline" .}}
+    </div>
+    {{else}}
+    {{$layout := "2006-01-02"}}{{if .dateLayout}}{{$layout = .dateLayout}}{{end}}
+    <h3 class="post-title-row entry-title"><a class="u-url p-name" data-testid="article-list-link" href="/{{pathEscape .article.Slug}}">{{.article.Title}}</a></h3>
+    <p class="entry-byline">{{template "site/article_list_author" .}}{{range .article.Tags}}<a class="entry-tag p-category" href="/tags/{{pathEscape .}}/">{{.}}</a>{{end}}</p>
+    <p class="entry-meta"><time class="post-date dt-published" datetime="{{iso8601 .article.CreatedAt}}" title="{{tf .article.CreatedAt (.tr.T "date_format")}}">{{tf .article.CreatedAt $layout}}</time><span class="entry-kind">{{if .article.IsBook}}<span aria-hidden="true">📚</span> {{.tr.T "entry_book"}}{{else}}<span aria-hidden="true">✍️</span> {{.tr.T "entry_article"}}{{end}}</span>{{if not .article.Public}}<span class="entry-private"><span aria-hidden="true">🔒</span> {{.tr.T "entry_restricted"}}</span>{{end}}{{if .article.CommentNum}}<span class="entry-count" aria-label="{{.tr.T "comments"}}"><span aria-hidden="true">💬</span> {{.article.CommentNum}}</span>{{end}}{{if .article.ReadNum}}<span class="entry-count" aria-label="{{.tr.T "views"}}"><span aria-hidden="true">👀</span> {{.article.ReadNum}}</span>{{end}}</p>
+    {{if .full}}{{if .article.Content}}<p class="entry-summary p-summary">{{mdExcerpt .article.Content 200}}</p>{{end}}
+    {{$cover := firstImage .article.Content ""}}{{if $cover}}<a class="entry-cover" href="/{{pathEscape .article.Slug}}" tabindex="-1" aria-hidden="true"><img class="u-photo" src="{{$cover}}" alt="" loading="lazy" decoding="async" data-testid="entry-cover"></a>{{end}}{{end}}
+    {{end}}
+</li>
+{{end}}
+{{define "site/article_list_byline"}}
+<p class="entry-meta meta post-byline" data-testid="topic-byline"><a class="u-url" href="https://{{.Conf.Site.Domain}}/{{pathEscape .article.Slug}}"><time class="dt-published" datetime="{{iso8601 .article.CreatedAt}}" title="{{tf .article.CreatedAt (.tr.T "date_format")}}">{{tf .article.CreatedAt "2006-01-02"}}</time></a><span class="entry-kind"><span aria-hidden="true">📝</span> {{.tr.T "entry_note"}}</span>{{if not .article.Public}}<span class="entry-private"><span aria-hidden="true">🔒</span> {{.tr.T "entry_restricted"}}</span>{{end}}{{template "site/article_list_author" .}}<span class="topic-inline-actions">{{if .article.CommentNum}}<span class="entry-count" aria-label="{{.tr.T "comments"}}"><span aria-hidden="true">💬</span> {{.article.CommentNum}}</span>{{end}}{{if .article.ReadNum}}<span class="entry-count" aria-label="{{.tr.T "views"}}"><span aria-hidden="true">👀</span> {{.article.ReadNum}}</span>{{end}}<a href="https://{{.Conf.Site.Domain}}/{{pathEscape .article.Slug}}" data-testid="topic-reply-link">{{.tr.T "topic_comment_action"}}</a></span></p>
+{{end}}
+{{define "site/article_list_author"}}{{if .article.Author.Nickname}}{{if .article.Author.ID}}<a class="post-author p-author h-card" href="/users/{{.article.Author.ID}}" rel="author" data-testid="article-author-link">{{.article.Author.Nickname}}</a>{{else}}<span class="post-author p-author">{{.article.Author.Nickname}}</span>{{end}}{{end}}{{end}}

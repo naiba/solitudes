@@ -18,7 +18,10 @@ test('site theme screenshot shows the current home page', async ({ page }) => {
   await expect(page.getByTestId('reader-circle-home')).toBeVisible();
   await expect(page.locator(`link[href*="/static/site/${siteTheme}/"]`).first()).toHaveCount(1);
   // A preview with missing icons or a horizontal scrollbar misrepresents the theme.
-  await expect.poll(() => page.evaluate(() => document.fonts.check('900 1em "Font Awesome 6 Free"'))).toBe(true);
+  // Indie marks its menu with emoji; check the icon font only where the page uses it.
+  if (await page.locator('.fa-solid, .fa-regular').count()) {
+    await expect.poll(() => page.evaluate(() => document.fonts.check('900 1em "Font Awesome 6 Free"'))).toBe(true);
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440);
   expect(errors).toEqual([]);
   // The admin theme screenshot is 1440×900 as well, so the picker shows equal cards.

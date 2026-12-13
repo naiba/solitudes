@@ -14,6 +14,8 @@
       <p class="public-profile-joined">{{.Tr.T "joined_at"}} <time datetime="{{iso8601 .Data.profile.CreatedAt}}">{{tf .Data.profile.CreatedAt (.Tr.T "date_format")}}</time></p>
     </div>
     {{if .Data.profile.Bio}}<p class="public-profile-bio" data-testid="public-profile-bio">{{profileBio .Data.profile.Bio}}</p>{{end}}
+    {{if or .Data.fediverse_handle .Data.profile_links}}<ul class="public-profile-links" data-testid="public-profile-links">{{if .Data.fediverse_handle}}<li class="public-profile-handle"><span>{{.Tr.T "fediverse_handle"}}</span> <code data-testid="public-profile-handle">{{.Data.fediverse_handle}}</code></li>{{end}}{{range .Data.profile_links}}<li><a href="{{.}}" rel="me nofollow noopener" target="_blank">{{.}}</a></li>{{end}}</ul>{{end}}
+    {{if .Data.profile.Introduction}}<div class="public-profile-introduction" data-testid="public-profile-introduction">{{.Data.introduction_html}}</div>{{end}}
   </header>
   {{/* Two bands, each a two-column grid like the front page's recent posts.
        Articles beside comments never ended on the same line, and a member

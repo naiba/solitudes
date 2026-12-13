@@ -48,7 +48,7 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 	const title = "中文 title #? % & +"
 	articlePath := "/" + url.PathEscape(slug)
 	articleURL := "https://example.test" + articlePath
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			translator.Reload(theme, "default")
 			catalog, _ := translator.Trans.GetTranslator("en")
@@ -208,8 +208,11 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 				defer func() { story.Book = &neighbor }()
 				doc := render(t, "article", viewData{"article": story})
 				selector := ".sibling-prev, .sibling-next"
-				if theme == "cactus" {
+				switch theme {
+				case "cactus":
 					selector = `[data-testid="article-previous"], [data-testid="article-next"]`
+				case "indie":
+					selector = `[data-testid="article-neighbor-previous"], [data-testid="article-neighbor-next"]`
 				}
 				checkLinks(t, doc, selector, "", "", "")
 			})

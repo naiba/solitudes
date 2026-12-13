@@ -74,7 +74,7 @@ func TestProfileBioThemeRendering(t *testing.T) {
 	t.Chdir("..")
 	previous := translator.Trans
 	t.Cleanup(func() { translator.Trans = previous })
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		translator.Reload(theme, "default")
 		tr, _ := translator.Trans.GetTranslator("en")
 		engine := html.New("resource/themes/site/"+theme+"/templates", ".html")
@@ -114,5 +114,20 @@ func TestProfileBioThemeRendering(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+func TestProfileIntroductionLinksAreDirectAndNofollow(t *testing.T) {
+	rendered := string(profileIntroductionHTML(&model.Account{ID: "reader", Introduction: "See [my site](https://reader.example/) <script>alert(1)</script>"}))
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(rendered))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := doc.Find("a")
+	if link.Length() != 1 || link.AttrOr("href", "") != "https://reader.example/" || !strings.Contains(link.AttrOr("rel", ""), "nofollow") {
+		t.Fatalf("introduction link: %s", rendered)
+	}
+	if doc.Find("script").Length() != 0 {
+		t.Fatalf("introduction kept a script: %s", rendered)
 	}
 }

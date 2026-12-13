@@ -1,0 +1,61 @@
+{
+  "id": "indie",
+  "name": "Indie",
+  "author": "奶爸博客",
+  "version": "1.0.0",
+  "description": "A personal website in the IndieWeb manner: one serif voice, underlined links, a dated stream of writing, and the replies, likes and reposts that other sites send by Webmention",
+  "link": "https://lifelonglearn.ing",
+  "config": {
+    "indie.hometopcontent": "**Hi, I'm the author.** Welcome to my little corner of the web.\n\nThis is a self-hosted home: a place to write, experiment and document what I'm up to.\n",
+    "indie.homebottomcontent": "",
+    "indie.headermenus": [
+      {
+        "name": "Home",
+        "link": "/",
+        "icon": "🏠",
+        "black": false
+      },
+      {
+        "name": "Articles",
+        "link": "/posts/",
+        "icon": "✍️",
+        "black": false
+      },
+      {
+        "name": "Books",
+        "link": "/books/",
+        "icon": "📚",
+        "black": false
+      },
+      {
+        "name": "Tags",
+        "link": "/tags/",
+        "icon": "🏷️",
+        "black": false
+      }
+    ],
+    "indie.topmenus": [
+      {
+        "name": "About",
+        "link": "/about",
+        "icon": "",
+        "black": false
+      }
+    ],
+    "indie.footermenus": [
+      {
+        "name": "Feeds",
+        "link": "/feed/rss",
+        "icon": "",
+        "black": false
+      },
+      {
+        "name": "Tags",
+        "link": "/tags/",
+        "icon": "",
+        "black": false
+      }
+    ],
+    "indie.customcode": ""
+  }
+}

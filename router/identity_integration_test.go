@@ -34,7 +34,7 @@ func newIdentityTestDB(t *testing.T) *gorm.DB {
 	// PostgreSQL's uuid_generate_v4() default is not supported by SQLite.
 	// Define equivalent tables for portable handler/transaction tests.
 	for _, ddl := range []string{
-		`CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, nickname TEXT, bio TEXT, directory_hidden BOOL NOT NULL DEFAULT FALSE, password_hash TEXT, role TEXT, email_verified_at datetime, disabled_at datetime, created_at datetime, updated_at datetime)`,
+		`CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, nickname TEXT, bio TEXT, username TEXT UNIQUE, introduction TEXT NOT NULL DEFAULT '', links TEXT NOT NULL DEFAULT '', federation_enabled BOOL NOT NULL DEFAULT FALSE, directory_hidden BOOL NOT NULL DEFAULT FALSE, password_hash TEXT, role TEXT, email_verified_at datetime, disabled_at datetime, created_at datetime, updated_at datetime)`,
 		`CREATE TABLE login_sessions (id TEXT PRIMARY KEY, account_id TEXT, token_hash TEXT UNIQUE, expires_at datetime, created_at datetime)`,
 		`CREATE TABLE email_actions (id TEXT PRIMARY KEY, account_id TEXT, token_hash TEXT UNIQUE, purpose TEXT, expires_at datetime, used_at datetime, created_at datetime)`,
 		`CREATE TABLE external_identities (id TEXT PRIMARY KEY, account_id TEXT, provider TEXT, subject TEXT)`,

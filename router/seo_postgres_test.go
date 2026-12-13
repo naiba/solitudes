@@ -101,7 +101,7 @@ func TestPostgresSitemapOnlyIncludesPublicURLsAndEscapesXML(t *testing.T) {
 
 func TestPostgresArchiveSEOAndArticleTagLinks(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	tag := "C#/Go? & 中文"
@@ -115,7 +115,7 @@ func TestPostgresArchiveSEOAndArticleTagLinks(t *testing.T) {
 	t.Cleanup(func() {
 		solitudes.System, globalDynamicEngine.engine, translator.Trans = previous, engine, translations
 	})
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			conf := &model.Config{}
 			conf.Site.Theme = theme

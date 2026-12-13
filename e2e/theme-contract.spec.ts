@@ -112,6 +112,16 @@ test('pagination contract: community pages are composed of level sections', asyn
       await comments.evaluate(node => { (node.firstElementChild as HTMLElement).style.minHeight = '12rem'; });
       await expectWholeRows();
       await expect(page.locator('.home-articles-section [data-testid="article-list-link"]')).toHaveCount(6);
+    } else if (siteTheme === 'indie') {
+      // One column of sections down the page, each starting at the same edge.
+      const sections = await page.locator('.home > .home-section').evaluateAll(nodes => nodes.map(node => { const box = node.getBoundingClientRect(); return { left: box.left, top: box.top, bottom: box.bottom }; }));
+      expect(sections.length).toBeGreaterThanOrEqual(4);
+      sections.forEach((section, index) => {
+        expect(Math.abs(section.left - sections[0]!.left), 'sections share one edge').toBeLessThan(1);
+        if (index) expect(section.top).toBeGreaterThanOrEqual(sections[index - 1]!.bottom - 1);
+      });
+      expect(await columnsOf('.home-comments [data-testid="home-recent-comment"]'), 'comments read down one column').toBe(1);
+      await expect(page.locator('.home-articles-section [data-testid="article-list-link"]')).toHaveCount(5);
     } else {
       // Departments run the width of the page, one below another.
       const band = (await page.getByTestId('folio-community').boundingBox())!;
@@ -170,7 +180,8 @@ test('pagination contract: community pages are composed of level sections', asyn
         expect(await columnsOf(entries), `${rows} columns at ${width}px`).toBe(1);
         expect(await columnsOf(`${entries} > .post-date`), 'date gutter').toBe(1);
         const heights = await page.locator(entries).evaluateAll(items => items.map(item => item.getBoundingClientRect().height));
-        expect(Math.max(...heights), `${rows} entries stay compact`).toBeLessThan(70);
+        // Indie sets a date line, up to three lines of the comment and the article it answers.
+        expect(Math.max(...heights), `${rows} entries stay compact`).toBeLessThan(siteTheme === 'indie' ? 170 : 70);
       }
     }
     // What the member wrote leads; the article it answers is the caption.
@@ -872,6 +883,10 @@ test('account columns remain compact across roles and screen widths', async ({pa
           const form = (await page.getByTestId('account-profile-form').boundingBox())!;
           expect(title.x + title.width, 'each settings section names itself beside its controls').toBeLessThanOrEqual(form.x);
           expect(Math.abs(title.y - form.y)).toBeLessThan(12);
+        } else if (siteTheme === 'indie') {
+          // One column of settings cards: security follows the profile at the same edge.
+          expect(Math.abs(right!.x - left!.x)).toBeLessThan(1);
+          expect(Math.abs(right!.width - left!.width)).toBeLessThan(1);
         } else {
           // The biography field takes up the difference, so both service columns end together.
           expect(spread(await contentBottoms(page, '[data-testid="account-profile-column"], [data-testid="account-security-column"]')), `${role} service columns`).toBeLessThanOrEqual(48);
@@ -1487,7 +1502,13 @@ test('modern admin comments resolve registered authors without a guest nickname 
     ['Editor topic reply:', 'Browser Editor', editorEmail],
     ['Member topic reply:', 'Browser Reader', readerEmail],
   ]) {
+    // Every site theme runs against one database, so the cases of earlier
+    // themes add newer comments: look further than the first page for the fixture.
     const row = page.locator('.comment-table tbody tr').filter({ hasText: prefix! });
+    await page.goto('/admin/comments');
+    for (let pageNumber = 2; pageNumber <= 20 && await row.count() === 0; pageNumber++) {
+      await page.goto('/admin/comments?status=all&page=' + pageNumber);
+    }
     await expect(row.getByTestId('admin-comment-author')).toHaveText(name!);
     await expect(row).toContainText(email!);
     await expect(row.getByTestId('admin-comment-author')).toHaveAttribute('href', /^\/admin\/users\/[^/]+$/);
@@ -1498,7 +1519,7 @@ test('public metadata is canonical and private drafts cannot be indexed or cache
   await page.goto('/?utm_source=seo-check', { waitUntil: 'domcontentloaded' });
   // Custom home HTML and Markdown topics can contain their own headings.
   // Check the site-owned page title, without imposing limits on user content.
-  await expect(page.locator(siteTheme === 'cactus' ? 'main > h1' : '.journal-masthead h1')).toHaveCount(1);
+  await expect(page.locator(siteTheme === 'folio' ? '.journal-masthead h1' : 'main > h1')).toHaveCount(1);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', /^https:\/\/[^/?]+\/$/);
   const structuredData = await page.locator('script[type="application/ld+json"]').allTextContents();
   expect(structuredData.length).toBeGreaterThan(0);
@@ -1506,8 +1527,9 @@ test('public metadata is canonical and private drafts cannot be indexed or cache
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/posts/', { waitUntil: 'domcontentloaded' });
-  const postList = page.locator(siteTheme === 'cactus' ? '#posts .post-list' : '.year-group .article-list').first();
-  if (siteTheme === 'cactus') await expect(postList).toHaveCSS('display', 'block');
+  const postList = page.locator(siteTheme === 'folio' ? '.year-group .article-list' : '#posts .post-list').first();
+  // Cactus is a dated log and Indie a stream of entries: one column each.
+  if (siteTheme !== 'folio') await expect(postList).toHaveCSS('display', 'block');
   else expect((await postList.evaluate(node => getComputedStyle(node).gridTemplateColumns)).split(' ')).toHaveLength(2);
   expect(errors, 'single-page archive must not bind a missing pagination button').toEqual([]);
   await page.goto('/search/?w=article', { waitUntil: 'domcontentloaded' });
@@ -1537,7 +1559,12 @@ test('public metadata is canonical and private drafts cannot be indexed or cache
         expect(members.y, 'tablet member discovery follows the full-width feed').toBeGreaterThanOrEqual(feed.y + feed.height);
       }
       if (route === '/' && width === 768) {
-        expect((await page.locator(siteTheme === 'cactus' ? '.home-grid-layout' : '.home-grid').evaluate(node => getComputedStyle(node).gridTemplateColumns)).split(' ')).toHaveLength(2);
+        if (siteTheme === 'indie') {
+          // One column of sections: every section starts at the same edge, one below the other.
+          const sections = await page.locator('.home > .home-section').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).map(box => ({x: box.x, top: box.top, bottom: box.bottom})));
+          expect(new Set(sections.map(box => Math.round(box.x))).size).toBe(1);
+          for (let i = 1; i < sections.length; i++) expect(sections[i]!.top).toBeGreaterThanOrEqual(sections[i - 1]!.bottom);
+        } else expect((await page.locator(siteTheme === 'cactus' ? '.home-grid-layout' : '.home-grid').evaluate(node => getComputedStyle(node).gridTemplateColumns)).split(' ')).toHaveLength(2);
       }
     }
   }
@@ -1774,6 +1801,10 @@ test('front account entry remains reachable on mobile', async ({ page }) => {
   if (siteTheme === 'folio') {
     await page.locator('#folio-menu-toggle').click();
     await page.getByTestId('site-account-nav-mobile').click();
+  } else if (siteTheme === 'indie') {
+    // The section band wraps instead of folding behind a menu button.
+    await expect(page.getByTestId('site-account-nav')).toBeInViewport();
+    await page.getByTestId('site-account-nav').click();
   } else {
     await page.locator('#cactus-navigation .icon button').click();
     await page.getByTestId('site-account-nav').click();
@@ -2088,6 +2119,10 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
   if (siteTheme === 'cactus') {
     const homeTitle = await page.getByTestId('reader-circle-home').locator('.home-community-heading a').first().boundingBox();
     expect(homeTitle && homeMore && homeMore.x - homeTitle.x - homeTitle.width).toBeGreaterThan(8);
+  } else if (siteTheme === 'indie') {
+    // Indie closes each section with its link, below the names.
+    const names = (await page.locator('.reader-home-list').boundingBox())!;
+    expect(homeMore!.y).toBeGreaterThanOrEqual(names.y + names.height);
   } else {
     // Folio names the department in the left margin, with its link below the name.
     const label = (await page.getByTestId('reader-circle-home').locator('.journal-department-label').boundingBox())!;
@@ -2118,7 +2153,7 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
   expect(Math.abs(membersBox.width - feedBox.width)).toBeLessThan(2);
   const firstActivity = (await page.getByTestId('reader-circle-activity').nth(0).boundingBox())!;
   const secondActivity = (await page.getByTestId('reader-circle-activity').nth(1).boundingBox())!;
-  if (siteTheme === 'cactus') {
+  if (siteTheme !== 'folio') {
     expect(secondActivity.y, 'the log reads down one column').toBeGreaterThanOrEqual(firstActivity.y + firstActivity.height);
   } else {
     expect(Math.abs(secondActivity.y - firstActivity.y), 'dispatches are set two across, like the front page').toBeLessThan(2);
@@ -2166,6 +2201,18 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
     expect(primaryBox.x).toBeLessThan(secondaryBox.x);
     expect(primaryBox.width).toBeGreaterThan(secondaryBox.width * 1.5);
     expect(await guestHomeComment.getByTestId('home-comment-link').evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeLessThanOrEqual(14);
+  } else if (siteTheme === 'indie') {
+    // Indie runs one column of sections: notes, then comments, at the same measure.
+    const topics = (await page.locator('.home-topics-section').boundingBox())!;
+    const comments = (await page.getByTestId('home-recent-comments').boundingBox())!;
+    await expect(page.locator('.home-topics-section').getByTestId('topic-entry').first()).toBeVisible();
+    expect(comments.y, 'comments follow the notes').toBeGreaterThanOrEqual(topics.y + topics.height - 1);
+    expect(Math.abs(comments.x - topics.x)).toBeLessThan(2);
+    // Who replied comes first, then what they said, in reading size.
+    const said = (await guestHomeComment.getByTestId('home-comment-link').boundingBox())!;
+    const byline = (await guestHomeComment.locator('.response-byline').boundingBox())!;
+    expect(said.y).toBeGreaterThanOrEqual(byline.y + byline.height - 1);
+    expect(await guestHomeComment.getByTestId('home-comment-link').evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(16);
   } else {
     // Folio stacks its departments: topics, then letters, each the width of the page.
     const topics = (await page.locator('.journal-community .home-topics-section').boundingBox())!;
@@ -2322,7 +2369,8 @@ test('series structure and chapter navigation stay distinct from prose in each t
       await expect(content.getByTestId('book-chapters')).toHaveCount(0);
       await expect(content.getByTestId('book-navigation')).toHaveCount(0);
       for (const list of await page.getByTestId('book-chapters').all()) {
-        await expect(list).toHaveCSS('list-style-type',siteTheme==='cactus' ? 'disc' : 'none');
+        // Cactus bullets its chapters, Indie numbers them plainly, Folio sets its own numerals.
+        await expect(list).toHaveCSS('list-style-type',{cactus:'disc',indie:'decimal'}[siteTheme] ?? 'none');
         expect(await list.evaluate(n=>n.tagName)).toBe(siteTheme==='cactus' ? 'UL' : 'OL');
         if (siteTheme==='folio') {
           await expect(list.locator(':scope > li').first()).toHaveCSS('counter-increment','folio-chapter 1');
@@ -2342,7 +2390,8 @@ test('series structure and chapter navigation stay distinct from prose in each t
         await expect(section).toHaveCSS('box-shadow','none');
         await expect(section).toHaveCSS('border-radius','0px');
         await expect(section.locator(':scope > h2')).toBeVisible();
-        await expect(section.locator(':scope > h2')).toHaveCSS('font-size',siteTheme==='cactus' ? '16px' : await section.getAttribute('data-testid')==='book-section' ? '28px' : '24px');
+        const sectionHeading = await section.getAttribute('data-testid')==='book-section' ? {cactus:'16px',indie:'24px'} : {cactus:'16px',indie:'20px'};
+        await expect(section.locator(':scope > h2')).toHaveCSS('font-size',sectionHeading[siteTheme as 'cactus'|'indie'] ?? (await section.getAttribute('data-testid')==='book-section' ? '28px' : '24px'));
         if (siteTheme==='folio') {
           expect(await section.locator(':scope > h2').evaluate(n=>getComputedStyle(n).fontFamily)).toBe(await page.locator('.article-title').evaluate(n=>getComputedStyle(n).fontFamily));
         }
@@ -2371,6 +2420,11 @@ test('series structure and chapter navigation stay distinct from prose in each t
           const label=(await previous.locator('.book-direction').boundingBox())!;
           const title=(await previous.locator('span').last().boundingBox())!;
           expect(title.x).toBeGreaterThan(label.x+label.width);
+        } else if (siteTheme==='indie') {
+          // Two plain cards in reading order: the previous chapter, then the next.
+          if (Math.abs(a.y-b.y)<1) expect(b.x).toBeGreaterThan(a.x+a.width);
+          else expect(b.y).toBeGreaterThanOrEqual(a.y+a.height);
+          await expect(previous.locator('.book-direction')).toHaveText('Previous Chapter');
         } else {
           expect(a.y,'previous chapter is secondary to the continue-reading feature').toBeGreaterThanOrEqual(b.y+b.height);
           await expect(next.locator('.section-label')).toHaveText('Continue reading · Next Chapter');
@@ -2874,7 +2928,7 @@ test('standalone pages have their own layout, metadata and working comments', as
     const bodyBox = (await page.locator('[data-reading-content]').boundingBox())!;
     const datesBox = (await dates.boundingBox())!;
     expect(datesBox.y).toBeGreaterThanOrEqual(bodyBox.y+bodyBox.height);
-    expect(datesBox.y+datesBox.height).toBeLessThanOrEqual((await page.locator(siteTheme === 'cactus' ? '#reply-list' : '#comments').boundingBox())!.y);
+    expect(datesBox.y+datesBox.height).toBeLessThanOrEqual((await page.locator(siteTheme === 'folio' ? '#comments' : '#reply-list').boundingBox())!.y);
     for (const time of await dates.locator('time').all()) {
       await expect(time).toHaveAttribute('datetime',/^\d{4}-\d{2}-\d{2}T/);
       await expect(time).toContainText(/\d{2}:\d{2}$/);
@@ -2898,6 +2952,16 @@ test('standalone pages have their own layout, metadata and working comments', as
     await expect(page.getByTestId('comment-register')).toBeVisible();
     if (siteTheme === 'folio') {
       expect(await page.locator('[data-reading-content] > p').first().evaluate(node=>getComputedStyle(node,'::first-letter').float)).toBe('none');
+    } else if (siteTheme === 'indie') {
+      await expect(page.locator('#header')).toBeVisible();
+      // A quotation is a tinted block the width of the text, opened by a large quotation mark.
+      const quote = page.locator('[data-reading-content] > blockquote');
+      const quoteBox = (await quote.boundingBox())!;
+      expect(Math.abs(quoteBox.x - bodyBox.x)).toBeLessThan(1);
+      expect(Math.abs(bodyBox.width - quoteBox.width)).toBeLessThan(1);
+      await expect(quote).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      expect(await quote.locator('p').first().evaluate(node => getComputedStyle(node).marginTop)).toBe('0px');
+      expect(await quote.evaluate(node => getComputedStyle(node, '::before').content)).toBe('"“"');
     } else {
       await expect(page.locator('#header')).toBeVisible();
       // Page and article templates must share Markdown typography, not browser
@@ -2928,6 +2992,8 @@ test('standalone pages have their own layout, metadata and working comments', as
         await page.locator('#header #nav button').click();
         await expect(page.getByTestId('site-account-nav')).toBeVisible();
         await page.locator('#header #nav button').click();
+      } else if (siteTheme === 'indie') {
+        await expect(page.getByTestId('site-account-nav')).toBeVisible();
       } else {
         await page.locator('#folio-menu-toggle').click();
         await expect(page.getByTestId('site-account-nav-mobile')).toBeVisible();
@@ -4325,7 +4391,8 @@ test('visitor theme preference persists through reload in both site themes', asy
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const preference = () => page.evaluate(() => localStorage.getItem('solitudes_theme'));
   const choose = async (scheme: 'auto' | 'light' | 'dark') => {
-    if (siteTheme === 'cactus') await page.getByTestId(`site-theme-${scheme}`).click();
+    // Cactus and Indie show all three choices; Folio cycles through them with one button.
+    if (siteTheme !== 'folio') await page.getByTestId(`site-theme-${scheme}`).click();
     else for (let presses = 0; presses < 3 && await preference() !== scheme; presses++) await toggle.click();
     expect(await preference()).toBe(scheme);
   };
@@ -4333,7 +4400,7 @@ test('visitor theme preference persists through reload in both site themes', asy
   await expect(toggle).toHaveAccessibleName(/.+/);
   expect(await preference()).toBeNull();
   const light = await background();
-  if (siteTheme === 'cactus') {
+  if (siteTheme !== 'folio') {
     // The colour scheme is the reader's choice of three, with the current one marked.
     await expect(toggle.getByRole('button')).toHaveCount(3);
     await expect(toggle.locator('[aria-pressed="true"]')).toHaveAttribute('data-theme-choice', 'auto');
@@ -4341,10 +4408,10 @@ test('visitor theme preference persists through reload in both site themes', asy
   }
 
   await choose('dark');
-  if (siteTheme === 'cactus') await expect(toggle.locator('[aria-pressed="true"]')).toHaveAttribute('data-theme-choice', 'dark');
+  if (siteTheme !== 'folio') await expect(toggle.locator('[aria-pressed="true"]')).toHaveAttribute('data-theme-choice', 'dark');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('html')).toHaveClass(/dark/);
-  if (siteTheme === 'cactus') await expect(toggle.locator('[aria-pressed="true"]'), 'the stored choice is marked after a reload').toHaveAttribute('data-theme-choice', 'dark');
+  if (siteTheme !== 'folio') await expect(toggle.locator('[aria-pressed="true"]'), 'the stored choice is marked after a reload').toHaveAttribute('data-theme-choice', 'dark');
   const dark = await background();
   expect(dark, 'a stored dark preference overrides a light system').not.toBe(light);
 
@@ -4670,6 +4737,11 @@ test('theme surfaces keep their own material: Cactus rules and Folio columns, ne
   expect(topic.right, 'no box around a topic').toBe('0px');
   if (siteTheme === 'cactus') {
     await expect(page.locator('[data-testid="topic-bubble"]').first()).toHaveCSS('border-left-style', 'solid');
+  } else if (siteTheme === 'indie') {
+    // A note is set as plain writing in the site's one serif, without a rule or quotation mark.
+    await expect(page.locator('[data-testid="topic-bubble"]').first()).toHaveCSS('border-left-width', '0px');
+    expect(await page.locator('[data-testid="topic-bubble"]').first().evaluate(node => getComputedStyle(node, '::before').content)).toBe('none');
+    await expect(page.getByTestId('topic-content').first()).toHaveCSS('font-family', /Newsreader/);
   } else {
     expect(await page.locator('[data-testid="topic-bubble"]').first().evaluate(node => getComputedStyle(node, '::before').content)).toBe('"\u201C"');
     await expect(page.getByTestId('topic-content').first()).toHaveCSS('font-family', /Cormorant|serif/i);
@@ -4849,6 +4921,14 @@ test('authentication preserves distinct compact layouts and uninterrupted passwo
           const label = (await form.locator('label').first().boundingBox())!;
           expect(label.x + label.width).toBeLessThan(emailBox.x);
           expect(Math.abs(label.y + label.height / 2 - emailBox.y - emailBox.height / 2)).toBeLessThan(3);
+        } else if (siteTheme === 'indie') {
+          // A short letter: the title, then each label above its field, in one narrow column.
+          const label = (await form.locator('label').first().boundingBox())!;
+          const title = (await page.locator('.auth-shell h1').boundingBox())!;
+          expect(label.y + label.height).toBeLessThanOrEqual(emailBox.y + 1);
+          expect(Math.abs(label.x - emailBox.x)).toBeLessThan(2);
+          expect(title.y + title.height).toBeLessThanOrEqual(label.y);
+          expect(panel.width, 'the form keeps to a reading measure').toBeLessThanOrEqual(600);
         } else {
           const heading = (await page.locator('.auth-editorial-heading').boundingBox())!;
           expect(heading.x + heading.width).toBeLessThan(emailBox.x);
@@ -4898,7 +4978,7 @@ test('short pages end at the viewport, with readable links and findable fields i
     for (const route of ['/tags/', '/search/?w=zzzznothing']) {
       await page.goto(route);
       await page.evaluate(async () => { await document.fonts.ready; });
-      const footer = (await page.locator(siteTheme === 'cactus' ? '#footer' : '.folio-footer').boundingBox())!;
+      const footer = (await page.locator(siteTheme === 'folio' ? '.folio-footer' : '#footer').boundingBox())!;
       const main = (await page.locator('#main-content').boundingBox())!;
       const scrollHeight = await page.evaluate(() => document.documentElement.scrollHeight);
       // Only a page whose content fits must end exactly at the viewport.
@@ -4920,7 +5000,7 @@ test('short pages end at the viewport, with readable links and findable fields i
     expect(await paintedContrast(page, '[data-testid="auth-email"]', 'borderTopColor'), `field edge ${colorScheme}`).toBeGreaterThanOrEqual(3);
     // Text on the filled button, and accent-coloured small text.
     await page.goto('/');
-    const moreLink = siteTheme === 'cactus' ? '[data-testid="reader-circle-more"]' : '.journal-section-heading a';
+    const moreLink = siteTheme === 'folio' ? '.journal-section-heading a' : '[data-testid="reader-circle-more"]';
     expect(await paintedContrast(page, moreLink, 'color'), `small accent link ${colorScheme}`).toBeGreaterThanOrEqual(4.5);
     await page.goto('/visual-topic-discussion#comments');
     expect(await paintedContrast(page, '#id_content', 'borderTopColor'), `comment field edge ${colorScheme}`).toBeGreaterThanOrEqual(3);
@@ -4951,7 +5031,7 @@ test('interface text stays legible and keeps to the faces of its theme', async (
       expect(small, `${route} at ${width}px`).toEqual([]);
     }
   }
-  if (siteTheme === 'cactus') {
+  if (siteTheme !== 'folio') {
     // Kickers in letter-spaced capitals belong to the journal theme.
     for (const route of ['/login', '/register']) {
       await page.goto(route);
@@ -5036,7 +5116,7 @@ test('each theme shows its own signature on the front page and in an article', a
   await page.goto('/');
   await page.evaluate(async () => { await document.fonts.ready; });
   // The menu marks the page you are on, in both themes.
-  const current = page.locator(siteTheme === 'cactus' ? '#header #nav a[aria-current="page"]' : '.folio-nav a[aria-current="page"]');
+  const current = page.locator({cactus: '#header #nav a[aria-current="page"]', indie: '.site-nav a[aria-current="page"]'}[siteTheme] ?? '.folio-nav a[aria-current="page"]');
   await expect(current).toHaveCount(1);
   await expect(current).toHaveAttribute('href', '/');
   if (siteTheme === 'cactus') {
@@ -5070,6 +5150,32 @@ test('each theme shows its own signature on the front page and in an article', a
       await expect(quote).toHaveCSS('font-weight', '400');
       await expect(quote).toHaveCSS('border-left-width', '3px');
     }
+  } else if (siteTheme === 'indie') {
+    // One serif everywhere; the sections of the site sit on a tinted band and
+    // the current one is filled with the link colour.
+    expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(/^"?Newsreader/);
+    await expect(page.locator('.site-nav')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const linkColour = await current.evaluate(node => getComputedStyle(node).backgroundColor);
+    expect(linkColour).not.toBe('rgba(0, 0, 0, 0)');
+    // Links keep the ink and carry the colour in their underline.
+    const title = page.locator('.home-articles-section [data-testid="article-list-link"]').first();
+    await expect(title).toHaveCSS('text-decoration-line', 'underline');
+    await expect(title).toHaveCSS('text-decoration-color', linkColour);
+    expect(await title.evaluate(node => getComputedStyle(node).color)).not.toBe(linkColour);
+    // Every section is headed with its own anchor, and an entry opens with a line of facts.
+    expect(await page.locator('.home > .home-section > .section-title .section-anchor').count()).toBeGreaterThanOrEqual(2);
+    const facts = page.locator('.home-articles-section .stream-entry').first().locator('.entry-meta');
+    expect((await facts.boundingBox())!.y, 'the facts come above the title').toBeLessThan((await title.boundingBox())!.y);
+    expect(await facts.locator(':scope > :nth-child(2)').evaluate(node => getComputedStyle(node, '::before').content)).toBe('"/"');
+    await page.goto('/visual-long-article');
+    // The piece opens with a larger first paragraph and ends with its facts and the web's responses.
+    const sizes = await page.locator('[data-reading-content]').evaluate(node => {
+      const first = node.firstElementChild, later = Array.from(node.children).slice(1).find(child => child.tagName === 'P');
+      return first?.tagName === 'P' && later ? [parseFloat(getComputedStyle(first).fontSize), parseFloat(getComputedStyle(later).fontSize)] : null;
+    });
+    if (sizes) expect(sizes[0]).toBeGreaterThan(sizes[1]!);
+    await expect(page.getByTestId('article-facts').locator('dt').first()).toBeVisible();
+    await expect(page.getByTestId('webmention-form')).toBeVisible();
   } else {
     await expect(current).toHaveCSS('color', await page.locator('.hero-featured .section-label').evaluate(node => getComputedStyle(node).color));
     // The nameplate is centred between rules, with the dateline beneath it.
@@ -5129,6 +5235,28 @@ test('inner pages, the end of an article and search keep the manner of each them
     await expect(page.getByTestId('article-neighbors')).toHaveCount(0);
     await expect(page.getByTestId('book-navigation')).toBeVisible();
     // A portrait that has not loaded leaves a tinted square, not a hole.
+    await page.goto('/visual-topic-discussion');
+    await expect(page.locator('#reply-list .gravatar img').first()).toHaveCSS('background-color', /^(?!rgba\(0, 0, 0, 0\))/);
+  } else if (siteTheme === 'indie') {
+    // Page titles start at the edge of the writing, like the sections of the front page.
+    for (const route of ['/posts/', '/tags/', '/search/?w=reading']) {
+      await page.goto(route);
+      const title = (await page.locator('#main-content h1.page-title').boundingBox())!;
+      const main = (await page.locator('#main-content').boundingBox())!;
+      await expect(page.locator('#main-content h1.page-title')).toHaveCSS('text-align', 'start');
+      expect(title.x - main.x, `${route} title starts at the edge of the writing`).toBeLessThan(40);
+    }
+    // An article ends with its facts, then the way to its neighbours.
+    await page.goto('/visual-long-article');
+    const neighbours = page.getByTestId('article-neighbors');
+    await expect(neighbours).toBeVisible();
+    const facts = (await page.getByTestId('article-facts').boundingBox())!;
+    const reading = (await page.locator('[data-reading-content]').boundingBox())!;
+    expect(facts.y, 'facts follow the text').toBeGreaterThanOrEqual(reading.y + reading.height - 1);
+    expect((await neighbours.boundingBox())!.y, 'neighbours follow the facts').toBeGreaterThanOrEqual(facts.y + facts.height - 1);
+    await page.goto('/visual-chapter');
+    await expect(page.getByTestId('article-neighbors')).toHaveCount(0);
+    await expect(page.getByTestId('book-navigation')).toBeVisible();
     await page.goto('/visual-topic-discussion');
     await expect(page.locator('#reply-list .gravatar img').first()).toHaveCSS('background-color', /^(?!rgba\(0, 0, 0, 0\))/);
   } else {
@@ -5204,6 +5332,15 @@ test('a piece says how long it is and who wrote it, in the face of its theme', a
     // The contents mark where you are.
     await page.locator('[data-reading-content] h2').first().scrollIntoViewIfNeeded();
     await expect(page.locator('#header-post #toc a[aria-current="location"]')).toHaveCount(1);
+  } else if (siteTheme === 'indie') {
+    expect(family).toMatch(/^"?Newsreader/);
+    expect(await page.evaluate(() => document.fonts.check('16px Newsreader')), 'Newsreader is served by the theme').toBe(true);
+    const requests = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name).filter(name => /\.woff2/.test(name)));
+    expect(requests.some(name => name.includes('/static/site/indie/fonts/newsreader-latin.woff2')), 'the font comes from the theme, not a font host').toBe(true);
+    // Titles and labels share the one serif of the prose.
+    expect(await page.getByTestId('article-meta').evaluate(node => getComputedStyle(node).fontFamily)).toBe(family);
+    const ink = await page.locator('[data-testid="site-article"] h1').first().evaluate(node => getComputedStyle(node).color.match(/[\d.]+/g)!.slice(0, 3).map(Number));
+    expect(Math.max(...ink) - Math.min(...ink), 'the title of a piece is neutral ink').toBeLessThan(40);
   } else {
     expect(family, 'prose is set in the reading serif').toMatch(/^"?Source Serif 4/);
     expect(parseFloat(await prose.evaluate(node => getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(18);
@@ -5241,6 +5378,19 @@ test('the front page introduces its newest piece and shows pictures only where a
     // A picture frame exists only around a picture. (Whether the lead has one
     // depends on what the other cases published; the pictured lead has its own case.)
     expect(await lead.evaluate(node => node.classList.contains('home-lead-pictured'))).toBe(await lead.getByTestId('home-lead-cover').count() === 1);
+  } else if (siteTheme === 'indie') {
+    // No lead story: the owner's introduction, then the stream, each entry with its opening lines.
+    const description = await page.locator('meta[name="description"]').getAttribute('content');
+    await expect(page.locator('#main-content')).not.toContainText(description!);
+    const intro = page.getByTestId('home-top-content');
+    await expect(intro).toBeVisible();
+    const entries = page.locator('.home-articles-section .stream-entry');
+    expect(await entries.count()).toBeGreaterThan(1);
+    await expect(entries.first().locator('.entry-summary')).toHaveText(/\S{3,}/);
+    expect((await entries.first().boundingBox())!.y, 'the stream follows the introduction').toBeGreaterThan((await intro.boundingBox())!.y);
+    // A picture frame exists only around a picture.
+    const frames = await entries.evaluateAll(items => items.map(item => item.querySelector('.entry-cover img')?.getAttribute('src') ?? null));
+    expect(frames.filter(source => source === ''), 'no empty frames').toEqual([]);
   } else {
     // A lead with a picture runs beside four further stories, without one beside two.
     const recommendations = await page.getByTestId('folio-recommendation').count();
@@ -5336,6 +5486,22 @@ test('a pictured piece runs with its cover on the front page, and lists elsewher
     await page.goto('/');
     const [coverPhone, titlePhone] = [(await cover.boundingBox())!, (await lead.getByTestId('article-list-link').boundingBox())!];
     expect(titlePhone.y, 'on a phone the picture sits above the title').toBeGreaterThanOrEqual(coverPhone.y + coverPhone.height - 1);
+  } else if (siteTheme === 'indie') {
+    // Each pictured entry shows its first picture under its opening lines, cropped to one shape.
+    for (const slug of [`pictured-newer-${stamp}`, `pictured-older-${stamp}`]) {
+      const entry = page.locator('.home-articles-section .stream-entry').filter({ has: page.locator(`a[data-testid="article-list-link"][href="/${slug}"]`) });
+      const cover = entry.getByTestId('entry-cover');
+      await expect(cover).toHaveAttribute('src', '/logo.png');
+      await cover.scrollIntoViewIfNeeded();
+      await loaded(cover);
+      const [coverBox, summaryBox] = [(await cover.boundingBox())!, (await entry.locator('.entry-summary').boundingBox())!];
+      expect(coverBox.y, 'the picture follows the opening lines').toBeGreaterThanOrEqual(summaryBox.y + summaryBox.height - 1);
+      expect(coverBox.width / coverBox.height).toBeCloseTo(16 / 9, 1);
+    }
+    const frames = await page.locator('.home-articles-section .stream-entry').evaluateAll(items => items.map(item => item.querySelector('.entry-cover img')?.getAttribute('src') ?? null));
+    expect(frames.filter(source => source === null).length, 'entries without a picture get no frame').toBeGreaterThan(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
   } else {
     const cover = page.getByTestId('folio-lead-cover');
     await expect(cover).toHaveAttribute('src', '/logo.png');

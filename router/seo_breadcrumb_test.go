@@ -17,7 +17,7 @@ func TestThemeBreadcrumbStructuredData(t *testing.T) {
 	t.Chdir("..")
 	previousSystem, previousTranslations := solitudes.System, translator.Trans
 	t.Cleanup(func() { solitudes.System, translator.Trans = previousSystem, previousTranslations })
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			translator.Reload(theme, "default")
 			engine := html.New("resource/themes/site/"+theme+"/templates", ".html")

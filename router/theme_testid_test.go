@@ -43,12 +43,12 @@ func TestThemeInteractionSelectors(t *testing.T) {
 			"user_profile.html":                {"public-profile", "public-profile-bio", "public-profile-article", "public-profile-comment", "public-profile-comment-article", "profile-reader-circle", "profile-edit-link"},
 		},
 	}
-	for kind, themes := range map[string][]string{"admin": {"default"}, "site": {"cactus", "folio"}} {
+	for kind, themes := range map[string][]string{"admin": {"default"}, "site": {"cactus", "folio", "indie"}} {
 		for _, theme := range themes {
 			for template, selectors := range contracts[kind] {
 				t.Run(kind+"/"+theme+"/"+template, func(t *testing.T) {
 					file := template
-					if kind == "site" && theme == "cactus" && file == "search.html" {
+					if kind == "site" && (theme == "cactus" || theme == "indie") && file == "search.html" {
 						file = "search_form.html" // shared by the home and search pages
 					}
 					path := filepath.Join("..", "resource", "themes", kind, theme, "templates", file)
@@ -88,7 +88,7 @@ func TestCactusHomeSecondaryContentPriority(t *testing.T) {
 }
 
 func TestSiteAccountNavigationContract(t *testing.T) {
-	for theme, file := range map[string]string{"cactus": "menu.html", "folio": "header.html"} {
+	for theme, file := range map[string]string{"cactus": "menu.html", "folio": "header.html", "indie": "menu.html"} {
 		content, err := os.ReadFile(filepath.Join("..", "resource", "themes", "site", theme, "templates", file))
 		if err != nil {
 			t.Fatal(err)
@@ -118,7 +118,7 @@ func TestSiteAccountNavigationContract(t *testing.T) {
 }
 
 func TestSiteDestructiveConfirmationStartsDisabled(t *testing.T) {
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		for file, selector := range map[string]string{"account_authorizations.html": "authorization-revoke", "account_oidc_clients.html": "oidc-client-delete"} {
 			t.Run(theme+"/"+selector, func(t *testing.T) {
 				content, err := os.ReadFile(filepath.Join("..", "resource", "themes", "site", theme, "templates", file))

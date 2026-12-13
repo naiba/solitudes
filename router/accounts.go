@@ -2,6 +2,7 @@ package router
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -52,17 +53,33 @@ func accountPage(writer http.ResponseWriter, httpRequest *http.Request) error {
 	}))
 }
 
+// usernamePattern is the handle accepted in /@username and
+// @username@domain: what every fediverse server can address.
+var usernamePattern = regexp.MustCompile("^[a-z0-9_]{1,30}$")
+
 func updateAccountProfile(writer http.ResponseWriter, httpRequest *http.Request) error {
 	account := currentAccount(writer, httpRequest)
 	nickname := strings.TrimSpace(formValue(httpRequest, "nickname"))
 	bio := strings.TrimSpace(formValue(httpRequest, "bio"))
+	username := strings.ToLower(strings.TrimSpace(formValue(httpRequest, "username")))
+	introduction := strings.TrimSpace(strings.ReplaceAll(formValue(httpRequest, "introduction"), "\r\n", "\n"))
+	links := strings.TrimSpace(strings.ReplaceAll(formValue(httpRequest, "links"), "\r\n", "\n"))
 	visible := formValue(httpRequest, "directory_visible")
-	if visible != "" && visible != "on" {
-		return newHTTPError(http.StatusBadRequest, "invalid reader circle preference")
+	federate := formValue(httpRequest, "federation_enabled")
+	if (visible != "" && visible != "on") || (federate != "" && federate != "on") {
+		return newHTTPError(http.StatusBadRequest, "invalid profile preference")
 	}
 	if nickname == "" || utf8.RuneCountInString(nickname) > 80 || utf8.RuneCountInString(bio) > 500 ||
-		strings.ContainsAny(nickname, "\r\n\x00") || strings.ContainsRune(bio, '\x00') {
+		strings.ContainsAny(nickname, "\r\n\x00") || strings.ContainsRune(bio, '\x00') ||
+		utf8.RuneCountInString(introduction) > 5000 || strings.ContainsRune(introduction, '\x00') {
 		return newHTTPError(http.StatusBadRequest, "invalid public profile")
+	}
+	if username != "" && !usernamePattern.MatchString(username) {
+		return newHTTPError(http.StatusBadRequest, "username must be 1–30 lowercase letters, digits or underscores")
+	}
+	linkLines := strings.Split(links, "\n")
+	if links != "" && (len(linkLines) > 10 || len(profileLinks(links)) != len(linkLines)) {
+		return newHTTPError(http.StatusBadRequest, "links must be up to 10 http(s) URLs, one per line")
 	}
 	err := solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
 		var stored model.Account
@@ -73,11 +90,30 @@ func updateAccountProfile(writer http.ResponseWriter, httpRequest *http.Request)
 		if stored.DisabledAt != nil {
 			return newHTTPError(http.StatusForbidden)
 		}
+		// A handle that followers already know is renamed, never removed:
+		// removing it would orphan the account's fediverse followers.
+		if username == "" && stored.Username != nil {
+			return newHTTPError(http.StatusBadRequest, "a username can be changed but not removed")
+		}
+		var newUsername *string
+		if username != "" {
+			newUsername = &username
+			var taken int64
+			if err := tx.Model(&model.Account{}).Where("username = ? AND id <> ?", username, stored.ID).Count(&taken).Error; err != nil {
+				return err
+			}
+			if taken > 0 {
+				return newHTTPError(http.StatusConflict, "this username is already taken")
+			}
+		}
 		// Compare locked database state, not a potentially stale browser session.
-		if stored.Nickname == nickname && stored.Bio == bio && stored.DirectoryHidden == (visible != "on") {
+		sameUsername := (stored.Username == nil && newUsername == nil) || (stored.Username != nil && newUsername != nil && *stored.Username == *newUsername)
+		if stored.Nickname == nickname && stored.Bio == bio && stored.DirectoryHidden == (visible != "on") && sameUsername &&
+			stored.Introduction == introduction && stored.Links == links && stored.FederationEnabled == (federate == "on") {
 			return nil
 		}
-		if err := tx.Model(&stored).Updates(map[string]interface{}{"nickname": nickname, "bio": bio, "directory_hidden": visible != "on"}).Error; err != nil {
+		if err := tx.Model(&stored).Updates(map[string]interface{}{"nickname": nickname, "bio": bio, "directory_hidden": visible != "on",
+			"username": newUsername, "introduction": introduction, "links": links, "federation_enabled": federate == "on"}).Error; err != nil {
 			return err
 		}
 		return auditMutation(writer, httpRequest, tx, "account.profile.update", account.ID, "", "")
@@ -86,6 +122,9 @@ func updateAccountProfile(writer http.ResponseWriter, httpRequest *http.Request)
 		return err
 	}
 	requestValue(httpRequest, "audit_recorded", true)
+	// Synchronous: it only queues deliveries. In a goroutine it read
+	// solitudes.System.DB after the handler returned and crashed with a nil DB.
+	announceProfileUpdate(account.ID)
 	return redirectResponse(writer, httpRequest, "/account?profile_updated=1", http.StatusSeeOther)
 }
 
