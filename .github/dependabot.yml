@@ -17,6 +17,10 @@ updates:
     ignore:
       - dependency-name: "jquery"
         update-types: ["version-update:semver-major"]
+      # Playwright 1.66 的 Chromium 下，Folio 主题有/无 Tailwind 时 /posts/ 的 H3 宽度差 2px，
+      # theme-contract 的“Folio 不依赖 Tailwind”断言失败；修好主题样式后再删掉这条
+      - dependency-name: "@playwright/test"
+        versions: [">=1.66.0"]
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
