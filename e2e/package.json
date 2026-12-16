@@ -5,7 +5,7 @@
   "devDependencies": {
     "@playwright/test": "^1.66.0",
     "@types/bun": "latest",
-    "jquery": "4.1.0",
+    "jquery": "3.7.1",
     "vditor": "4.0.1"
   },
   "peerDependencies": {

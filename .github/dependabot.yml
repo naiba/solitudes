@@ -13,6 +13,10 @@ updates:
   # e2e/ 只有 bun.lock：npm_and_yarn 生态无法更新它，每次都报 misconfigured_tooling
   - package-ecosystem: "bun"
     directory: "/e2e"
+    # e2e 用这里的 jquery 顶替后台模板从 CDN 加载的 jQuery 3.x；升到 4.x 测的就不是线上用的版本了
+    ignore:
+      - dependency-name: "jquery"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
