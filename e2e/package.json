@@ -3,9 +3,9 @@
   "type": "module",
   "private": true,
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.66.0",
     "@types/bun": "latest",
-    "jquery": "3.7.1",
+    "jquery": "4.1.0",
     "vditor": "4.0.1"
   },
   "peerDependencies": {
