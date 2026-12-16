@@ -10,7 +10,8 @@ updates:
         patterns:
           - "*"
 
-  - package-ecosystem: "npm"
+  # e2e/ 只有 bun.lock：npm_and_yarn 生态无法更新它，每次都报 misconfigured_tooling
+  - package-ecosystem: "bun"
     directory: "/e2e"
     schedule:
       interval: "weekly"
