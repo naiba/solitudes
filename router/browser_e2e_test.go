@@ -44,7 +44,9 @@ func newThemeBrowserDB(t *testing.T) *gorm.DB {
 		&model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.ExternalIdentity{},
 		&model.OIDCClient{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{},
 		&model.OIDCRefreshToken{}, &model.OIDCConsent{}, &model.DatabaseMigration{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{},
-		&model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.FediverseBlock{},
+		&model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.RemoteActor{},
+		// Sending and withdrawing replies use delivery history even without a worker.
+		&model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
 		&model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{},
 		&model.OutgoingCharge{}, &model.FormSubmission{}); err != nil {
 		t.Fatal(err)

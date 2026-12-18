@@ -3,6 +3,12 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 
+// App homepages use the outbound interstitial with padded URL-safe Base64.
+// OIDC protocol redirects still go directly to the registered callback.
+function externalLink(target: string) {
+  return '/r/go?url=' + Buffer.from(target).toString('base64').replaceAll('+', '-').replaceAll('/', '_');
+}
+
 async function capturePagination(page: Page, name: string) {
   if (!process.env.SOLITUDES_PAGINATION_SCREENSHOTS) return;
   const original=page.viewportSize();
@@ -1750,7 +1756,7 @@ test('registration delivers a verification email before a new reader can sign in
   await expect(page.getByTestId('oidc-application-name')).toHaveText('New reader application');
   await expect(page.getByTestId('oidc-application-description')).toContainText('Use the blog identity');
   await expect(page.getByTestId('oidc-application-owner')).toHaveAttribute('href', ownerProfile!);
-  await expect(page.getByTestId('oidc-application-homepage')).toHaveAttribute('href', 'https://reader.example.test/app');
+  await expect(page.getByTestId('oidc-application-homepage')).toHaveAttribute('href', externalLink('https://reader.example.test/app'));
   await expect(page.getByTestId('oidc-application-owner')).toHaveAttribute('target', '_blank');
   await expect(page.getByTestId('oidc-application-homepage')).toHaveAttribute('rel', /noopener noreferrer/);
   await page.getByTestId('auth-email').fill(email);
@@ -1762,7 +1768,7 @@ test('registration delivers a verification email before a new reader can sign in
   expect((await page.request.get(page.url())).headers()['cache-control']).toContain('no-store');
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
   await expect(page.getByTestId('oidc-application-owner')).toHaveAttribute('href', ownerProfile!);
-  await expect(page.getByTestId('oidc-application-homepage')).toHaveAttribute('href', 'https://reader.example.test/app');
+  await expect(page.getByTestId('oidc-application-homepage')).toHaveAttribute('href', externalLink('https://reader.example.test/app'));
   await expect(page.getByTestId('oidc-requested-scopes')).toContainText('Verify your blog identity');
   await page.getByTestId('oidc-consent-allow').click();
   const code = new URL(page.url()).searchParams.get('code');
@@ -3188,7 +3194,10 @@ test('standalone pages have their own layout, metadata and working comments', as
       const memberMessage = `Standalone member comment ${siteTheme} ${Date.now()}`;
       await page.getByTestId('comment-content').fill(memberMessage);
       await page.getByTestId('comment-submit').click();
-      await expect(page.locator('[id^="comment-"]').filter({hasText:memberMessage}).first().getByTestId('comment-role')).toHaveCount(0);
+      // A missing badge alone passes before the redirect to the new comment.
+      const posted = page.locator('[id^="comment-"]').filter({ hasText: memberMessage }).first();
+      await expect(posted).toBeVisible();
+      await expect(posted.getByTestId('comment-role')).toHaveCount(0);
     }
     if (role === 'admin') {
       await page.getByTestId('page-edit-link').click();
@@ -3987,7 +3996,8 @@ test('public profiles show only public activity and comments distinguish every i
   await page.getByTestId('comment-content').fill(memberUIMessage);
   await page.getByTestId('comment-submit').click();
   const memberUI = page.locator('[id^="comment-"]').filter({ hasText: memberUIMessage }).first();
-  // Registered readers carry no role label; authors and administrators do.
+  // Wait for the posted comment before checking the absence of a reader badge.
+  await expect(memberUI).toBeVisible();
   await expect(memberUI.getByTestId('comment-role')).toHaveCount(0);
   const postAs = async (message: string) => {
     const response = await page.request.post('/api/comment', {
@@ -4177,7 +4187,7 @@ test('ordinary readers can register their own OIDC app but cannot manage another
   await own.getByTestId('oidc-client-edit-form').locator('[name="homepage_url"]').fill('https://updated-reader.example.test/');
   await own.getByTestId('oidc-client-edit-save').click();
   await expect(page.locator('li').filter({ has: page.getByText(name, { exact: true }) })).toContainText('Application website');
-  await expect(page.locator('li').filter({ has: page.getByText(name, { exact: true }) }).locator('a[href="https://updated-reader.example.test/"]')).toBeVisible();
+  await expect(page.locator('li').filter({ has: page.getByText(name, { exact: true }) }).locator('a[href="' + externalLink('https://updated-reader.example.test/') + '"]')).toBeVisible();
   await page.locator('li').filter({ has: page.getByText(name, { exact: true }) }).getByTestId('oidc-client-disable').click();
   await expect(page.locator('li').filter({ has: page.getByText(name, { exact: true }) })).toContainText('(');
 });
@@ -4434,7 +4444,7 @@ for (const role of ['user', 'editor', 'admin'] as const) {
     await expect(page).toHaveURL(/\/login\?return_to=/);
     await expect(page.getByTestId('oidc-application-name')).toHaveText('Browser external app');
     await expect(page.getByTestId('oidc-application-owner')).toHaveAttribute('href', `/users/${process.env.E2E_ADMIN_ID}`);
-    await expect(page.getByTestId('oidc-application-homepage')).toHaveAttribute('href', 'https://client.example.test/');
+    await expect(page.getByTestId('oidc-application-homepage')).toHaveAttribute('href', externalLink('https://client.example.test/'));
     await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
     await page.getByTestId('auth-email').fill(email!);
     await page.getByTestId('auth-password').fill(readerPassword!);
@@ -4443,7 +4453,7 @@ for (const role of ['user', 'editor', 'admin'] as const) {
     await page.getByTestId('auth-submit').click();
     await expect(page).toHaveURL(/\/oidc\/consent\?authRequestID=/);
     await expect(page.getByTestId('oidc-application-owner')).toHaveAttribute('href', `/users/${process.env.E2E_ADMIN_ID}`);
-    await expect(page.getByTestId('oidc-application-homepage')).toHaveAttribute('href', 'https://client.example.test/');
+    await expect(page.getByTestId('oidc-application-homepage')).toHaveAttribute('href', externalLink('https://client.example.test/'));
     await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
     await expect(page.getByText('Browser external app', { exact: true })).toBeVisible();
     await page.getByTestId('oidc-consent-allow').click();
@@ -4905,8 +4915,10 @@ test('administrator moderates nicknames and bans accounts with active sessions',
     await expect(admin.getByTestId('user-profile-form')).toHaveCount(0);
     await page.goto('/account');
     await expect(page).toHaveURL(/\/login/);
-    await page.goto(profile!);
-    await expect(page.getByTestId('public-profile').locator('h1')).toHaveText('已封禁用户');
+    // Only administrators can see the ban. Public lookups hide the account.
+    expect((await page.goto(profile!))?.status()).toBe(404);
+    await expect(page.getByTestId('public-profile')).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('Reviewed nickname');
     await page.goto('/login');
     await page.getByTestId('auth-email').fill(email);
     await page.getByTestId('auth-password').fill(password);
@@ -5515,15 +5527,13 @@ test('comments are Markdown with a live preview, proxied images and no raw HTML'
   await expect(posted.locator('img')).toHaveAttribute('src', /^\/r\/img\?u=[A-Za-z0-9_-]+&s=[0-9a-f]+$/);
 });
 
-test('responses without a photo get a generated face on a visible backing', async ({ page }) => {
+test('responses without a photo use a local fallback on a visible backing', async ({ page }) => {
   await page.goto('/visual-long-article', { waitUntil: 'load' });
-  // Replies once showed no face when the source had no photo, while likes got
-  // a generated one; and in Cactus and Folio the backing colour was defined
-  // only on community pages, so generated faces had a transparent background.
+  // Replies and likes must never send remote actor URLs to an avatar service.
   for (const face of [page.getByTestId('webmention-avatar').first(), page.getByTestId('webmention-face').locator('img').first()]) {
-    await expect(face).toHaveAttribute('src', /api\.dicebear\.com/);
+    await expect(face).toHaveAttribute('src', '/logo.png');
     await expect(face).not.toHaveClass(/u-photo/);
-    expect(await face.evaluate(node => getComputedStyle(node).backgroundColor), 'generated faces sit on a backing').not.toBe('rgba(0, 0, 0, 0)');
+    expect(await face.evaluate(node => getComputedStyle(node).backgroundColor), 'fallback faces sit on a backing').not.toBe('rgba(0, 0, 0, 0)');
   }
   // The author box took its baseline from the avatar image, lifting the name
   // about 10px above the date beside it. A zero-height marker finds each
@@ -6238,7 +6248,11 @@ test('members follow other sites, reply, like and boost from the reading page', 
   }
   const indent = async (index: number) => entries.nth(index).evaluate(node => node.getBoundingClientRect().left);
   expect(await indent(1), 'an answer is indented under what it answers').toBeGreaterThan(await indent(0));
-  await expect(page.getByTestId('following-discussion-pending')).toHaveCount(0);
+  // Cached replies stay visible while the public thread awaits a fetch worker.
+  const pending = page.getByTestId('following-discussion-pending');
+  await expect(pending).toBeVisible();
+  await expect(pending).toHaveAttribute('role', 'status');
+  await expect(pending).toContainText('Fetching the discussion from the original site');
 
   // Answering Kai: the form names Kai, and the answer joins the thread under
   // Kai's reply. A short window lets the jump to the form scroll it to the top.
@@ -6363,9 +6377,8 @@ test('members read followers-only posts and answer private messages privately', 
   await expect(messages.first().getByTestId('remote-post-audience')).toHaveCount(0);
   await expect(messages.first().getByTestId('private-remove')).toBeVisible();
 
-  // The answer, written at the end of the conversation, goes to Kai only;
-  // the form says so.
-  await expect(page.getByTestId('private-conversation-form')).toContainText('Kai Remote');
+  // The send form identifies the sole recipient by their full federated address.
+  await expect(page.getByTestId('private-conversation-form')).toContainText('Sent to @kai@social.example only, never public.');
   await page.getByTestId('private-conversation-content').fill('It is the **Riverside** park.');
   await page.getByTestId('private-conversation-send').click();
   await expect(page).toHaveURL(new RegExp(conversationPath + '#m-[0-9a-f-]{36}$'));
@@ -6373,6 +6386,8 @@ test('members read followers-only posts and answer private messages privately', 
   await expect(sent.locator('strong')).toHaveText('Riverside');
   // It answers Kai's message, so it is also in the discussion of it.
   await page.goto('/following/posts/' + followingMessageID, { waitUntil: 'domcontentloaded' });
+  // Private discussions only receive delivered replies and never queue a public fetch.
+  await expect(page.getByTestId('following-discussion-pending')).toHaveCount(0);
   const mine = page.getByTestId('discussion-entry').filter({ hasText: 'Riverside' });
   await expect(mine.getByTestId('discussion-private')).toBeVisible();
   await expect(mine.locator('strong')).toHaveText('Riverside');
