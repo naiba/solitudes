@@ -12,7 +12,7 @@
   <div class="reader-circle-layout{{if gt .Data.page 1}} reader-circle-layout-single{{end}}">
   {{if eq .Data.page 1}}<section aria-labelledby="circle-feed-title" class="circle-feed"><div class="circle-section-heading"><h2 id="circle-feed-title">{{.Tr.T "recent_circle_activity"}}</h2><p class="circle-hint">{{.Tr.T "recent_circle_activity_hint"}}</p></div>
     {{if .Data.activity}}<ol class="circle-feed-list">{{range .Data.activity}}<li class="circle-feed-item" data-testid="reader-circle-activity">
-      <div class="circle-feed-byline"><a href="/users/{{.AccountID}}" data-testid="reader-circle-activity-author">{{.Nickname}}</a><span class="comment-role role-{{.Role}}">{{if eq .Role "admin"}}{{$.Tr.T "role_admin"}}{{else if eq .Role "editor"}}{{$.Tr.T "role_editor"}}{{else}}{{$.Tr.T "role_user"}}{{end}}</span><span class="circle-feed-kind">{{if eq .Kind "comment"}}{{$.Tr.T "circle_commented"}}{{else}}{{$.Tr.T "circle_published"}}{{end}}</span><time datetime="{{iso8601 .HappenedAt}}">{{tf .HappenedAt ($.Tr.T "date_format")}}</time></div>
+      <div class="circle-feed-byline"><a href="{{profilePath .}}" data-testid="reader-circle-activity-author">{{.Nickname}}</a>{{if ne .Role "user"}}<span class="comment-role role-{{.Role}}">{{if eq .Role "admin"}}{{$.Tr.T "role_admin"}}{{else if eq .Role "editor"}}{{$.Tr.T "role_editor"}}{{end}}</span>{{end}}<span class="circle-feed-kind">{{if eq .Kind "comment"}}{{$.Tr.T "circle_commented"}}{{else}}{{$.Tr.T "circle_published"}}{{end}}</span><time datetime="{{iso8601 .HappenedAt}}">{{tf .HappenedAt ($.Tr.T "date_format")}}</time></div>
       <a class="circle-feed-title" href="/{{pathEscape .ArticleSlug}}{{if eq .Kind "comment"}}?thread={{.CommentID}}#comment-{{.CommentID}}{{end}}" data-testid="reader-circle-activity-link">{{noteTitle .ArticleTitle ($.Tr.T "date_format")}}</a>
       {{if .Excerpt}}<p class="circle-feed-excerpt">{{.Excerpt}}</p>{{end}}
     </li>{{end}}</ol>{{else}}<p>{{.Tr.T "active_readers_empty"}}</p>{{end}}
@@ -22,9 +22,9 @@
     <ul class="reader-cards">{{range .Data.active}}{{template "site/reader_circle_member" (dict "member" . "kind" "active" "Tr" $.Tr)}}{{end}}</ul>
   </section>{{end}}
   {{/* Members already listed as active are not repeated here, so on the first page this list can be empty. */}}
-  {{if or .Data.latest .Data.previous .Data.more (not .Data.active)}}<section aria-labelledby="circle-new-title"><div class="circle-section-heading"><h2 id="circle-new-title">{{.Tr.T "new_readers"}}</h2><p class="circle-hint">{{.Tr.T "reader_circle_home_intro"}}</p></div>
+  {{if or .Data.latest .Data.navigation.Previous .Data.navigation.Next (not .Data.active)}}<section aria-labelledby="circle-new-title"><div class="circle-section-heading"><h2 id="circle-new-title">{{.Tr.T "new_readers"}}</h2><p class="circle-hint">{{.Tr.T "reader_circle_home_intro"}}</p></div>
     {{if .Data.latest}}<ul class="reader-cards">{{range .Data.latest}}{{template "site/reader_circle_member" (dict "member" . "kind" "latest" "Tr" $.Tr)}}{{end}}</ul>{{else if not .Data.active}}<p>{{.Tr.T "reader_circle_empty"}}</p>{{end}}
-    {{if or .Data.previous .Data.more}}<nav class="circle-pagination" aria-label="{{.Tr.T "new_readers"}}">{{if .Data.previous}}<a data-testid="pagination-previous" rel="prev" href="?page={{add .Data.page -1}}">{{.Tr.T "previous_page"}}</a>{{end}}<span aria-current="page">{{.Tr.T "page_number" (int2str .Data.page)}}</span>{{if .Data.more}}<a data-testid="pagination-next" rel="next" href="?page={{add .Data.page 1}}">{{.Tr.T "next_page"}}</a>{{end}}</nav>{{end}}
+    {{template "site/pagination" (dict "nav" .Data.navigation "tr" .Tr "class" "circle-pagination" "label" (.Tr.T "new_readers"))}}
   </section>{{end}}
   </div>
   </div>
@@ -34,8 +34,8 @@
 {{define "site/reader_circle_member"}}<li class="reader-card" data-testid="reader-circle-{{.kind}}">
   <img class="reader-avatar" src="{{generatedAvatarURL .member.ID}}" alt="" width="40" height="40" loading="lazy">
   <div class="reader-card-body">
-    <div class="reader-card-head"><a class="reader-card-name" href="/users/{{.member.ID}}" data-testid="reader-circle-member">{{.member.Nickname}}</a><span class="comment-role role-{{.member.Role}}">{{if eq .member.Role "admin"}}{{.Tr.T "role_admin"}}{{else if eq .member.Role "editor"}}{{.Tr.T "role_editor"}}{{else}}{{.Tr.T "role_user"}}{{end}}</span></div>
-    {{if .member.Bio}}<p data-testid="reader-circle-bio">{{profileBio .member.Bio}}</p>{{end}}
+    <div class="reader-card-head"><a class="reader-card-name" href="{{profilePath .member}}" data-testid="reader-circle-member">{{.member.Nickname}}</a>{{if ne .member.Role "user"}}<span class="comment-role role-{{.member.Role}}">{{if eq .member.Role "admin"}}{{.Tr.T "role_admin"}}{{else if eq .member.Role "editor"}}{{.Tr.T "role_editor"}}{{end}}</span>{{end}}</div>
+    {{if .member.Bio}}<p data-testid="reader-circle-bio">{{bioSummary .member.Bio}}</p>{{end}}
     {{if eq .kind "latest"}}<small>{{.Tr.T "joined_at"}} <time datetime="{{iso8601 .member.CreatedAt}}">{{tf .member.CreatedAt (.Tr.T "date_format")}}</time></small>{{end}}
   </div>
 </li>{{end}}

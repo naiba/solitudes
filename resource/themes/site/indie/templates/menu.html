@@ -1,0 +1,38 @@
+{{define "site/menu"}}
+{{/* Two bands, as on a personal homepage: the name of the site with a few
+     small links about it, then the sections of the site on a tinted band. The
+     band wraps on narrow screens; there is no menu button to find. */}}
+<header class="site-header" id="header">
+    <div class="site-header-inner">
+        <a class="site-name" href="/">{{.Conf.Site.SpaceName}}</a>
+        <nav class="site-meta-links" aria-label="{{.Tr.T "about_site"}}">
+            {{range index .Theme "indie.topmenus"}}<a href="{{.link}}"{{if .black}} target="_blank" rel="noopener noreferrer"{{end}}{{if or (eq .link $.Path) (eq (printf "%s/" .link) $.Path)}} aria-current="page"{{end}}>{{template "site/menu_icon" .}}{{.name}}</a>{{end}}
+            {{if ne .Path "/search/"}}<form class="header-search" action="/search/" method="get" role="search">
+                <label for="header-search-input" class="sr-only">{{.Tr.T "search"}}</label>
+                <input id="header-search-input" name="w" type="search" placeholder="{{.Tr.T "search"}}" autocomplete="off" data-testid="header-search-input">
+                <button type="submit" class="sr-only" data-testid="header-search-submit">{{.Tr.T "search"}}</button>
+            </form>{{end}}
+            {{/* One control for the colour scheme, in the header beside search: in
+                 the footer its three words read like more footer links.
+                 The icons are inline SVG. Text glyphs (◐ ☀ ☾) are missing from
+                 the page font, and the fallback font drew them about 3px above
+                 the centre of the circle. */}}
+            <button type="button" class="theme-cycle" data-testid="site-theme-toggle" data-theme-cycle aria-label="{{.Tr.T "toggle_theme"}}" title="{{.Tr.T "toggle_theme"}}" data-theme-label="{{.Tr.T "toggle_theme"}}" data-theme-auto="{{.Tr.T "theme_auto"}}" data-theme-light="{{.Tr.T "theme_light"}}" data-theme-dark="{{.Tr.T "theme_dark"}}"><svg class="theme-cycle-icon theme-cycle-icon-auto" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg><svg class="theme-cycle-icon theme-cycle-icon-light" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.28 5.28l1.42 1.42M17.3 17.3l1.42 1.42M5.28 18.72l1.42-1.42M17.3 6.7l1.42-1.42"/></svg><svg class="theme-cycle-icon theme-cycle-icon-dark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></svg></button>
+        </nav>
+    </div>
+    <nav class="site-nav" id="nav" aria-label="{{.Tr.T "menu"}}">
+        <ul class="site-header-inner">
+            {{range index .Theme "indie.headermenus"}}
+            <li>{{template "site/menu_icon" .}}<a href="{{.link}}"{{if .black}} target="_blank" rel="noopener noreferrer"{{end}}{{if or (eq .link $.Path) (eq (printf "%s/" .link) $.Path)}} aria-current="page"{{end}}><span class="site-nav-label">{{.name}}</span></a></li>
+            {{end}}
+            <li><span class="site-nav-icon" aria-hidden="true">👋</span><a href="/readers/" data-testid="site-reader-circle-nav"{{if eq .Path "/readers/"}} aria-current="page"{{end}}><span class="site-nav-label">{{.Tr.T "reader_circle"}}</span></a></li>
+            <li><span class="site-nav-icon" aria-hidden="true">{{if .Account}}🪪{{else}}🔑{{end}}</span><a href="{{if .Account}}/account{{else}}/login{{end}}" data-testid="site-account-nav"{{if or (eq .Path "/account") (eq .Path "/login")}} aria-current="page"{{end}}><span class="site-nav-label">{{if .Account}}{{.Tr.T "my_account"}}{{else}}{{.Tr.T "sign_in"}}{{end}}</span></a></li>
+        </ul>
+    </nav>
+</header>
+{{end}}
+
+{{/* A menu icon is an emoji in this theme, set before its link as on the
+     reference site: the underline and the filled current tab mark the words only. Font Awesome class names, which
+     the other themes use, are still honoured when a site carries them over. */}}
+{{define "site/menu_icon"}}{{if .icon}}{{if hasPrefix .icon "fa"}}<i class="site-nav-icon {{.icon}}" aria-hidden="true"></i>{{else}}<span class="site-nav-icon" aria-hidden="true">{{.icon}}</span>{{end}}{{end}}{{end}}

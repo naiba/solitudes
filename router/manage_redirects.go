@@ -74,7 +74,7 @@ func redirectManagement(writer http.ResponseWriter, httpRequest *http.Request) e
 	writer.Header().Set("Cache-Control", "private, no-store")
 	return renderPage(writer, httpRequest, http.StatusOK, "admin/redirects", injectSiteData(writer, httpRequest, viewData{
 		"title": tr.T("manage_redirects"), "noindex": true, "rules": rules, "q": q, "total": total,
-		"navigation": pageNavigationFor(writer, httpRequest, "page", page, int64(page*redirectPageSize) < total, ""),
+		"navigation": countedNavigation(writer, httpRequest, "page", page, total, redirectPageSize, ""),
 	}))
 }
 

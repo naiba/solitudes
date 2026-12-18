@@ -1,9 +1,23 @@
 {{define "admin/pagination"}}
-{{if or .nav.Previous .nav.Next}}
+{{$jump := false}}{{if .nav.TotalPage}}{{$jump = gt .nav.TotalPage 1}}{{end}}
+{{if or .nav.Previous .nav.Next $jump}}
 <nav class="list-pagination" data-testid="pagination" aria-label="{{.tr.T "page_number" (int2str .nav.Page)}}">
 {{if .nav.Previous}}<a href="{{.nav.Previous}}" rel="prev" data-testid="pagination-previous">{{.tr.T "previous_page"}}</a>{{end}}
-<span aria-current="page">{{.tr.T "page_number" (int2str .nav.Page)}}</span>
+<span aria-current="page">{{if $jump}}{{.tr.T "page_of" (int2str .nav.Page) (int2str .nav.TotalPage)}}{{else}}{{.tr.T "page_number" (int2str .nav.Page)}}{{end}}</span>
 {{if .nav.Next}}<a href="{{.nav.Next}}" rel="next" data-testid="pagination-next">{{.tr.T "next_page"}}</a>{{end}}
+{{template "admin/page_jump" .}}
 </nav>
 {{end}}
+{{end}}
+
+{{define "admin/page_jump"}}
+{{/* Jump to any page of a counted list. A plain GET form: the other query
+     parameters ride along as hidden fields, so filters and searches stay. */}}
+{{if .nav.TotalPage}}{{if gt .nav.TotalPage 1}}
+<form class="admin-page-jump" method="get" action="{{.nav.JumpAction}}" data-testid="pagination-jump">
+{{range .nav.JumpKeep}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+<input class="form-control" name="{{.nav.JumpKey}}" type="number" inputmode="numeric" min="1" max="{{.nav.TotalPage}}" value="{{.nav.Page}}" required aria-label="{{.tr.T "page_jump_label"}}" data-testid="pagination-jump-input">
+<button type="submit" class="admin-button compact">{{.tr.T "go_to_page"}}</button>
+</form>
+{{end}}{{end}}
 {{end}}

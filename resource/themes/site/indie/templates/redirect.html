@@ -1,0 +1,81 @@
+{{define "site/redirect"}}
+{{template "site/header" .}}
+{{template "site/menu" .}}
+<main id="main-content" class="redirect-page" tabindex="-1">
+    <header class="page-heading">
+        <h1 class="page-title page-title-redirect">{{.Data.title}}</h1>
+    </header>
+    <div id="redirect-container">
+        <p class="page-summary">{{.Data.msg}}</p>
+        <p id="target-url"></p>
+        <p><a id="continue-link" href="#" rel="noopener noreferrer">{{.Data.continue_text}}</a></p>
+        <p id="countdown"></p>
+    </div>
+</main>
+<script>
+    (function () {
+        var params = new URLSearchParams(window.location.search);
+        var encodedUrl = params.get('url');
+
+        if (!encodedUrl) {
+            document.getElementById('redirect-container').innerHTML = '<p>{{.Data.error_no_url}}</p>';
+            return;
+        }
+
+        try {
+            // externalLink encodes the address as UTF-8 bytes. atob gives one
+            // character per byte, which garbled any address with other than ASCII
+            // characters (a Chinese path went to the wrong page, a Chinese domain
+            // was refused as invalid): the bytes are decoded as UTF-8.
+            var bytes = Uint8Array.from(atob(encodedUrl.replace(/-/g, '+').replace(/_/g, '/')), function (character) { return character.charCodeAt(0); });
+            var targetUrl = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+
+            var url = new URL(targetUrl);
+            if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+                throw new Error('Invalid protocol');
+            }
+
+            var targetCode = document.createElement('code');
+            // Bidirectional controls reorder what follows them, and an
+            // address could read as another: they are shown as their code.
+            var shown = targetUrl.replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, function (character) { return encodeURIComponent(character); });
+            targetCode.textContent = shown;
+            document.getElementById('target-url').replaceChildren(targetCode);
+            // The server it goes to is shown after the address when the
+            // address may read as another: a domain written in other than
+            // ASCII may imitate another (a Cyrillic letter for a Latin one),
+            // a user name before it ("https://trusted.example@evil.example")
+            // reads as the server, and reordered text misleads.
+            if (/(^|\.)xn--/i.test(url.hostname) || url.username || url.password || shown !== targetUrl) {
+                var hostCode = document.createElement('code');
+                hostCode.className = 'target-host';
+                hostCode.textContent = url.host;
+                document.getElementById('target-url').append(' (', hostCode, ')');
+            }
+
+            var continueLink = document.getElementById('continue-link');
+            continueLink.href = targetUrl;
+
+            var countdown = 5;
+            var countdownEl = document.getElementById('countdown');
+            var updateCountdown = function () {
+                countdownEl.textContent = '{{.Data.auto_redirect}} ' + countdown + ' {{.Data.seconds}}';
+            };
+            updateCountdown();
+            var timer = setInterval(function () {
+                countdown--;
+                if (countdown <= 0) {
+                    clearInterval(timer);
+                    window.location.href = targetUrl;
+                } else {
+                    updateCountdown();
+                }
+            }, 1000);
+
+        } catch (e) {
+            document.getElementById('redirect-container').innerHTML = '<p>{{.Data.error_invalid_url}}</p>';
+        }
+    })();
+</script>
+{{template "site/footer" .}}
+{{end}}

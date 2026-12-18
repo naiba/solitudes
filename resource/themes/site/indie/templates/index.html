@@ -1,0 +1,97 @@
+{{define "site/index"}}
+{{/* Article slugs are single URL path segments, not query strings or fragments. */}}
+{{template "site/header" .}}
+{{$topics := .Queries.Articles "newest" 5 "tag" "Topic"}}
+{{$articles := .Queries.Articles "newest" 5 "without_tag" "Topic"}}
+{{$readers := .Queries.Users "newest" 8}}
+{{$comments := .Queries.RecentComments 6}}
+{{/* html/template escapes JSON strings; manual escaping would double-encode names. */}}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "name": "{{.Conf.Site.SpaceName}}",
+      "url": "https://{{.Conf.Site.Domain}}/",
+      "description": "{{.Desc}}",
+      "potentialAction": {
+        "@type": "SearchAction",
+        "target": {
+          "@type": "EntryPoint",
+          "urlTemplate": "https://{{.Conf.Site.Domain}}/search/?w={search_term_string}"
+        },
+        "query-input": "required name=search_term_string"
+      }
+    },
+    {
+      "@type": "Organization",
+      "name": "{{.Conf.Site.SpaceName}}",
+      "url": "https://{{.Conf.Site.Domain}}/"
+    }
+  ]
+}
+</script>
+{{template "site/menu" .}}
+{{/* The home page is one column of "Recent …" sections, each headed by a
+     title with its own anchor: who lives here, then what they wrote, then
+     what readers said. Nothing runs beside anything else. As on the
+     reference site, the link in each title leads to the full list; no
+     section ends with a separate "all …" or "view more" line. */}}
+<main id="main-content" class="home h-feed">
+  <h1 class="sr-only p-name">{{.Conf.Site.SpaceName}}</h1>
+{{ $top := index .Theme "indie.hometopcontent" }}
+{{if $top}}
+{{/* The home page belongs to a multi-author site: the owner's introduction
+     describes the site. It is not a person's h-card, and it has no default
+     text, so a fresh site never speaks as one author. */}}
+<section class="home-intro" data-testid="home-top-content">
+  <div class="home-intro-text" data-author-markdown>{{(md "home-top" (printf "%s" $top))|unsafe}}</div>
+</section>
+{{end}}
+  <section class="home-section home-articles-section" id="recent-articles" aria-labelledby="recent-articles-title">
+    <h2 class="section-title" id="recent-articles-title">{{(.Tr.T "recent_section" (printf `<a href="/posts/">%s</a>` (.Tr.T "section_articles")))|unsafe}} <a class="section-anchor" href="#recent-articles" aria-hidden="true" tabindex="-1">#</a></h2>
+    <ul class="post-list stream">
+      {{range $articles}}{{template "site/article_list_entry" (dict "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries "full" true)}}{{else}}<li class="post-item"><p>{{.Tr.T "no_article"}}</p></li>{{end}}
+    </ul>
+  </section>
+  {{if $topics}}
+  <section class="home-section home-topics-section" id="recent-notes" aria-labelledby="recent-notes-title">
+    <h2 class="section-title" id="recent-notes-title">{{(.Tr.T "recent_section" (printf `<a href="/tags/Topic/">%s</a>` (.Tr.T "section_notes")))|unsafe}} <a class="section-anchor" href="#recent-notes" aria-hidden="true" tabindex="-1">#</a></h2>
+    <ul class="post-list stream">{{range $topics}}{{template "site/article_list_entry" (dict "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}{{end}}</ul>
+  </section>
+  {{end}}
+  {{$pool := .Queries.Articles "reads" 10 "without_tag" "Topic" "template" "1"}}
+  {{$picks := randomIndices (len $pool) 3}}
+  {{if $picks}}
+  <section class="home-section home-most-read-section" id="recommended" aria-labelledby="recommended-title">
+    <h2 class="section-title" id="recommended-title">{{.Tr.T "recommended_reading"}} <a class="section-anchor" href="#recommended" aria-hidden="true" tabindex="-1">#</a></h2>
+    <ul class="post-list stream">{{range $picks}}{{template "site/article_list_entry" (dict "article" (index $pool .) "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}{{end}}</ul>
+  </section>
+  {{end}}
+  {{if $comments}}
+  <section class="home-section home-comments" id="recent-comments" data-testid="home-recent-comments" aria-labelledby="recent-comments-title">
+    <h2 class="section-title" id="recent-comments-title">{{.Tr.T "recent_section" (.Tr.T "section_comments")}} <a class="section-anchor" href="#recent-comments" aria-hidden="true" tabindex="-1">#</a></h2>
+    {{/* Name fediverse replies as such: without that branch they fell through
+         to "guest". */}}
+    <ul class="response-list home-comments-list" role="list">{{range $comments}}<li class="response" data-testid="home-recent-comment">
+      <p class="response-byline">{{if .AccountID}}<a class="response-author" href="{{profilePath .}}" data-testid="home-comment-author">{{.Nickname}}</a>{{else}}<span class="response-author">{{.Nickname}}</span>{{end}}{{if ne .Role "user"}}<span class="comment-role role-{{.Role}}">{{if eq .Role "admin"}}{{$.Tr.T "role_admin"}}{{else if eq .Role "editor"}}{{$.Tr.T "role_editor"}}{{else if eq .Role "fediverse"}}{{$.Tr.T "role_fediverse"}}{{else}}{{$.Tr.T "role_guest"}}{{end}}</span>{{end}}<time datetime="{{iso8601 .CreatedAt}}" title="{{tf .CreatedAt ($.Tr.T "date_format")}}">{{tf .CreatedAt "2006-01-02"}}</time></p>
+      <p class="response-text"><a href="/{{pathEscape .ArticleSlug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="home-comment-link">{{clip (commentText .Content .Markdown) 200}}</a></p>
+      <p class="response-context">{{$.Tr.T "comment_on"}} <a href="/{{pathEscape .ArticleSlug}}">{{noteTitle .ArticleTitle ($.Tr.T "date_format")}}</a></p>
+    </li>{{end}}</ul>
+  </section>
+  {{end}}
+  <section class="home-section reader-circle-home" id="readers" data-testid="reader-circle-home" aria-labelledby="readers-title">
+    <h2 class="section-title" id="readers-title"><a href="/readers/" data-testid="reader-circle-more">{{.Tr.T "reader_circle"}}</a> <a class="section-anchor" href="#readers" aria-hidden="true" tabindex="-1">#</a></h2>
+    <p>{{.Tr.T "reader_circle_home_intro"}}</p>
+    {{if $readers}}<ul class="reader-home-list">{{range $readers}}<li><img src="{{generatedAvatarURL .ID}}" alt="" width="24" height="24" loading="lazy"><a href="{{profilePath .}}" data-testid="reader-circle-member" title="{{.Nickname}}">{{.Nickname}}</a>{{if ne .Role "user"}}<span class="comment-role role-{{.Role}}">{{if eq .Role "admin"}}{{$.Tr.T "role_admin"}}{{else if eq .Role "editor"}}{{$.Tr.T "role_editor"}}{{end}}</span>{{end}}</li>{{end}}</ul>{{else}}<p>{{.Tr.T "reader_circle_empty"}}</p>{{end}}
+  </section>
+{{ $bottom := index .Theme "indie.homebottomcontent" }}
+{{if $bottom}}
+<section class="home-section home-bottom" data-author-markdown>
+  {{(md "home-bottom" (printf "%s" $bottom))|unsafe}}
+</section>
+{{end}}
+</main>
+{{template "site/footer" .}}
+{{end}}

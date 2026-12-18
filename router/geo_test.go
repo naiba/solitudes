@@ -50,8 +50,8 @@ func TestRedirectPageNeverReflectsRequestTarget(t *testing.T) {
 	t.Cleanup(func() { solitudes.System = previous; translator.Trans = translations })
 	config := &model.Config{}
 	config.Site.Domain = "blog.test"
-	solitudes.System = &solitudes.SysVariable{Config: config}
-	for _, theme := range []string{"cactus", "folio"} {
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(config)
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		translator.Reload(theme, "default")
 		engine := html.New("resource/themes/site/"+theme+"/templates", ".html")
 		setFuncMap(engine)

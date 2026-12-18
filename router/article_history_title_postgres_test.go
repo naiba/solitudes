@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -17,7 +19,9 @@ import (
 
 func TestPostgresPublishSnapshotsTitleWithContent(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}); err != nil {
+	// A save queues its Webmentions with it (see articleChangeWork): their
+	// tables are part of saving.
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.SentWebmention{}, &model.OutgoingWebmention{}); err != nil {
 		t.Fatal(err)
 	}
 	index, err := bleve.NewMemOnly(bleve.NewIndexMapping())
@@ -27,7 +31,7 @@ func TestPostgresPublishSnapshotsTitleWithContent(t *testing.T) {
 	t.Cleanup(func() { _ = index.Close() })
 	previous := solitudes.System
 	t.Cleanup(func() { solitudes.System = previous })
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: &model.Config{}, Search: index}
+	solitudes.System = (&solitudes.SysVariable{DB: db, Search: index}).WithConfig(&model.Config{})
 	owner := model.Account{Email: "revision-editor@example.test", Role: model.RoleEditor}
 	admin := model.Account{Email: "revision-admin@example.test", Role: model.RoleAdmin}
 	reader := model.Account{Email: "revision-reader@example.test", Role: model.RoleUser}
@@ -156,7 +160,7 @@ func TestPostgresHistoryTitleMigrationDoesNotInventOldTitles(t *testing.T) {
 
 func TestPostgresHistoricalTitleRenderingAndMissingTitle(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	a := model.Article{Title: "Latest title", Slug: "history-titles", Content: "Current body", TemplateID: solitudes.ArticleTemplateID, Version: 3}
@@ -177,10 +181,10 @@ func TestPostgresHistoricalTitleRenderingAndMissingTitle(t *testing.T) {
 	t.Cleanup(func() {
 		solitudes.System, globalDynamicEngine.engine, translator.Trans = previous, engine, translations
 	})
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		cfg := &model.Config{}
 		cfg.Site.Theme, cfg.Admin.Theme = theme, "default"
-		solitudes.System = &solitudes.SysVariable{DB: db, Config: cfg}
+		solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(cfg)
 		if err := LoadTemplates(); err != nil {
 			t.Fatal(err)
 		}

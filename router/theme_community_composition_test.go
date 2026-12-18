@@ -3,8 +3,10 @@ package router
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/PuerkitoBio/goquery"
 	html "github.com/gofiber/template/html/v2"
@@ -61,6 +63,13 @@ func (q communityFixtureQueries) RecentComments(count int) []publicComment {
 	for i := 0; i < min(count, q.comments); i++ {
 		rows = append(rows, publicComment{ID: fmt.Sprintf("comment-%d", i), Nickname: "Reader", Content: "Comment", ArticleSlug: "newest-0", ArticleTitle: "newest 0"})
 	}
+	// The first comment is by a member with a username, the second by one
+	// without: their links are /@username and /users/ID.
+	if len(rows) > 1 {
+		username := "reader_one"
+		rows[0].AccountID, rows[0].Username = "reader-id", &username
+		rows[1].AccountID = "member-id"
+	}
 	return rows
 }
 
@@ -74,7 +83,7 @@ func TestSiteThemeCommunityComposition(t *testing.T) {
 	t.Cleanup(func() { translator.Trans, solitudes.System = previousTranslations, previousSystem })
 	conf := &model.Config{}
 	conf.Site.Domain = "example.test"
-	solitudes.System = &solitudes.SysVariable{Config: conf}
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(conf)
 
 	count := func(t *testing.T, doc *goquery.Document, selector string, want int) {
 		t.Helper()
@@ -89,7 +98,7 @@ func TestSiteThemeCommunityComposition(t *testing.T) {
 		}
 		return rows
 	}
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			translator.Reload(theme, "default")
 			catalog, _ := translator.Trans.GetTranslator("en")
@@ -116,6 +125,10 @@ func TestSiteThemeCommunityComposition(t *testing.T) {
 			t.Run("home", func(t *testing.T) {
 				busy := render(t, "index", communityFixtureQueries{articles: 40, topics: 9, comments: 40}, viewData{})
 				quiet := render(t, "index", communityFixtureQueries{articles: 40, comments: 40}, viewData{})
+				authors := busy.Find(`[data-testid="home-comment-author"]`)
+				if authors.Eq(0).AttrOr("href", "") != "/@reader_one" || authors.Eq(1).AttrOr("href", "") != "/users/member-id" {
+					t.Errorf("comment author links: %q, %q", authors.Eq(0).AttrOr("href", ""), authors.Eq(1).AttrOr("href", ""))
+				}
 				if theme == "cactus" {
 					// The comments are the elastic list of the side column: one list,
 					// more rows than usually fit, shown as far as the main column reaches.
@@ -126,6 +139,18 @@ func TestSiteThemeCommunityComposition(t *testing.T) {
 					// Without topics the writing log takes their place.
 					count(t, quiet, `.home-articles-section [data-testid="article-list-link"]`, 10)
 					count(t, quiet, `.home-topics-section`, 0)
+					return
+				}
+				if theme == "indie" {
+					// One column of "Recent …" sections, nothing beside anything else.
+					count(t, busy, `.home > .home-section`, 5)
+					count(t, busy, `.home-articles-section [data-testid="article-list-link"]`, 5)
+					count(t, busy, `.home-topics-section [data-testid="topic-entry"]`, 5)
+					count(t, busy, `.home-comments [data-testid="home-recent-comment"]`, 6)
+					count(t, busy, `.reader-circle-home [data-testid="reader-circle-member"]`, 8)
+					count(t, busy, `.fill-rows, [class*="grid"], [class*="side"]`, 0)
+					count(t, quiet, `.home-topics-section`, 0)
+					count(t, quiet, `.home > .home-section`, 4)
 					return
 				}
 				// Departments stack down the page; each fills whole rows of its own grid.
@@ -145,21 +170,27 @@ func TestSiteThemeCommunityComposition(t *testing.T) {
 					events = append(events, readerCircleActivity{AccountID: "member", Nickname: "Member", Role: model.RoleUser, Kind: "article",
 						ArticleSlug: fmt.Sprintf("story-%d", i), ArticleTitle: fmt.Sprintf("Story %d", i), HappenedAt: time.Unix(int64(i), 0)})
 				}
-				full := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "activity": events, "active": members("Active", 3), "latest": members("New", 4)})
+				username := "member_zero"
+				events[0].Username = &username
+				full := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "navigation": pageNavigation{Page: 1}, "activity": events, "active": members("Active", 3), "latest": members("New", 4)})
+				eventAuthors := full.Find(`[data-testid="reader-circle-activity-author"]`)
+				if eventAuthors.Eq(0).AttrOr("href", "") != "/@member_zero" || eventAuthors.Eq(1).AttrOr("href", "") != "/users/member" {
+					t.Errorf("activity author links: %q, %q", eventAuthors.Eq(0).AttrOr("href", ""), eventAuthors.Eq(1).AttrOr("href", ""))
+				}
 				count(t, full, `[data-testid="reader-circle-activity"]`, readerCircleFeedSize)
 				count(t, full, `[data-testid="reader-circle-active"]`, 3)
 				count(t, full, `[data-testid="reader-circle-latest"]`, 4)
 				count(t, full, `.fill-rows`, 0)
 				// Everyone is already listed as active: no empty "new faces" heading.
-				onlyActive := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "activity": events, "active": members("Active", 3)})
+				onlyActive := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "navigation": pageNavigation{Page: 1}, "activity": events, "active": members("Active", 3)})
 				count(t, onlyActive, `#circle-new-title`, 0)
 				count(t, onlyActive, `#circle-active-title`, 1)
 				// ...unless there are further pages of newcomers to reach.
-				paged := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "activity": events, "active": members("Active", 3), "more": true})
+				paged := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "navigation": pageNavigation{Page: 1, Next: "/readers/?page=2", TotalPage: 2}, "activity": events, "active": members("Active", 3)})
 				count(t, paged, `#circle-new-title`, 1)
 				count(t, paged, `[data-testid="pagination-next"]`, 1)
 				// An empty circle still invites the first member.
-				empty := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1})
+				empty := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "navigation": pageNavigation{Page: 1}})
 				count(t, empty, `#circle-new-title`, 1)
 				count(t, empty, `[data-testid="reader-circle-latest"]`, 0)
 			})
@@ -168,7 +199,7 @@ func TestSiteThemeCommunityComposition(t *testing.T) {
 				story := &model.Article{ID: "story", Slug: "story", Title: "Story"}
 				comment := &model.Comment{ID: "comment", Article: story, Content: "What the member wrote"}
 				doc := render(t, "user_profile", communityFixtureQueries{}, viewData{"profile": model.Account{Nickname: "Reader"},
-					"articles": []*model.Article{story}, "comments": []*model.Comment{comment}, "articles_page": 1, "comments_page": 1})
+					"articles": []*model.Article{story}, "comments": []*model.Comment{comment}, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}})
 				// On a member's page their own words come before the article they answered.
 				reply := doc.Find(`[data-testid="public-profile-comment"]`)
 				if reply.Length() != 1 || reply.NextAllFiltered(`:has([data-testid="public-profile-comment-article"]), [data-testid="public-profile-comment-article"]`).Length() != 1 {
@@ -176,6 +207,14 @@ func TestSiteThemeCommunityComposition(t *testing.T) {
 				}
 				count(t, doc, `#profile-articles [data-testid="public-profile-article"]`, 1)
 				count(t, doc, `#profile-comments [data-testid="public-profile-comment-article"]`, 1)
+				// A long comment is cut before it reaches the page, and an
+				// image in it is marked as one.
+				long := &model.Comment{ID: "long", Article: story, Markdown: true, Content: "![a puppy](https://img.example/p.png) " + strings.Repeat("word ", 400)}
+				excerpt := render(t, "user_profile", communityFixtureQueries{}, viewData{"profile": model.Account{Nickname: "Reader"},
+					"comments": []*model.Comment{long}, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}}).Find(`[data-testid="public-profile-comment"]`).Text()
+				if utf8.RuneCountInString(excerpt) > 300 || !strings.HasSuffix(excerpt, "…") || !strings.HasPrefix(excerpt, "🖼 a puppy word") {
+					t.Errorf("long comment excerpt (%d characters): %.60q", utf8.RuneCountInString(excerpt), excerpt)
+				}
 			})
 		})
 	}

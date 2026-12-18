@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -26,7 +28,7 @@ func TestPostgresSitemapOnlyIncludesPublicURLsAndEscapesXML(t *testing.T) {
 	t.Cleanup(func() { solitudes.System = previous })
 	config := &model.Config{}
 	config.Site.Domain = "community.example"
-	solitudes.System = &solitudes.SysVariable{Config: config, DB: db}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(config)
 	created := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
 	public := model.Article{Title: "Public", Slug: "public&story", RawTags: "Reading & writing,中文,shared", CreatedAt: created}
 	private := model.Article{Title: "Secret", Slug: "secret-story", RawTags: "private-only,shared", Visibility: model.VisibilityPrivate}
@@ -101,7 +103,7 @@ func TestPostgresSitemapOnlyIncludesPublicURLsAndEscapesXML(t *testing.T) {
 
 func TestPostgresArchiveSEOAndArticleTagLinks(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	tag := "C#/Go? & 中文"
@@ -115,13 +117,13 @@ func TestPostgresArchiveSEOAndArticleTagLinks(t *testing.T) {
 	t.Cleanup(func() {
 		solitudes.System, globalDynamicEngine.engine, translator.Trans = previous, engine, translations
 	})
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			conf := &model.Config{}
 			conf.Site.Theme = theme
 			conf.Admin.Theme = "default"
 			conf.Site.Domain = "example.test"
-			solitudes.System = &solitudes.SysVariable{Config: conf, DB: db}
+			solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(conf)
 			if err := LoadTemplates(); err != nil {
 				t.Fatal(err)
 			}

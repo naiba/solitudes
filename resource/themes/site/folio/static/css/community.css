@@ -1,5 +1,7 @@
 /* Community pages use the current theme palette in every color scheme. */
-.reader-circle, .public-profile, .account-settings {
+/* The Webmentions section on article pages uses these colours too; without
+   it there, avatar backings resolved to nothing and generated faces floated. */
+.reader-circle, .public-profile, .account-settings, .webmentions {
   --community-border: var(--border);
   --community-surface: var(--surface);
   --community-accent: var(--accent);
@@ -70,6 +72,24 @@
 .public-profile-name h1 { margin: 0; font: 500 clamp(2.5rem, 5vw, 4rem)/1.15 var(--font-heading); }
 .public-profile-joined { margin: .65rem 0 0; color: var(--community-muted); font-size: .85rem; }
 .public-profile-bio { max-width: 45ch; margin: 0; color: var(--community-muted); font: 1.2rem/1.6 var(--font-heading); white-space: pre-wrap; }
+.public-profile-links { display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; margin: .75rem 0 0; padding: 0; list-style: none; font-size: .95rem; }
+.public-profile-links a { overflow-wrap: anywhere; }
+.public-profile-handle span { color: var(--community-muted); }
+.public-profile-introduction { max-width: 60ch; margin-top: 1rem; line-height: 1.7; }
+.public-profile-introduction > * + * { margin-top: .9rem; }
+/* The introduction is Markdown, and Folio's reset strips headings and
+   lists of their look; without these, "About me" read as a paragraph. */
+.public-profile-introduction :is(h1, h2, h3, h4, h5, h6) { margin-bottom: 0; color: var(--text); font: 600 1.25rem/1.35 var(--font-heading); }
+.public-profile-introduction :is(h1, h2) { font-size: 1.4rem; }
+.public-profile-introduction :is(h4, h5, h6) { font-size: 1.05rem; }
+.public-profile-introduction ul { padding-left: 1.4em; list-style: disc; }
+.public-profile-introduction ol { padding-left: 1.4em; list-style: decimal; }
+.public-profile-introduction li + li { margin-top: .25rem; }
+.public-profile-introduction blockquote { padding-left: .8em; border-left: 3px solid var(--border); color: var(--muted); }
+.public-profile-introduction code { padding: .05em .3em; border-radius: 3px; background: var(--surface); font-size: .9em; }
+.public-profile-introduction pre { overflow-x: auto; padding: .6em .8em; border-radius: 4px; background: var(--surface); }
+.public-profile-introduction pre code { padding: 0; background: none; }
+.public-profile-introduction a { text-decoration: underline; text-underline-offset: .2em; }
 .public-profile-activity > section { min-width: 0; scroll-margin-top: 7rem; }
 .public-profile-activity > section + section { margin-top: 2.25rem; }
 .public-profile-activity h2 { margin: 0; padding: 1rem 0; border-top: 1px solid var(--text); font: 600 1.5rem/1.3 var(--font-heading); }
@@ -148,6 +168,11 @@
   .account-settings #account-profile, .account-settings #account-profile > form { display: flex; flex: 1 1 auto; flex-direction: column; }
   .account-settings #account-profile > form > * { flex: none; }
   .account-settings #account-profile > form > textarea { flex: 1 1 auto; max-height: 13rem; }
+  /* A reader's form is shorter than signing in beside it: it has no fediverse
+     notes. The reader circle preference stands at its foot, level with the end
+     of that column, and keeps its usual distance below the username. */
+  .account-settings #account-profile > form > #username-hint { margin-bottom: 2.6rem; }
+  .account-settings #account-profile > form > .circle-preference { margin-top: auto; }
   .account-settings #account-profile > form > button { align-self: flex-start; }
   .account-settings > #account-applications .account-application-links { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 3rem; }
   .account-settings > #account-applications .account-application-links a + a { border-top: 0; }
@@ -281,3 +306,327 @@
 /* An application list with nothing in it says so, in the manner of the other
    empty lists; a bare heading above blank paper looked unfinished. */
 .account-clients .account-empty { margin: .5rem 0 0; color: var(--muted); font-size: .9rem; line-height: 1.6; }
+
+/* Webmentions: letters from other sites, ruled like the comments. Reactions
+   are a line of small portraits; replies are signed and dated. The heading
+   has its own class: tests and scripts find the comment heading by its class. */
+.webmentions.folio-narrow { margin-top: 2.5rem; }
+.webmentions > hr { margin: 0 0 1.5rem; }
+.webmentions-heading { margin-bottom: 1rem; font-family: var(--font-heading); font-size: 1.6rem; font-weight: 600; }
+.webmentions .reaction-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-bottom: .75rem; }
+.webmentions .reaction-label { margin: 0; min-width: 6.5rem; color: var(--community-muted); font-variant: small-caps; letter-spacing: .03em; }
+.webmentions .facepile { display: flex; flex-wrap: wrap; margin: 0; padding: 0 0 0 .35rem; list-style: none; }
+.webmentions .facepile li { margin-left: -.35rem; }
+.webmentions .facepile a { display: block; border-radius: 50%; }
+.webmentions .facepile img { display: block; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--bg); background: var(--community-border); }
+.webmentions .response-list { margin: 1rem 0 0; padding: 0; list-style: none; }
+.webmentions .response { padding: 1rem 0; border-top: 1px solid var(--community-border); }
+.webmentions .response-byline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .6rem; margin: 0; }
+.webmentions .response-author { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; color: var(--text); text-decoration: none; }
+/* The byline aligns on baselines, and an inline-flex box takes its baseline
+   from its first item, the avatar image, whose baseline is its bottom edge:
+   the name rose about 10px above the date. The name joins baseline
+   alignment, so the box takes the name's baseline instead. */
+.webmentions .response-author .p-name { align-self: baseline; }
+.webmentions .response-author img { width: 20px; height: 20px; border-radius: 50%; align-self: center; background: var(--community-border); }
+.webmentions .response-permalink, .webmentions .response-kind { color: var(--community-muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.webmentions .response-text { margin: .35rem 0 0; font-family: var(--font-body); }
+.webmention-form { margin-top: 1rem; }
+.webmention-form label { display: block; margin-bottom: .4rem; color: var(--community-muted); }
+.webmention-form-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.webmention-form-row input[type="url"] { flex: 1 1 14rem; min-height: 44px; padding: .4rem .6rem; border: 1px solid var(--field-border, var(--border)); background: transparent; color: inherit; font: inherit; }
+.webmention-status { margin: .5rem 0 0; color: var(--community-muted); }
+.webmention-status:empty { display: none; }
+
+/* Profile: face, name, a line of facts and the bio, centred like a title
+   page; the introduction, other places and the fediverse follow follow as
+   short centred sections. The former "← Reader circle" link and "Public
+   profile" kicker said nothing. */
+.public-profile-identity { display:flex; flex-direction:column; align-items:center; gap:.5rem; }
+.public-profile-identity h1 { margin:0; font:500 clamp(2.5rem, 5vw, 4rem)/1.15 var(--font-heading); }
+.public-profile-meta { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:.25rem 1.1rem; margin:0; color:var(--community-muted); font-size:.85rem; }
+.public-profile-meta a { color:var(--accent); }
+.public-profile > .public-profile-introduction { max-width:60ch; margin:0 auto 2rem; }
+.public-profile-elsewhere, .public-profile-follow { max-width:60ch; margin:0 auto 2rem; text-align:center; }
+.public-profile-elsewhere h2, .public-profile-follow h2 { margin:0 0 .5rem; font:600 1.15rem/1.3 var(--font-heading); }
+.public-profile-elsewhere .public-profile-links { justify-content:center; margin:0; }
+.public-profile-follow p { margin:0; color:var(--community-muted); }
+.public-profile-follow .public-profile-handle { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:.5rem 1rem; margin-top:.6rem; }
+.public-profile-handle code { font-family:inherit; color:var(--text); }
+.public-profile-handle button { min-height:36px; padding:.2rem .85rem; border:1px solid var(--border); background:none; color:var(--accent); font-size:.85rem; cursor:pointer; }
+/* The follow panel is the site's, not part of what the person wrote. Centred
+   prose under the bio read as more of the bio; a ruled notice (as for the
+   comment sign-in prompt) in small type, with the handle in a field, marks it
+   as a site control. */
+.public-profile-follow { width:fit-content; max-width:min(60ch, 100%); padding:.85rem 1.25rem; border-block:1px solid var(--border); }
+.public-profile-follow h2 { font-size:1rem; }
+.public-profile-follow h2 i { margin-right:.3rem; color:var(--accent); font-size:.85em; }
+.public-profile-follow p { font-size:.875rem; }
+.public-profile-follow .public-profile-handle { flex-wrap:nowrap; align-items:stretch; gap:0; }
+.public-profile-follow .public-profile-handle code { min-width:0; padding:.35rem .7rem; border:1px solid var(--field-border, var(--border)); border-right:0; border-radius:2px 0 0 2px; font-size:.875rem; overflow-wrap:anywhere; }
+.public-profile-follow .public-profile-handle button { flex:none; border-color:var(--field-border, var(--border)); border-radius:0 2px 2px 0; }
+
+/* The generated avatar is a dark line drawing: a paper disc keeps it legible on the dark palette. */
+.public-profile-avatar { border-radius:50%; background:#efe9df; }
+
+/* Markdown comments and their preview. The rendered blocks keep the
+   comment's quiet rhythm: small gaps, a ruled quote, tinted code. Some
+   themes set white-space on comment text; rendered HTML must not keep the
+   newlines between its tags. */
+/* Doubled class: theme rules such as ".comment-meta + .comment-meta"
+   (pre-line) outrank a single class and turned tag newlines into blank lines. */
+.comment-markdown.comment-markdown { white-space: normal; overflow-wrap: anywhere; }
+.comment-markdown > :first-child { margin-top: 0; }
+.comment-markdown > :last-child { margin-bottom: 0; }
+.comment-markdown :is(p, ul, ol, blockquote, pre) { margin: .5em 0; }
+/* Some themes remove list markers globally; comment lists keep theirs. */
+.comment-markdown ul { padding-left: 1.4em; list-style: disc; }
+.comment-markdown ol { padding-left: 1.4em; list-style: decimal; }
+.comment-markdown blockquote { padding-left: .8em; border-left: 3px solid var(--border); color: var(--muted); }
+.comment-markdown code { padding: .05em .3em; border-radius: 3px; background: var(--surface); font-size: .9em; }
+.comment-markdown pre { overflow-x: auto; padding: .6em .8em; border-radius: 4px; background: var(--surface); }
+.comment-markdown pre code { padding: 0; background: none; }
+.comment-markdown-tools { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; margin: .375rem 0; }
+.comment-format-hint { margin: 0; color: var(--muted); font-size: .85rem; line-height: 1.5; }
+.comment-preview-toggle { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: .85rem; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+/* The comment form styles every button in #reply as its submit button;
+   the preview switch stays a text link next to the hint. */
+#reply .comment-preview-toggle { display: inline; width: auto; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--accent); font-weight: 400; }
+.comment-preview { font-family: var(--font-prose); font-size: 1.05rem; line-height: 1.7; margin: .5rem 0; padding: .6rem .8rem; border: 1px dashed var(--border); border-radius: 4px; }
+
+/* Images in comments and introductions come through the site's image
+   proxy; they never grow past the text column or a screen's height. */
+.comment-markdown img, .public-profile-introduction img { display: block; max-width: 100%; max-height: 24rem; height: auto; margin: .5em 0; border-radius: 4px; }
+
+/* Fediverse delivery problems, shown to the author only. */
+.delivery-notice { margin: 1rem 0; padding: .75rem 1rem; border-left: 3px solid #d97706; background: color-mix(in srgb, #d97706 10%, transparent); font-size: .9rem; line-height: 1.6; }
+.delivery-notice p { margin: .35rem 0; }
+.delivery-notice-hint { opacity: .8; font-size: .85rem; }
+.delivery-problem-list { margin: .25rem 0 .5rem; padding-left: 1.2rem; }
+.delivery-problem-list li { margin: .15rem 0; overflow-wrap: anywhere; }
+.delivery-host { font-weight: 600; }
+.delivery-meta { opacity: .75; font-size: .85em; font-variant-numeric: tabular-nums; }
+.delivery-field-warning { margin: .25rem 0 .75rem; padding-left: .6rem; border-left: 3px solid #d97706; font-size: .85rem; line-height: 1.5; }
+/* The reason a profile save failed (see showProfileDraft): in the text colour, as the hints around it are muted. */
+.account-settings .account-card p.profile-save-error { margin: 0 0 .75rem; padding-left: .6rem; border-left: 3px solid #dc2626; font-size: .9rem; line-height: 1.5; color: var(--text); }
+.delivery-owner-notice { margin-top: 0; }
+.delivery-notice > summary { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; cursor: pointer; list-style: none; }
+.delivery-notice-heading { flex: 1; min-width: 0; }
+.delivery-notice > summary::-webkit-details-marker { display: none; }
+.delivery-notice-title { font-size: 1rem; margin-right: .5rem; }
+.delivery-notice-count { opacity: .85; }
+.delivery-notice-title, .delivery-notice-part { white-space: nowrap; }
+.delivery-notice-toggle { font-size: .85rem; text-decoration: underline; text-underline-offset: .2em; white-space: nowrap; }
+.delivery-notice-toggle::after { content: ""; display: inline-block; width: .4em; height: .4em; margin-left: .4em; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-.2em) rotate(45deg); }
+.delivery-notice[open] .delivery-notice-toggle::after { transform: translateY(.05em) rotate(225deg); }
+.delivery-notice-close, .delivery-notice[open] .delivery-notice-open { display: none; }
+.delivery-notice[open] .delivery-notice-close { display: inline; }
+.delivery-notice-body { margin-top: .5rem; }
+.delivery-notice > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+
+/* ---------------------------------------------------------------------------
+   Following and reply pages
+   A masthead (serif title, the two tabs beneath it), then one column of
+   dispatches set like the journal: each post under a hairline, serif names
+   and titles, small sans-serif metadata. The reading column stays narrow.
+   --------------------------------------------------------------------------- */
+.following-page, .reply-page { margin: 0 auto 3rem; overflow-wrap: anywhere; }
+.following-page > :not(.following-heading), .reply-page > * { max-width: 46rem; margin-left: auto; margin-right: auto; }
+.following-heading { padding: 2.5rem 0 1.5rem; text-align: center; }
+.following-title { margin: 0; font: 500 clamp(2.5rem, 5vw, 4rem)/1.12 var(--font-heading); }
+.following-tabs { display: flex; justify-content: center; gap: 1.75rem; margin-top: 1rem; font-size: .85rem; letter-spacing: .04em; text-transform: uppercase; }
+.following-tabs a { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; }
+.following-tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); }
+.following-tabs a:hover { color: var(--accent); }
+.following-notice { padding: .65rem .9rem; border-left: 3px solid var(--accent); background: var(--surface); font-size: .88rem; }
+.following-notice-error { border-left-color: var(--text); }
+.following-filter { margin-top: 1rem; color: var(--muted); font-size: .85rem; }
+.following-filter a { margin-left: .5rem; color: var(--accent); }
+.following-empty, .following-join { margin-top: 1.5rem; padding: 1.5rem 0; border-top: 1px solid var(--text); color: var(--muted); line-height: 1.7; }
+.following-join { color: var(--text); text-align: center; }
+.following-page .following-join > h2 { margin: 0 0 .5rem; padding-top: 0; border-top: 0; font: 600 1.5rem/1.3 var(--font-heading); }
+.following-join p + p, .following-empty p + p { margin-top: .5rem; }
+.following-join a, .following-empty a { color: var(--accent); }
+.following-timeline { margin-top: 0; padding: 0; list-style: none; border-top: 1px solid var(--text); }
+.following-timeline > li { padding: 1.4rem 0; border-bottom: 1px solid var(--border); }
+/* The reply form below a conversation draws its own top rule. */
+.private-conversation-messages > li:last-child { border-bottom: 0; }
+.remote-post-boost { margin: 0 0 .5rem; color: var(--muted); font-size: .78rem; letter-spacing: .02em; }
+.remote-post-boost a { color: inherit; }
+.remote-post-byline { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .75rem; }
+.remote-post-avatar { width: 2.5rem; height: 2.5rem; border-radius: 50%; object-fit: cover; background: var(--surface); }
+.remote-post-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .6rem; min-width: 0; }
+.remote-post-author { color: var(--text); font: 600 1.15rem/1.3 var(--font-heading); text-decoration: none; }
+.remote-post-author:hover { color: var(--accent); }
+.remote-post-handle { color: var(--muted); font-size: .78rem; }
+.remote-post-date { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap; text-decoration: none; }
+.remote-post-date:hover { color: var(--accent); }
+.remote-post-title { margin: .75rem 0 0; font: 600 1.5rem/1.35 var(--font-heading); }
+.remote-post-title a { color: var(--text); text-decoration: none; }
+.remote-post-title a:hover { color: var(--accent); }
+.remote-post-content, .remote-post-excerpt { margin-top: .65rem; font-size: .95rem; line-height: 1.75; }
+.remote-post-excerpt a { color: var(--accent); }
+.remote-post-content :is(h3, h4, h5, h6) { margin: 1em 0 .4em; font: 600 1.15rem/1.4 var(--font-heading); }
+.remote-post-warning { margin-top: .65rem; }
+.remote-post-warning summary { cursor: pointer; padding: .4rem .7rem; background: var(--surface); font-size: .85rem; }
+.remote-post-media { display: grid; gap: .5rem; margin-top: .9rem; }
+.remote-post-media-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.remote-post-media img { display: block; width: 100%; max-height: 24rem; object-fit: cover; background: var(--surface); }
+.remote-post-video { color: var(--accent); font-size: .88rem; }
+.remote-post-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.25rem; margin-top: .6rem; font-size: .78rem; letter-spacing: .03em; text-transform: uppercase; }
+.remote-post-actions form { margin: 0; }
+.remote-post-actions :is(a, button) { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; letter-spacing: inherit; text-transform: inherit; text-decoration: none; cursor: pointer; }
+.remote-post-actions :is(a, button):hover { color: var(--accent); }
+.remote-post-actions button[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
+.following-add, .following-list, .following-reply, .reply-conversation { margin-top: 2.25rem; }
+.following-page section > h2, .reply-page section > h2 { margin: 0 0 .75rem; padding-top: 1rem; border-top: 1px solid var(--text); font: 600 1.5rem/1.3 var(--font-heading); }
+.following-add-row { display: flex; gap: .5rem; }
+.following-add-row input { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: .5rem .7rem; border: 1px solid var(--field-border); border-radius: 2px; background: var(--bg); color: var(--text); font: inherit; }
+.following-add-row button, .following-reply-form > button { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: .45rem 1.1rem; border: 0; border-radius: 2px; background: var(--accent); color: var(--accent-contrast); font: 700 .85rem/1.3 var(--font-body); cursor: pointer; }
+.following-add-row button:hover, .following-reply-form > button:hover { filter: brightness(1.08); }
+.following-hint { margin-top: .5rem; color: var(--muted); font-size: .82rem; line-height: 1.6; }
+.following-count { color: var(--muted); font: 400 .85rem/1 var(--font-body); }
+.following-sources { margin: 0; padding: 0; list-style: none; }
+.following-sources > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .5rem 1rem; padding: .9rem 0; border-bottom: 1px solid var(--border); }
+.following-source-who { display: flex; flex-direction: column; min-width: 0; }
+.following-source-name { color: var(--text); font: 600 1.15rem/1.35 var(--font-heading); text-decoration: none; }
+.following-source-name:hover { color: var(--accent); }
+.following-source-meta { color: var(--muted); font-size: .78rem; line-height: 1.6; }
+.following-state { color: var(--text); }
+.following-state-problem { color: var(--accent); font-weight: 700; }
+.following-source-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 0 1rem; font-size: .82rem; }
+.following-source-actions a { color: var(--accent); }
+.following-source-actions form { margin: 0; }
+.following-source-actions button, .reply-delete button { min-height: 44px; padding: 0 .1rem; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.following-source-actions button:hover, .reply-delete button:hover { color: var(--accent); }
+@media (max-width: 40rem) { .following-sources > li { grid-template-columns: auto minmax(0, 1fr); } .following-source-actions { grid-column: 2; justify-content: start; } }
+.following-reply-form { display: grid; gap: .5rem; }
+.following-reply-form > button { justify-self: start; }
+.following-reply-form textarea { width: 100%; min-height: 7rem; padding: .6rem .75rem; border: 1px solid var(--field-border); border-radius: 2px; background: var(--bg); color: var(--text); font: inherit; line-height: 1.6; resize: vertical; }
+.following-post-page .remote-post { padding-top: 1.25rem; border-top: 1px solid var(--text); }
+/* Folio's header stays at the top of the window: a jump to a post, an
+   entry or the reply form scrolled it under the header. */
+.following-timeline > li, .following-reply, .discussion-entry, .reply-conversation-item { scroll-margin-top: 5rem; }
+/* Discussion of a followed post: an answer sits under what it answers,
+   indented one step per level (at most four), the step marked by a rule. */
+.following-discussion { margin-top: 2.25rem; }
+.discussion-pending { margin-bottom: .5rem; }
+.discussion-list { margin: 0; padding: 0; list-style: none; }
+.discussion-entry { padding: .9rem 0; border-bottom: 1px solid var(--border); }
+.discussion-entry:not([data-depth="1"]) { padding-left: .85rem; box-shadow: inset 2px 0 var(--border); }
+.discussion-entry[data-depth="2"] { margin-left: 1.25rem; }
+.discussion-entry[data-depth="3"] { margin-left: 2.5rem; }
+.discussion-entry[data-depth="4"] { margin-left: 3.75rem; }
+.discussion-entry:target { background: color-mix(in srgb, var(--accent) 8%, var(--bg)); }
+.discussion-byline { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .55rem; }
+.discussion-avatar { width: 2rem; height: 2rem; border-radius: 50%; object-fit: cover; }
+.discussion-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .375rem; min-width: 0; }
+.discussion-handle, .discussion-parent { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.discussion-author { font-weight: 700; color: var(--text); text-decoration: none; }
+.discussion-handle, .discussion-parent, .discussion-date, .discussion-deleted { color: var(--muted); font-size: .8rem; }
+.discussion-date { white-space: nowrap; text-decoration: none; }
+.discussion-content { margin-top: .45rem; font-size: .95rem; line-height: 1.65; }
+.discussion-deleted { margin: .45rem 0 0; }
+@media (max-width: 34rem) {
+  .discussion-entry[data-depth="2"] { margin-left: .5rem; }
+  .discussion-entry[data-depth="3"] { margin-left: 1rem; }
+  .discussion-entry[data-depth="4"] { margin-left: 1.5rem; }
+}
+/* Reply page: the member, a quotation of what they answered set like a
+   pull quote, then their words in the journal's reading size. */
+.reply-entry { padding-top: 2rem; }
+.reply-byline { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; color: var(--muted); font-size: .82rem; }
+.reply-author { display: inline-flex; align-items: center; gap: .6rem; color: var(--text); font: 600 1.15rem/1.3 var(--font-heading); text-decoration: none; }
+.reply-author:hover { color: var(--accent); }
+.reply-avatar { width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--surface); }
+.reply-conversation-item .reply-avatar { width: 2rem; height: 2rem; }
+.reply-date { margin-left: auto; color: var(--muted); text-decoration: none; font-variant-numeric: tabular-nums; }
+.reply-quote { margin: 1.25rem 0 0; padding: .9rem 1.2rem; border-left: 3px solid var(--accent); background: var(--surface); color: var(--muted); font-size: .9rem; line-height: 1.65; }
+.reply-quote p { margin: .3rem 0; }
+.reply-quote-source { color: var(--text); font-weight: 600; }
+.reply-quote-handle { color: var(--muted); font-weight: 400; }
+.reply-quote cite { font-family: var(--font-heading); font-style: italic; }
+.reply-quote a { color: var(--accent); font-size: .82rem; }
+.reply-content { margin-top: 1.25rem; font-size: 1.05rem; line-height: 1.8; }
+.reply-delete { margin-top: .75rem; }
+.reply-conversation ol { margin: 0; padding: 0; list-style: none; }
+.reply-conversation-item { padding: 1rem 0; border-bottom: 1px solid var(--border); }
+.reply-conversation-item:target { background: color-mix(in srgb, var(--accent) 8%, var(--bg)); }
+.reply-conversation-item .reply-author { font-size: 1rem; }
+.reply-conversation-item .reply-content { margin-top: .5rem; font-size: .95rem; }
+.reply-item-actions { display: flex; gap: 1rem; margin-top: .35rem; font-size: .82rem; }
+.reply-item-actions a, .reply-cancel { color: var(--accent); }
+.reply-cancel { margin-left: .6rem; font: 400 .85rem/1 var(--font-body); }
+.reply-sign-in { margin-top: 2rem; color: var(--muted); }
+.reply-sign-in a { color: var(--accent); }
+:is(.following-page, .reply-page) :is(a, button, input, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+/* Private messages: an unread count is a small figure in the accent
+   colour; a private post or reply is named in small muted words. */
+.following-unread { display: inline-flex; align-items: center; justify-content: center; min-width: 1.3em; height: 1.3em; margin-left: .3rem; padding: 0 .3em; border-radius: 999px; background: var(--accent); color: var(--accent-contrast); font-size: .68rem; font-weight: 700; letter-spacing: 0; line-height: 1; }
+.remote-post-audience, .discussion-private { font-size: .72rem; color: var(--muted); border: 1px solid var(--border); border-radius: 2px; padding: 0 .3rem; white-space: nowrap; }
+.following-hint-private { color: var(--text); }
+.following-private-hint { margin: 1rem 0 1.5rem; text-align: center; }
+.private-context { margin: 0 0 .5rem; font-size: .8rem; color: var(--muted); }
+.private-new { margin-right: .4rem; color: var(--accent); font-weight: 700; }
+/* Writing a private message stays one line until opened: the messages are
+   the page. The toggle is the small-caps link of the theme's other actions. */
+.private-compose { margin: 1.25rem 0 .5rem; }
+.private-compose > summary { display: inline-flex; align-items: center; min-height: 2.5rem; padding: .35rem 1rem; border: 1px solid var(--accent); border-radius: 2px; color: var(--accent); font: 700 .8rem/1.3 var(--font-body); letter-spacing: .04em; cursor: pointer; list-style: none; }
+.private-compose > summary::-webkit-details-marker { display: none; }
+.private-compose > summary:hover { background: var(--accent); color: var(--accent-contrast); }
+.private-compose[open] > summary { margin-bottom: 1rem; }
+.private-compose-form > label { font-size: .85rem; font-weight: 600; }
+/* The recipient field matches the address field of the following page; no
+   other rule covered a lone text field of a reply form, and it had no border. */
+.private-compose-form > input { min-height: 44px; padding: .5rem .7rem; border: 1px solid var(--field-border); border-radius: 2px; background: var(--bg); color: var(--text); font: inherit; }
+.private-held { margin-left: .4rem; padding: 0 .35rem; border: 1px solid currentColor; border-radius: 2px; color: var(--accent); font-weight: 700; }
+/* Recipients of a private message: chips for those chosen, then a field
+   whose suggestions drop below it, over the rest of the form. */
+.recipient-picker { position: relative; }
+/* Messages are listed as conversations: who, the last thing said, how
+   many; one opens on its own page with all of it and a reply at its end. */
+.private-conversations { margin: 1rem 0 0; padding: 0; list-style: none; }
+.private-conversation { padding: .6rem 0; border-top: 1px solid var(--community-border); }
+.private-conversation:last-child { border-bottom: 1px solid var(--community-border); }
+.private-conversation-link { display: grid; gap: .2rem; padding: .2rem 0; color: inherit; text-decoration: none; background: none; }
+.private-conversation-link:hover .private-conversation-people { color: var(--accent); text-decoration: underline; }
+.private-conversation-top { display: flex; align-items: baseline; gap: .5rem; min-width: 0; }
+.private-conversation-people { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.private-conversation-top .private-new { flex: none; margin: 0; font-size: .8rem; }
+.private-conversation-date { flex: none; margin-left: auto; font-size: .8rem; color: var(--muted); }
+.private-conversation-last { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: .95rem; color: var(--text); overflow-wrap: anywhere; }
+.private-unread .private-conversation-last { font-weight: 600; }
+.private-conversation-meta { font-size: .8rem; color: var(--muted); }
+.private-conversation-meta > .private-held:first-child { margin-left: 0; }
+.private-conversation > .private-context { margin: .25rem 0 0; }
+.private-conversation-back { margin: .75rem 0 0; font-size: .8rem; }
+.private-conversation-title { margin: .5rem 0 0; font-size: 1.4rem; line-height: 1.4; }
+.private-conversation-messages { margin-top: 1rem; }
+/* With its script, the chips and the field are one box, as in a mail
+   client; the field takes the rest of the last line. */
+.recipient-picker.is-enhanced { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; min-height: 44px; padding: .25rem .35rem; border: 1px solid var(--field-border); border-radius: 2px; background: var(--bg); cursor: text; }
+.recipient-picker.is-enhanced:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.recipient-picker.is-enhanced .recipient-chips { display: contents; }
+.recipient-picker.is-enhanced > input { flex: 1 1 9rem; width: auto; min-width: 9rem; min-height: 2rem; margin: 0; padding: 0 .25rem; border: 0; background: none; box-shadow: none; outline: none; }
+.recipient-picker.is-enhanced .recipient-suggestions { top: 100%; }
+.recipient-picker.is-enhanced .recipient-chip { min-height: 1.85rem; }
+.recipient-chips { display: flex; flex-wrap: wrap; gap: .375rem; margin: 0 0 .375rem; padding: 0; list-style: none; }
+.recipient-chip { display: inline-flex; align-items: center; gap: .3rem; max-width: 100%; min-height: 2rem; padding: .125rem .25rem .125rem .4rem; border: 1px solid var(--field-border); border-radius: 999px; background: var(--surface); color: var(--text); font-size: .85rem; }
+.recipient-chip img { flex: none; border-radius: 50%; }
+.recipient-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recipient-chip button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.6rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 1rem; line-height: 1; cursor: pointer; }
+.recipient-chip button:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.recipient-suggestions { position: absolute; z-index: 20; left: 0; right: 0; margin: .25rem 0 0; padding: .25rem 0; list-style: none; border: 1px solid var(--field-border); border-radius: 2px; background: var(--bg); box-shadow: 0 6px 18px rgba(0, 0, 0, .14); max-height: 18rem; overflow-y: auto; }
+.recipient-suggestions li { display: flex; align-items: center; gap: .5rem; min-height: 44px; padding: .3rem .6rem; cursor: pointer; }
+.recipient-suggestions li[aria-selected="true"], .recipient-suggestions li:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.recipient-suggestions img { flex: none; border-radius: 50%; }
+.recipient-option-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.recipient-option-who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: .9rem; }
+.recipient-option-who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .85rem; }
+.private-mode { display: grid; gap: .3rem; margin: .25rem 0; padding: 0; border: 0; }
+.private-mode[hidden] { display: none; }
+.private-mode legend { margin-bottom: .2rem; padding: 0; font-size: .85rem; font-weight: 600; color: var(--text); }
+.private-mode label { display: flex; align-items: flex-start; gap: .45rem; font-size: .85rem; font-weight: 400; color: var(--text); cursor: pointer; }
+.private-mode input { flex: none; width: auto; min-height: 0; margin-top: .2rem; accent-color: var(--accent); }
+.private-failed { margin: 0; font-size: .85rem; font-weight: 600; color: var(--accent); }

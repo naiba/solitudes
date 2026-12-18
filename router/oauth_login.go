@@ -22,6 +22,7 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/egress"
 )
 
 const oauthStateCookie = "solitudes_oauth_state"
@@ -34,7 +35,7 @@ type upstreamIdentity struct {
 }
 
 func upstreamConfig(provider string) (*oauth2.Config, error) {
-	cfg := solitudes.System.Config.Auth
+	cfg := solitudes.System.Config().Auth
 	callback := publicBaseURL() + "/auth/" + provider + "/callback"
 	switch provider {
 	case "github":
@@ -60,13 +61,13 @@ func upstreamConfig(provider string) (*oauth2.Config, error) {
 }
 
 func upstreamOIDC(ctx context.Context) (rp.RelyingParty, error) {
-	cfg := solitudes.System.Config.Auth.OIDC
+	cfg := solitudes.System.Config().Auth.OIDC
 	u, err := url.Parse(cfg.Issuer)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || cfg.ClientID == "" || cfg.ClientSecret == "" {
 		return nil, newHTTPError(http.StatusNotFound)
 	}
 	return rp.NewRelyingPartyOIDC(ctx, cfg.Issuer, cfg.ClientID, cfg.ClientSecret,
-		publicBaseURL()+"/auth/oidc/callback", []string{"openid", "email", "profile"})
+		publicBaseURL()+"/auth/oidc/callback", []string{"openid", "email", "profile"}, rp.WithHTTPClient(loginProviderClient()))
 }
 
 func beginOAuthLogin(writer http.ResponseWriter, httpRequest *http.Request) error {
@@ -200,7 +201,13 @@ func findOrLinkExternalIdentity(attempt *model.OAuthAttempt, identity upstreamId
 		if attempt.AccountID != nil {
 			account = *loggedIn
 		} else {
-			err = tx.Where("email = ?", email).Take(&account).Error
+			// Another account's address waiting for confirmation is taken
+			// too, as the sign-up form takes it (see registration): given to
+			// a new account, the other account's confirmation failed for good.
+			if err := lockEmailAddress(tx, email); err != nil {
+				return err
+			}
+			err = tx.Where("email = ? OR pending_email = ?", email, email).Take(&account).Error
 			if err == nil {
 				return newHTTPError(http.StatusConflict, "email already registered; sign in and link this provider")
 			}
@@ -254,11 +261,11 @@ func exchangeUpstreamIdentity(ctx context.Context, provider, code, verifier, non
 	if err != nil {
 		return upstreamIdentity{}, err
 	}
-	token, err := config.Exchange(ctx, code, oauth2.VerifierOption(verifier))
+	client := loginProviderClient()
+	token, err := config.Exchange(context.WithValue(ctx, oauth2.HTTPClient, client), code, oauth2.VerifierOption(verifier))
 	if err != nil {
 		return upstreamIdentity{}, err
 	}
-	client := &http.Client{Timeout: 10 * time.Second}
 	if provider == "google" {
 		var user struct {
 			Sub           string `json:"sub"`
@@ -315,4 +322,10 @@ func oauthGetJSON(ctx context.Context, client *http.Client, endpoint, accessToke
 		return fmt.Errorf("identity endpoint status %d", resp.StatusCode)
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(target)
+}
+
+// loginProviderClient reaches GitHub, Google and the configured OIDC issuer
+// through the outgoing proxy, like every other request to another server.
+func loginProviderClient() *http.Client {
+	return egress.Client(10*time.Second, false)
 }

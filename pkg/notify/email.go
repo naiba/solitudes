@@ -1,14 +1,23 @@
 package notify
 
 import (
+	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/smtp"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/matcornic/hermes/v2"
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/egress"
+	"github.com/naiba/solitudes/pkg/usercontent"
 	"gopkg.in/gomail.v2"
 )
 
@@ -101,7 +110,7 @@ func Email(src, dist *model.Comment, article *model.Article, trackingToken strin
 	lang := detectLanguage(dist)
 	texts := getEmailTexts(lang)
 
-	domain := solitudes.System.Config.Site.Domain
+	domain := solitudes.System.Config().Site.Domain
 	// Use tracking redirect URL with secure tracking token (no comment ID needed)
 	articleURL := buildTrackingRedirectURL(trackingToken, domain)
 	email := hermes.Email{
@@ -110,9 +119,9 @@ func Email(src, dist *model.Comment, article *model.Article, trackingToken strin
 			Intros: []string{
 				texts["new_reply"],
 				"",
-				dist.Nickname + ": " + dist.Content,
+				dist.Nickname + ": " + plainComment(dist),
 				"",
-				src.Nickname + ": " + src.Content,
+				src.Nickname + ": " + plainComment(src),
 			},
 			Actions: []hermes.Action{
 				{
@@ -129,7 +138,7 @@ func Email(src, dist *model.Comment, article *model.Article, trackingToken strin
 
 	h := hermes.Hermes{
 		Product: hermes.Product{
-			Name:      solitudes.System.Config.Site.SpaceName,
+			Name:      solitudes.System.Config().Site.SpaceName,
 			Link:      "https://" + domain,
 			Logo:      getDefaultLogoURL(domain),
 			Copyright: texts["copyright"],
@@ -149,7 +158,7 @@ func Email(src, dist *model.Comment, article *model.Article, trackingToken strin
 	emailBody = strings.Replace(emailBody, "</body>", trackingPixel+"</body>", 1)
 
 	m := gomail.NewMessage()
-	m.SetHeader("From", solitudes.System.Config.Email.User)
+	m.SetHeader("From", solitudes.System.Config().Email.User)
 	m.SetHeader("To", dist.Email)
 	m.SetHeader("Subject", replaceString(texts["subject"], article.Title))
 	m.SetHeader("Content-Language", lang)
@@ -171,33 +180,142 @@ func buildTrackingPixelURL(trackingToken, domain string) string {
 	return fmt.Sprintf("https://%s/static/i/%s.gif", domain, trackingToken)
 }
 
-// sendEmail sends the email message
+// DialSMTP opens the connection to the mail server. It goes through the
+// outgoing proxy: a direct connection put the server's address in the
+// mail's Received headers. Tests with a local mail catcher dial directly.
+var DialSMTP = egress.Dial
+
+// sendEmail sends the message over SMTP. gomail builds the message; the
+// delivery is done here because gomail cannot dial through a proxy.
 func sendEmail(m *gomail.Message) error {
-	sender := gomail.NewDialer(
-		solitudes.System.Config.Email.Host,
-		solitudes.System.Config.Email.Port,
-		solitudes.System.Config.Email.User,
-		solitudes.System.Config.Email.Pass,
-	)
-	sender.SSL = solitudes.System.Config.Email.SSL
-	return sender.DialAndSend(m)
+	cfg := solitudes.System.Config().Email
+	return gomail.Send(gomail.SendFunc(func(from string, to []string, message io.WriterTo) error {
+		return deliverMail(cfg.Host, cfg.Port, cfg.User, cfg.Pass, cfg.SSL, from, to, message)
+	}), m)
+}
+
+func deliverMail(host string, port int, user, password string, implicitTLS bool, from string, to []string, message io.WriterTo) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	conn, err := DialSMTP(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		return fmt.Errorf("connect to mail server: %w", err)
+	}
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Minute))
+	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	if implicitTLS {
+		conn = tls.Client(conn, tlsConfig)
+	}
+	client, err := smtp.NewClient(conn, host)
+	if err != nil {
+		conn.Close()
+		return err
+	}
+	defer client.Close()
+	if !implicitTLS {
+		if ok, _ := client.Extension("STARTTLS"); ok {
+			if err := client.StartTLS(tlsConfig); err != nil {
+				return err
+			}
+		}
+	}
+	if user != "" {
+		if ok, mechanisms := client.Extension("AUTH"); ok {
+			var auth smtp.Auth = smtp.PlainAuth("", user, password, host)
+			if !strings.Contains(" "+mechanisms+" ", " PLAIN ") && strings.Contains(" "+mechanisms+" ", " LOGIN ") {
+				auth = &loginAuth{user: user, password: password}
+			}
+			if err := client.Auth(auth); err != nil {
+				return err
+			}
+		}
+	}
+	if err := client.Mail(from); err != nil {
+		return err
+	}
+	for _, recipient := range to {
+		if err := client.Rcpt(recipient); err != nil {
+			return err
+		}
+	}
+	writer, err := client.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := message.WriteTo(writer); err != nil {
+		return err
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	return client.Quit()
+}
+
+// loginAuth is the LOGIN mechanism some servers (Office 365) offer instead
+// of PLAIN; like PLAIN it is only used over TLS.
+type loginAuth struct{ user, password string }
+
+func (a *loginAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
+	if !server.TLS {
+		return "", nil, errors.New("refusing to send the mail password over an unencrypted connection")
+	}
+	return "LOGIN", nil, nil
+}
+
+func (a *loginAuth) Next(challenge []byte, more bool) ([]byte, error) {
+	if !more {
+		return nil, nil
+	}
+	switch strings.ToLower(strings.TrimSpace(string(challenge))) {
+	case "username:":
+		return []byte(a.user), nil
+	case "password:":
+		return []byte(a.password), nil
+	}
+	return nil, fmt.Errorf("unexpected LOGIN challenge %q", challenge)
 }
 
 // SendVerificationEmail delivers a one-time confirmation link. The caller
 // stores only a digest of the token and must never log the raw URL.
 func SendVerificationEmail(recipient, verificationURL string) error {
-	if solitudes.System.Config.Email.Host == "" || solitudes.System.Config.Email.User == "" {
+	if solitudes.System.Config().Email.Host == "" || solitudes.System.Config().Email.User == "" {
 		return errors.New("SMTP is not configured")
 	}
 	m := gomail.NewMessage()
-	m.SetHeader("From", solitudes.System.Config.Email.User)
+	m.SetHeader("From", solitudes.System.Config().Email.User)
 	m.SetHeader("To", recipient)
 	m.SetHeader("Subject", "Verify your Solitudes email")
 	m.SetBody("text/plain", "Confirm your email address to finish registration:\n\n"+verificationURL+"\n\nThis link expires in one hour.")
 	return sendEmail(m)
 }
 
+// SendEmailChangeConfirmation delivers the link that confirms a new
+// address for an existing account. It says what it is for: sent with the
+// registration text, its owner could not tell it from a registration
+// someone else started with the same address.
+func SendEmailChangeConfirmation(recipient, verificationURL string) error {
+	if solitudes.System.Config().Email.Host == "" || solitudes.System.Config().Email.User == "" {
+		return errors.New("SMTP is not configured")
+	}
+	m := gomail.NewMessage()
+	m.SetHeader("From", solitudes.System.Config().Email.User)
+	m.SetHeader("To", recipient)
+	m.SetHeader("Subject", "Confirm your new Solitudes email address")
+	m.SetBody("text/plain", "This address was given as the new email address of an existing account. Confirm it to use it for that account:\n\n"+
+		verificationURL+"\n\nThe account keeps its current address until then. If you did not ask for this, ignore this mail. This link expires in one hour.")
+	return sendEmail(m)
+}
+
 // replaceString replaces {0} placeholder with value
 func replaceString(text, value string) string {
 	return strings.ReplaceAll(text, "{0}", value)
+}
+
+// plainComment is a comment as the e-mail shows it: Markdown comments
+// without their formatting characters.
+func plainComment(comment *model.Comment) string {
+	if comment.Markdown {
+		return usercontent.CommentText(comment.Content)
+	}
+	return comment.Content
 }

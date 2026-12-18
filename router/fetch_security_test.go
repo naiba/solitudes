@@ -2,13 +2,18 @@ package router
 
 import (
 	"context"
-	"net"
+	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
+
+	"github.com/naiba/solitudes/pkg/egress"
+	"github.com/naiba/solitudes/pkg/egress/egresstest"
 )
 
+// The private addresses are on the web port, routed to a private server:
+// on its own port the port check refused them first, and the test passed
+// without the address check.
 func TestFetchImageRejectsInternalAddresses(t *testing.T) {
 	called := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -16,40 +21,21 @@ func TestFetchImageRejectsInternalAddresses(t *testing.T) {
 		w.Write([]byte("secret"))
 	}))
 	defer server.Close()
+	// Through a proxy that would tunnel anywhere: the refusal must come from
+	// the site, before the proxy is asked.
+	proxy := egresstest.UseRouted(t, map[string][]string{"localhost": {"127.0.0.1"}}, nil,
+		map[string]string{"127.0.0.1:80": server.Listener.Addr().String()})
 	for _, raw := range []string{
-		server.URL,
-		strings.Replace(server.URL, "127.0.0.1", "localhost", 1),
+		"http://127.0.0.1/image.png",
+		"http://localhost/image.png",
 		"file:///etc/passwd",
 		"http://user:pass@example.com/image.png",
 	} {
-		if _, _, err := fetchImage(context.Background(), raw); err == nil {
-			t.Errorf("fetchImage(%q) accepted unsafe URL", raw)
+		if _, _, err := fetchImage(context.Background(), raw); !errors.Is(err, egress.ErrUnsafeAddress) {
+			t.Errorf("fetchImage(%q): %v, want ErrUnsafeAddress", raw, err)
 		}
 	}
-	if called {
-		t.Fatal("private HTTP server was contacted")
-	}
-}
-
-func TestPublicFetchIP(t *testing.T) {
-	for _, tc := range []struct {
-		ip   string
-		want bool
-	}{
-		{"8.8.8.8", true},
-		{"1.1.1.1", true},
-		{"127.0.0.1", false},
-		{"10.0.0.1", false},
-		{"169.254.169.254", false},
-		{"100.64.0.1", false},
-		{"240.0.0.1", false},
-		{"192.168.1.1", false},
-		{"::ffff:127.0.0.1", false},
-		{"::1", false},
-		{"2001:db8::1", false},
-	} {
-		if got := publicFetchIP(net.ParseIP(tc.ip)); got != tc.want {
-			t.Errorf("publicFetchIP(%s) = %t, want %t", tc.ip, got, tc.want)
-		}
+	if called || len(proxy.Targets()) != 0 {
+		t.Fatalf("private HTTP server was contacted (proxy targets %v)", proxy.Targets())
 	}
 }

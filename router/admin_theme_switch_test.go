@@ -50,7 +50,7 @@ func TestAdminThemeSwitchReloadsTemplatesTranslationsAndPersists(t *testing.T) {
 	config := &model.Config{ConfigFilePath: "config.yml"}
 	config.Site.Theme, config.Admin.Theme = "cactus", "default"
 	config.Site.ThemeConfig = map[string]interface{}{"retained": "site-value"}
-	solitudes.System = &solitudes.SysVariable{Config: config}
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(config)
 	if err := LoadTemplates(); err != nil {
 		t.Fatal(err)
 	}
@@ -95,8 +95,10 @@ func TestAdminThemeSwitchReloadsTemplatesTranslationsAndPersists(t *testing.T) {
 	for _, name := range []string{"custom-admin", "default", "custom-admin"} {
 		body, _ := json.Marshal(settingsRequest{AdminTheme: name})
 		request(http.MethodPost, "/admin/settings", string(body), "en", 200)
-		if config.Admin.Theme != name || config.Site.Theme != "cactus" || config.Site.ThemeConfig["retained"] != "site-value" {
-			t.Fatalf("switch changed unrelated site settings: %+v", config)
+		// Saving publishes a new configuration; the previous one is left as it was.
+		running := solitudes.System.Config()
+		if running.Admin.Theme != name || running.Site.Theme != "cactus" || running.Site.ThemeConfig["retained"] != "site-value" {
+			t.Fatalf("switch changed unrelated site settings: %+v", running)
 		}
 		for _, locale := range []string{"en", "zh"} {
 			if got := request(http.MethodGet, "/admin/marker", "", locale, 200); got != name+"|"+name+"-"+locale {
@@ -132,7 +134,7 @@ func TestAdminThemeSwitchReloadsTemplatesTranslationsAndPersists(t *testing.T) {
 		request(http.MethodGet, "/admin/settings", "", "en", 403)
 	}
 	after, err := os.ReadFile("config.yml")
-	if err != nil || string(before) != string(after) || config.Admin.Theme != "custom-admin" {
+	if err != nil || string(before) != string(after) || solitudes.System.Config().Admin.Theme != "custom-admin" {
 		t.Fatal("rejected switch changed saved or running configuration")
 	}
 }

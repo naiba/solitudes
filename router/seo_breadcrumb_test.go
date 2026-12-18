@@ -17,7 +17,7 @@ func TestThemeBreadcrumbStructuredData(t *testing.T) {
 	t.Chdir("..")
 	previousSystem, previousTranslations := solitudes.System, translator.Trans
 	t.Cleanup(func() { solitudes.System, translator.Trans = previousSystem, previousTranslations })
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			translator.Reload(theme, "default")
 			engine := html.New("resource/themes/site/"+theme+"/templates", ".html")
@@ -40,7 +40,7 @@ func TestThemeBreadcrumbStructuredData(t *testing.T) {
 					conf := &model.Config{}
 					conf.Site.Domain = "example.test"
 					conf.Site.SpaceName = "Community"
-					solitudes.System = &solitudes.SysVariable{Config: conf}
+					solitudes.System = (&solitudes.SysVariable{}).WithConfig(conf)
 					profile := model.Account{ID: "063f2596-68b3-4514-b4ec-ce4ab72ae8bb", Nickname: `Reader "昵称" & </script>`}
 					story := &model.Article{ID: "b8fb9b84-c36e-4b3b-986d-85a601f697b5", Slug: "chapter#?%/中文", Title: `A "quoted" story & <book>`}
 					storyPath := "/chapter%23%3F%25%2F%E4%B8%AD%E6%96%87"

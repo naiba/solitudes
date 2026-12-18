@@ -32,7 +32,7 @@ func redirectTestApplication(t *testing.T) (*chi.Mux, *gorm.DB) {
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	for _, ddl := range []string{
-		`CREATE TABLE articles (id TEXT PRIMARY KEY, slug TEXT UNIQUE, title TEXT, content TEXT, visibility TEXT, author_id TEXT, version INTEGER DEFAULT 1, created_at datetime, updated_at datetime)`,
+		`CREATE TABLE articles (id TEXT PRIMARY KEY, slug TEXT UNIQUE, title TEXT, content TEXT, visibility TEXT, author_id TEXT, version INTEGER DEFAULT 1, disable_comment BOOL, comments_closed_at datetime, created_at datetime, updated_at datetime)`,
 	} {
 		if err := db.Exec(ddl).Error; err != nil {
 			t.Fatal(err)
@@ -49,7 +49,7 @@ func redirectTestApplication(t *testing.T) (*chi.Mux, *gorm.DB) {
 	conf.Site.Domain = "example.test"
 	conf.Site.Theme = "cactus"
 	conf.Admin.Theme = "default"
-	solitudes.System = &solitudes.SysVariable{Config: conf, DB: db}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(conf)
 	sessionLookup = func(token string) (*model.Account, error) {
 		if token == "admin" {
 			return &model.Account{ID: "10000000-0000-4000-8000-000000000001", Role: model.RoleAdmin, Nickname: "Administrator"}, nil

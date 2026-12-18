@@ -22,27 +22,29 @@ body.max-width { box-sizing: border-box; width: 100%; max-width: var(--site-widt
 }
 .account-center, .reader-circle, .public-profile { box-sizing: border-box; width: 100%; max-width: none; padding-inline: 0; }
 .auth-shell { width: 100%; max-width: var(--auth-width); padding-inline: 0; }
-/* An article is read in a column of its own, centred on the page: about 80
-   characters of Latin text or 40 of Chinese to a line. Across the whole site
-   shell a line ran to 125 characters, more than an eye follows back to the
-   start of the next one. The column is centred, not pushed aside, so nothing
-   beside it looks like a sidebar left empty; the reading menu and contents
-   float in the margin to its right. Comments keep the same measure. */
-:root { --reading-width: 46rem; }
-#header-post + .content.index.py4 { box-sizing: border-box; width: 100%; max-width: var(--reading-width); margin-inline: auto; }
+#header-post + .content.index.py4 { box-sizing: border-box; width: 100%; max-width: none; margin-inline: 0; }
 #header-post { right: 2rem; max-width: calc(100% - 4rem); }
-/* On an article the footer closes the same column the text is read in. */
-body:has(#header-post) > #footer { box-sizing: border-box; width: 100%; max-width: var(--reading-width); margin-inline: auto; }
+/* If the outer margin cannot hold the fixed menu, reserve only the missing
+   space. Otherwise the actions and TOC cover the ends of article lines. */
+@media (min-width: 900px) {
+  body.max-width:has(#menu-icon[aria-expanded="true"]) {
+    --outer-margin: max(0px, (100% - var(--site-width)) / 2);
+    padding-right: max(var(--site-gutter), 2rem + var(--action-width) + .5rem - var(--outer-margin));
+  }
+}
 /* The site header owns the gap; pages must not add another top inset. */
 #main-content { display: flow-root; margin-top: 0; padding-top: 0; }
 #main-content > :first-child, #main-content #posts > h2:first-of-type,
-#main-content > .content > #search > h2 { margin-top: 0; }
+#main-content .home-search-section #search > h2, #main-content > .content > #search > h2 { margin-top: 0; }
 /* Both independent home columns start on the same heading baseline,
    including when the most-read or recent-comment widget is absent. */
 #main-content .home-column > :first-child > .h1 { margin-top: 0; }
-/* Site search: a small quiet field at the right of the header. It replaced a
-   "Search" section on the home page, whose heading and full-width bar
-   outweighed the writing below it. */
+/* Match the list margin, then optically align the control border with the
+   title's visible text below its line-box top. Keep all article lists intact. */
+@media (min-width: 651px) {
+  .home-search-section #search > form { margin-top: calc(1em + .3rem); }
+}
+/* Pages without a dedicated search form offer search in the header. */
 #header .header-search { display: flex; align-items: center; margin: 0; border: 1px solid var(--color-control-border); border-radius: 2px; background: var(--color-bg); }
 #header .header-search:focus-within { border-color: var(--color-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 25%, transparent); }
 #header .header-search input { flex: 1; min-width: 0; width: auto; height: 2.125rem; padding: 0 .1rem 0 .6rem; border: 0; border-radius: 0; outline: 0; background: transparent; color: var(--color-text); font: .85rem/1.2 var(--font-body); appearance: none; }
@@ -57,7 +59,9 @@ body:has(#header-post) > #footer { box-sizing: border-box; width: 100%; max-widt
    positioned field (top 50%) looked the same on the default menu but reserved
    no room: with a few more menu items it sat on top of the links. */
 @media (min-width: 1101px) {
-  #header { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(9rem, 13rem); column-gap: 20px; align-items: start; }
+  #header { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 20px; align-items: start; }
+  /* Leave room for Following and My account on the signed-in menu. */
+  #header:has(.header-search) { grid-template-columns: auto minmax(0, 1fr) 10rem; }
   #header #logo { grid-column: 1; grid-row: 1 / span 2; float: none; margin: 0; }
   #header #title { grid-column: 2; grid-row: 1; min-width: 0; }
   #header #nav { grid-column: 2; grid-row: 2; min-width: 0; }
@@ -72,8 +76,8 @@ body:has(#header-post) > #footer { box-sizing: border-box; width: 100%; max-widt
    must follow the base rules above: placed in the earlier 1100px block they
    lost to them and the field covered the menu button. */
 @media (max-width: 1100px) {
-  #header { grid-template-columns: 50px minmax(0, 1fr) 44px 44px; column-gap: 12px; }
-  #header #nav ul li.icon { grid-column: 4; }
+  #header:has(.header-search) { grid-template-columns: 50px minmax(0, 1fr) 44px 44px; column-gap: 12px; }
+  #header:has(.header-search) #nav ul li.icon { grid-column: 4; }
   #header .header-search { grid-column: 3; grid-row: 1; width: 44px; border: 0; background: none; }
   #header .header-search:hover { border: 0; }
   #header .header-search input { display: none; }
@@ -144,6 +148,8 @@ body:has(#header-post) > #footer { box-sizing: border-box; width: 100%; max-widt
 #reply-list .comment-entry { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px; }
 #reply-list .comment-entry .gravatar { float: none; margin-right: 0; }
 #reply-list .comment-entry .gravatar img { aspect-ratio: 1; }
+/* Under a thread whose comments were closed: the reason there is no form. */
+.comments-closed { margin: 1rem 0 0; font-size: .85rem; color: var(--color-muted); }
 .comment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; margin-top: .25rem; }
 .comment-actions :is(.comment-reply-btn, .comment-thread-link) { display: inline-flex; align-items: center; min-height: 28px; margin: 0; padding: 0; border: 0; background: none; color: var(--color-text); font: inherit; font-size: .8rem; line-height: 1.5; text-decoration: none; }
 .comment-actions :is(.comment-reply-btn, .comment-thread-link):hover { color: var(--color-accent-text); text-decoration: underline; text-underline-offset: 3px; }

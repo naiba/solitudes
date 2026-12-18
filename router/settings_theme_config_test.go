@@ -14,6 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 )
 
@@ -105,7 +106,8 @@ func TestSettingsThemeConfigReplacesSubmittedMap(t *testing.T) {
 					if tc.saveFails {
 						wantStatus = http.StatusInternalServerError
 					}
-					if status != wantStatus || !reflect.DeepEqual(cfg.Site.ThemeConfig, original) || cfg.Site.SpaceName != "" {
+					// The running configuration stays the one it was, unchanged.
+					if status != wantStatus || solitudes.System.Config() != cfg || !reflect.DeepEqual(cfg.Site.ThemeConfig, original) || cfg.Site.SpaceName != "" {
 						t.Fatalf("rejected update changed config: status=%d config=%+v", status, cfg.Site)
 					}
 					after, err := os.ReadFile("settings.yml")
@@ -123,8 +125,8 @@ func TestSettingsThemeConfigReplacesSubmittedMap(t *testing.T) {
 				} else if want == nil {
 					want = map[string]interface{}{"cactus.colorscheme": "auto"}
 				}
-				if !reflect.DeepEqual(cfg.Site.ThemeConfig, want) {
-					t.Fatalf("running settings: got %#v, want %#v", cfg.Site.ThemeConfig, want)
+				if running := solitudes.System.Config(); !reflect.DeepEqual(running.Site.ThemeConfig, want) {
+					t.Fatalf("running settings: got %#v, want %#v", running.Site.ThemeConfig, want)
 				}
 				data, err := os.ReadFile("settings.yml")
 				if err != nil {

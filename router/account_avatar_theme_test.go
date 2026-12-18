@@ -16,7 +16,7 @@ func TestAccountAvatarThemeConsistency(t *testing.T) {
 	t.Chdir("..")
 	previous := translator.Trans
 	t.Cleanup(func() { translator.Trans = previous })
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		translator.Reload(theme, "default")
 		tr, _ := translator.Trans.GetTranslator("en")
 		engine := html.New("resource/themes/site/"+theme+"/templates", ".html")
@@ -29,7 +29,7 @@ func TestAccountAvatarThemeConsistency(t *testing.T) {
 			comment := &model.Comment{ID: "member-comment", AccountID: &account.ID, Account: account, Email: account.Email, Article: &model.Article{Slug: "article"}}
 			guest := &model.Comment{ID: "guest-comment", Nickname: "Guest", Email: "guest@example.test", Article: comment.Article}
 			missingAccount := &model.Comment{ID: "unloaded-account-comment", AccountID: &account.ID, Nickname: "Old nickname", Email: account.Email, Article: comment.Article}
-			data := viewData{"Tr": &translator.Translator{Translator: tr, Trans: tr}, "tr": &translator.Translator{Translator: tr, Trans: tr}, "Conf": &model.Config{}, "Theme": viewData{}, "Account": account, "comments": []*model.Comment{comment}, "Data": viewData{"profile": account, "page": 1, "articles_page": 1, "comments_page": 1, "passkeys_navigation": viewData{"Previous": "", "Next": ""}}}
+			data := viewData{"Tr": &translator.Translator{Translator: tr, Trans: tr}, "tr": &translator.Translator{Translator: tr, Trans: tr}, "Conf": &model.Config{}, "Theme": viewData{}, "Account": account, "comments": []*model.Comment{comment}, "Data": viewData{"profile": account, "profile_form": profileDraftOf(account), "page": 1, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}, "passkeys_navigation": pageNavigation{}}}
 			for view, selector := range map[string]string{"site/account": ".account-summary img", "site/user_profile": ".public-profile-avatar", "site/comments_entry": "[data-testid=comment-entry] img"} {
 				t.Run(theme+"/"+nickname+"/"+view, func(t *testing.T) {
 					var output bytes.Buffer

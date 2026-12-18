@@ -8,11 +8,13 @@
     </div>
 
     <div class="wf-card">
+        {{if .Data.tags}}{{template "admin/batch_bar" (dict "tr" .Tr "kind" "tags" "actions" "delete")}}{{end}}
         <div class="wf-card-body">
             <div class="flex flex-wrap gap-3">
                 {{if .Data.tags}}
                 {{range $i, $tag := .Data.tags}}
-                <div class="inline-flex items-center gap-2 px-4 py-2 bg-gray-100 border border-gray-200 rounded-lg hover:bg-gray-50 transition">
+                <div class="inline-flex items-center gap-2 px-4 py-2 bg-gray-100 border border-gray-200 rounded-lg hover:bg-gray-50 transition admin-tag-chip" data-batch-row>
+                    {{template "admin/batch_check" (dict "id" $tag "tr" $.Tr "label" $tag)}}
                     <span data-testid="tag-entry" class="font-medium text-gray-700">{{$tag}}</span>
                     <span class="text-xs text-gray-500 bg-gray-200 px-2 py-0.5 rounded-full">{{index $.Data.counts $i}}</span>
                     <div class="flex gap-1">

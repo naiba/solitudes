@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -20,7 +22,7 @@ import (
 func articleRedirectFixture(t *testing.T) (*gorm.DB, *testHTTPRouter, *model.Article) {
 	t.Helper()
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.RedirectRule{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.RedirectRule{}, &model.SentWebmention{}, &model.OutgoingWebmention{}); err != nil {
 		t.Fatal(err)
 	}
 	index, err := bleve.NewMemOnly(bleve.NewIndexMapping())
@@ -37,7 +39,7 @@ func articleRedirectFixture(t *testing.T) (*gorm.DB, *testHTTPRouter, *model.Art
 	conf.Site.Domain = "example.test"
 	conf.Site.Theme = "cactus"
 	conf.Admin.Theme = "default"
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: conf, Search: index}
+	solitudes.System = (&solitudes.SysVariable{DB: db, Search: index}).WithConfig(conf)
 	if err := LoadTemplates(); err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,51 @@
+{{define "site/webmentions"}}
+{{/* Responses published on other sites and sent here by Webmention: replies
+     and mentions as a list, likes, reposts and bookmarks as rows of faces.
+     Links to other sites go through the site's redirect page like every
+     other outbound link; the markup stays h-cite for IndieWeb readers.
+     Every response shows a face: the author's photo when the source has
+     one (served by the site's image proxy, so the visitor's browser never
+     contacts that site), otherwise a generated avatar. Only a real photo is marked u-photo,
+     so IndieWeb readers never take the generated one for the author's. */}}
+{{$mentions := .Data.webmentions}}
+{{if or .Data.webmention_form (and $mentions $mentions.Count)}}
+<section class="webmentions" id="webmentions" data-testid="webmentions" aria-labelledby="webmentions-title">
+    <h2 id="webmentions-title">{{.Tr.T "webmentions"}}</h2>
+    {{if $mentions}}
+    {{template "site/webmention_faces" (dict "kind" "likes" "label" (.Tr.T "liked_by") "items" $mentions.Likes)}}
+    {{template "site/webmention_faces" (dict "kind" "reposts" "label" (.Tr.T "reposted_by") "items" $mentions.Reposts)}}
+    {{template "site/webmention_faces" (dict "kind" "bookmarks" "label" (.Tr.T "bookmarked_by") "items" $mentions.Bookmarks)}}
+    {{if $mentions.Responses}}
+    <ol class="response-list webmention-list" role="list">
+        {{range $mentions.Responses}}
+        <li class="response webmention p-comment h-cite" id="webmention-{{.ID}}" data-testid="webmention">
+            <p class="response-byline"><a class="response-author p-author h-card u-url" href="{{externalLink (or .AuthorURL .URL)}}" target="_blank" rel="nofollow ugc noopener noreferrer" data-testid="webmention-author"><img{{if proxiedImage .AuthorPhoto}} class="u-photo" src="{{proxiedImage .AuthorPhoto}}"{{else}} src="{{generatedAvatarURL (or .AuthorURL .Source)}}"{{end}} alt="" width="24" height="24" loading="lazy" referrerpolicy="no-referrer" data-testid="webmention-avatar"><span class="p-name">{{.AuthorName}}</span></a><a class="response-permalink u-url" href="{{externalLink .URL}}" target="_blank" rel="nofollow ugc noopener noreferrer"><time class="dt-published" datetime="{{iso8601 .Date}}">{{tf .Date ($.Tr.T "date_format")}}</time></a><span class="response-kind">{{if eq .Type "reply"}}{{$.Tr.T "webmention_replied"}}{{else}}{{$.Tr.T "webmention_mentioned"}}{{end}}</span></p>
+            {{if .Content}}<p class="response-text p-content">{{.Content}}</p>{{end}}
+        </li>
+        {{end}}
+    </ol>
+    {{end}}
+    {{end}}
+    {{if .Data.webmention_form}}
+    {{/* Anyone may answer from their own site: link to this page, then tell
+         the endpoint. The form does what an IndieWeb site does automatically. */}}
+    <form class="webmention-form" action="{{.Data.webmention_endpoint}}" method="post" data-testid="webmention-form" data-sent="{{.Tr.T "webmention_sent"}}" data-failed="{{.Tr.T "webmention_failed"}}">
+        <label for="webmention-source">{{.Tr.T "webmention_prompt"}}</label>
+        <div class="webmention-form-row">
+            <input id="webmention-source" name="source" type="url" required placeholder="https://" data-testid="webmention-source">
+            <input type="hidden" name="target" value="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}">
+            <button type="submit" class="base-button" data-testid="webmention-submit">{{.Tr.T "webmention_send"}}</button>
+        </div>
+        <p class="webmention-status" role="status" aria-live="polite" data-testid="webmention-status"></p>
+    </form>
+    {{end}}
+</section>
+{{end}}
+{{end}}
+
+{{define "site/webmention_faces"}}{{if .items}}
+<div class="reaction-row" data-testid="webmention-{{.kind}}">
+    <p class="reaction-label">{{.label}}</p>
+    <ul class="facepile" role="list">{{range .items}}<li class="h-cite"><a class="p-author h-card u-url" href="{{externalLink (or .AuthorURL .URL)}}" title="{{.AuthorName}}" target="_blank" rel="nofollow ugc noopener noreferrer" data-testid="webmention-face"><img{{if proxiedImage .AuthorPhoto}} class="u-photo" src="{{proxiedImage .AuthorPhoto}}"{{else}} src="{{generatedAvatarURL (or .AuthorURL .Source)}}"{{end}} alt="{{.AuthorName}}" width="32" height="32" loading="lazy" referrerpolicy="no-referrer"></a></li>{{end}}</ul>
+</div>
+{{end}}{{end}}

@@ -8,9 +8,9 @@
 {{if .Data.overview.StartedAt}}<p class="identity-hint">{{.Tr.T "audit_started"}}: {{tf .Data.overview.StartedAt "2006-01-02 15:04:05"}} UTC</p>{{end}}
 {{end}}
 {{define "admin/identity_pagination"}}
-<nav class="identity-pagination" aria-label="{{.Tr.T "identity_pagination"}}"><span>{{.Tr.T "identity_results"}}: {{.Data.total}} · {{.Tr.T "identity_page"}} {{.Data.page}}</span>
+<nav class="identity-pagination" aria-label="{{.Tr.T "identity_pagination"}}"><span>{{.Tr.T "identity_results"}}: {{.Data.total}} · {{.Tr.T "identity_page"}} {{.Data.page}}{{with .Data.navigation}}{{if gt .TotalPage 1}} / {{.TotalPage}}{{end}}{{end}}</span>
 {{if .Data.previous}}<a href="{{.Data.previous}}" data-testid="identity-previous">{{.Tr.T "previous_page"}}</a>{{end}}
-{{if .Data.next}}<a href="{{.Data.next}}" data-testid="identity-next">{{.Tr.T "next_page"}}</a>{{end}}</nav>
+{{if .Data.next}}<a href="{{.Data.next}}" data-testid="identity-next">{{.Tr.T "next_page"}}</a>{{end}}{{template "admin/page_jump" (dict "nav" .Data.navigation "tr" .Tr)}}</nav>
 {{end}}
 {{define "admin/identity_client_cards"}}
 <ul class="identity-client-list oidc-client-list">{{range .Data.clients}}<li class="identity-card" data-testid="admin-client-row">

@@ -3,6 +3,7 @@ package router
 import (
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"net"
 	"net/http"
 	"net/url"
@@ -20,7 +21,13 @@ import (
 const identityPageSize = 25
 
 type adminUserView struct {
-	ID, Nickname, Email                      string
+	ID, Nickname, Email string
+	// PendingEmail is a new address waiting for its owner's confirmation.
+	PendingEmail string
+	// Username lets the role form warn before an author with a fediverse
+	// account is made a reader. Without it the list failed to render as
+	// soon as it held such an author.
+	Username                                 *string
 	Role                                     model.Role
 	CreatedAt                                time.Time
 	EmailVerifiedAt, DisabledAt, LastLoginAt *time.Time
@@ -109,7 +116,7 @@ func cachedIdentityOverview() (identityTotals, error) {
 func adminUsersQuery(db *gorm.DB) *gorm.DB {
 	// Used for individual lookups and projections over a bounded page subquery.
 	facts := model.LoginFactsSQL + " AS logins WHERE action = 'session.login' AND actor_id = a.id::text"
-	return db.Table("accounts AS a").Select(`a.id, a.nickname, a.email, a.role, a.created_at, a.email_verified_at, a.disabled_at,
+	return db.Table("accounts AS a").Select(`a.id, a.nickname, a.email, a.pending_email, a.username, a.role, a.created_at, a.email_verified_at, a.disabled_at,
 	 (SELECT COUNT(*) FROM o_id_c_clients WHERE owner_id = a.id) AS app_count,
 	 (SELECT COALESCE(SUM(login_count), 0) FROM ` + facts + `) AS login_count,
 	 (SELECT MAX(last_login_at) FROM ` + facts + `) AS last_login_at`)
@@ -152,7 +159,8 @@ func paginationLinks(writer http.ResponseWriter, httpRequest *http.Request, page
 		values.Set("page", strconv.Itoa(p))
 		return requestPath(httpRequest) + "?" + values.Encode()
 	}
-	data := viewData{"page": page, "total": total}
+	totalPage := int((total + identityPageSize - 1) / identityPageSize)
+	data := viewData{"page": page, "total": total, "navigation": withPageJump(pageNavigation{Page: page}, httpRequest, "page", totalPage, "")}
 	if page > 1 {
 		data["previous"] = link(page - 1)
 	}
@@ -163,9 +171,14 @@ func paginationLinks(writer http.ResponseWriter, httpRequest *http.Request, page
 }
 
 func adminIdentityRender(writer http.ResponseWriter, httpRequest *http.Request, template string, data viewData) error {
+	return adminIdentityRenderWith(writer, httpRequest, http.StatusOK, template, data)
+}
+
+// adminIdentityRenderWith is adminIdentityRender answering status.
+func adminIdentityRenderWith(writer http.ResponseWriter, httpRequest *http.Request, status int, template string, data viewData) error {
 	writer.Header().Set("Cache-Control", "private, no-store")
 	data["noindex"] = true
-	return renderPage(writer, httpRequest, http.StatusOK, template, injectSiteData(writer, httpRequest, data))
+	return renderPage(writer, httpRequest, status, template, injectSiteData(writer, httpRequest, data))
 }
 
 func adminUsersPage(writer http.ResponseWriter, httpRequest *http.Request) error {
@@ -216,7 +229,40 @@ func adminUserDetail(writer http.ResponseWriter, httpRequest *http.Request) erro
 	if err := adminClientsQuery(solitudes.System.DB).Where("c.owner_id = ?", user.ID).Order("c.created_at DESC, c.id").Limit(identityPageSize).Scan(&clients).Error; err != nil {
 		return err
 	}
-	return adminIdentityRender(writer, httpRequest, "admin/user_detail", viewData{"title": "User details", "user": user, "clients": clients})
+	// Fediverse identity: the username readers follow, whether the account
+	// federates, and how many remote accounts follow it.
+	// The whole profile, for review and editing.
+	var account model.Account
+	if err := solitudes.System.DB.Select("id, role, username, federation_paused_at, disabled_at, nickname, email, pending_email, bio, links, directory_hidden").Take(&account, "id = ?", user.ID).Error; err != nil {
+		return err
+	}
+	content, err := loadUserContentSummary(solitudes.System.DB, user.ID)
+	if err != nil {
+		return err
+	}
+	var followers int64
+	if err := solitudes.System.DB.Model(&model.FediverseFollower{}).Where("account_id = ?", user.ID).Count(&followers).Error; err != nil {
+		return err
+	}
+	// What the member follows on other sites and sends there.
+	following, err := loadMemberFollowingSummary(solitudes.System.DB, user.ID)
+	if err != nil {
+		return err
+	}
+	// The profile form holds a draft not saved (see showProfileDraft).
+	// Read with what profileVersion names, so the form carries the version
+	// it was filled from.
+	profile, notice, status := profileForm(httpRequest, profileDraftOf(&account))
+	return adminIdentityRenderWith(writer, httpRequest, status, "admin/user_detail", viewData{"title": "User details", "user": user, "clients": clients,
+		"profile_form": profile, "profile_notice": notice,
+		"username": account.Username, "federated": isFederated(&account), "fediverse_handle": fediverseHandleIfFederated(&account),
+		"fediverse_followers": followers, "profile_path": profilePath(&account), "account": account, "content": content,
+		"following": following, "following_cleared": queryValue(httpRequest, "following_cleared") == "1",
+		"profile_saved": queryValue(httpRequest, "profile_saved") == "1", "profile_cleared": queryValue(httpRequest, "profile_cleared") == "1",
+		"pending_email_sent": queryValue(httpRequest, "pending_email") == "sent", "pending_email_cancelled": queryValue(httpRequest, "pending_email") == "cancelled",
+		// The introduction as visitors see it, so a reviewer checks the
+		// rendered result (images included) and not only the Markdown.
+		"introduction_html": adminIntroductionHTML(&account)})
 }
 
 func adminClientsPage(writer http.ResponseWriter, httpRequest *http.Request) error {
@@ -293,15 +339,19 @@ func adminClientDetail(writer http.ResponseWriter, httpRequest *http.Request) er
 		Group("e.actor_id, a.nickname").Order("MAX(e.last_login_at) DESC, e.actor_id").Limit(identityPageSize + 1).Offset((page - 1) * identityPageSize).Scan(&users).Error; err != nil {
 		return err
 	}
-	more := len(users) > identityPageSize
-	if more {
+	if len(users) > identityPageSize {
 		users = users[:identityPageSize]
 	}
-	return adminIdentityRender(writer, httpRequest, "admin/client_detail", viewData{"title": "Application details", "client": client, "login_users": users, "navigation": pageNavigationFor(writer, httpRequest, "page", page, more, "login-users")})
+	var total int64
+	if err := solitudes.System.DB.Table(model.LoginFactsSQL+" AS e").Where("e.action = ? AND e.client_id = ?", "oidc.login", client.ID).
+		Distinct("e.actor_id").Count(&total).Error; err != nil {
+		return err
+	}
+	return adminIdentityRender(writer, httpRequest, "admin/client_detail", viewData{"title": "Application details", "client": client, "login_users": users, "navigation": countedNavigation(writer, httpRequest, "page", page, total, identityPageSize, "login-users")})
 }
 
 // Shared with the translation contract: audit actions are translated dynamically.
-var auditActionNames = []string{"oidc.login", "session.login", "session.attempt", "session.logout", "account.register", "account.verify", "account.verification.send", "identity.callback", "oidc.authorize", "oidc.consent", "oidc.logout", "oidc.request", "client.create", "client.update", "client.disable", "client.delete", "grant.revoke", "user.role.update", "user.nickname.update", "user.disable", "account.password.update", "account.profile.update", "account.operation", "passkey.operation", "provider.update", "settings.update", "oidc.keys.rotate", "article.save", "article.delete", "redirect.save", "redirect.delete", "comment.create", "admin.operation", "access.denied", "request.error", "audit.view", "audit.enabled", "account.initialized"}
+var auditActionNames = []string{"oidc.login", "session.login", "session.attempt", "session.logout", "account.register", "account.verify", "account.verification.send", "identity.callback", "oidc.authorize", "oidc.consent", "oidc.logout", "oidc.request", "client.create", "client.update", "client.disable", "client.delete", "grant.revoke", "user.role.update", "user.nickname.update", "user.disable", "account.password.update", "account.profile.update", "account.operation", "passkey.operation", "provider.update", "settings.update", "oidc.keys.rotate", "article.save", "article.delete", "redirect.save", "redirect.delete", "comment.create", "comment.delete", "comment.spam", "comment.restore", "user.profile.update", "user.profile.clear", "webmention.hide", "webmention.show", "webmention.delete", "fediverse.follower.remove", "fediverse.following.remove", "fediverse.post.delete", "fediverse.post.release", "fediverse.posts.purge", "user.following.clear", "fediverse.block.create", "fediverse.block.delete", "image.block", "image.unblock", "media.delete", "admin.operation", "access.denied", "request.error", "audit.view", "audit.enabled", "account.initialized"}
 
 func auditPage(writer http.ResponseWriter, httpRequest *http.Request) error {
 	page, err := identityPage(writer, httpRequest)
@@ -309,7 +359,7 @@ func auditPage(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return err
 	}
 	query := solitudes.System.DB.Model(&model.AuditEvent{})
-	data := viewData{"title": "Security audit", "retention_days": solitudes.System.Config.AuditRetentionDays}
+	data := viewData{"title": "Security audit", "retention_days": solitudes.System.Config().AuditRetentionDays}
 	data["actions"] = auditActionNames
 	ip := queryValue(httpRequest, "ip")
 	if ip != "" {
@@ -384,4 +434,11 @@ func auditPage(writer http.ResponseWriter, httpRequest *http.Request) error {
 	}
 	data["actor_names"] = names
 	return adminIdentityRender(writer, httpRequest, "admin/audit", data)
+}
+
+func adminIntroductionHTML(account *model.Account) template.HTML {
+	if strings.TrimSpace(account.Bio) == "" {
+		return ""
+	}
+	return profileIntroductionHTML(account)
 }

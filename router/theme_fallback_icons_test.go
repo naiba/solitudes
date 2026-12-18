@@ -20,7 +20,17 @@ import (
 // active theme, so each bundled theme must ship both: Folio once had neither
 // and answered 404 for its own icons on a fresh installation.
 func TestBundledSiteThemesServeFallbackIcons(t *testing.T) {
-	t.Chdir("..")
+	// Run where no upload can shadow the themes: in the repository, a
+	// local data/upload/logo.png answered instead, and the test passed
+	// without serving a theme's icon (it only said so in the log).
+	repository, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	if err := os.Symlink(filepath.Join(repository, "resource"), "resource"); err != nil {
+		t.Fatal(err)
+	}
 	themes, err := filepath.Glob(filepath.Join("resource", "themes", "site", "*", "metadata.json"))
 	if err != nil || len(themes) == 0 {
 		t.Fatalf("list site themes: %v", err)
@@ -33,7 +43,7 @@ func TestBundledSiteThemesServeFallbackIcons(t *testing.T) {
 			cfg := &model.Config{}
 			cfg.Site.Theme = theme
 			cfg.Admin.Theme = "default"
-			solitudes.System = &solitudes.SysVariable{Config: cfg}
+			solitudes.System = (&solitudes.SysVariable{}).WithConfig(cfg)
 			translator.Init()
 			app := newTestRouter(testHTTPOptions{Views: themeStaticTestViews{}})
 			app.Get("/logo.png", logoHandler)
@@ -81,8 +91,5 @@ func TestBundledSiteThemesServeFallbackIcons(t *testing.T) {
 				}
 			}
 		})
-	}
-	if _, err := os.Stat(filepath.Join("data", "upload", "logo.png")); err == nil {
-		t.Log("a local upload shadows the theme fallback; this run did not exercise it")
 	}
 }

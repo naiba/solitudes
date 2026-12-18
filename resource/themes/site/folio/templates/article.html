@@ -29,7 +29,7 @@
   "author": {
     "@type": "Person",
     "name": "{{.Data.article.Author.Nickname}}",
-    "url": "https://{{.Conf.Site.Domain}}/{{if .Data.article.Author.ID}}users/{{.Data.article.Author.ID}}{{end}}"
+    "url": "https://{{.Conf.Site.Domain}}{{if .Data.article.Author.ID}}{{profilePath .Data.article.Author}}{{else}}/{{end}}"
   },
   "publisher": {
     "@type": "Organization",
@@ -49,18 +49,19 @@
 
 <main id="main-content">
     {{/* A note ("Topic") is a few lines: it is set without the drop cap of a full piece. */}}
-    <article class="folio-article{{if .Data.article.IsTopic}} folio-note{{end}}" data-testid="site-article">
+    {{/* An h-entry: sites we send Webmentions to read author, text and date from it. */}}
+    <article class="folio-article h-entry{{if .Data.article.IsTopic}} folio-note{{end}}" data-testid="site-article">
         <!-- Article header -->
         <header class="article-header folio-narrow">
-            <h1 class="article-title">{{.Data.article.Title}}</h1>
+            <h1 class="article-title p-name">{{.Data.article.Title}}</h1>
             <div class="article-byline" data-testid="article-byline">
             <div class="article-meta" data-testid="article-meta">
-                <span class="article-author">{{if .Data.article.Author.ID}}<a href="/users/{{.Data.article.Author.ID}}" rel="author" data-testid="article-author-link">{{.Data.article.Author.Nickname}}</a>{{else}}{{.Data.article.Author.Nickname}}{{end}}</span>
-                {{/* Only another hand is credited: "by A, last edited by A" says nothing. */}}{{if and .Data.article.UpdatedBy.ID (ne .Data.article.UpdatedBy.ID .Data.article.Author.ID) (.Data.article.UpdatedAt.After .Data.article.CreatedAt)}}<span class="article-updated-by" data-testid="article-updated-by">{{.Tr.T "last_edited_by"}} <a href="/users/{{.Data.article.UpdatedBy.ID}}">{{.Data.article.UpdatedBy.Nickname}}</a></span>{{end}}
-                <time datetime="{{iso8601 .Data.article.CreatedAt}}">{{tf .Data.article.CreatedAt (.Tr.T "date_format")}}</time>
+                <span class="article-author p-author h-card">{{if .Data.article.Author.ID}}<a class="p-name u-url" href="{{profilePath .Data.article.Author}}" rel="author" data-testid="article-author-link">{{.Data.article.Author.Nickname}}</a>{{else}}{{.Data.article.Author.Nickname}}{{end}}</span>
+                {{/* Only another hand is credited: "by A, last edited by A" says nothing. */}}{{if and .Data.article.UpdatedBy.ID (ne .Data.article.UpdatedBy.ID .Data.article.Author.ID) (.Data.article.UpdatedAt.After .Data.article.CreatedAt)}}<span class="article-updated-by" data-testid="article-updated-by">{{.Tr.T "last_edited_by"}} <a href="{{profilePath .Data.article.UpdatedBy}}">{{.Data.article.UpdatedBy.Nickname}}</a></span>{{end}}
+                <time class="dt-published" datetime="{{iso8601 .Data.article.CreatedAt}}">{{tf .Data.article.CreatedAt (.Tr.T "date_format")}}</time>
                 {{if ne (tf .Data.article.CreatedAt "2006-01-02") (tf .Data.article.UpdatedAt "2006-01-02")}}
                 <span class="meta-separator">·</span>
-                <span>{{.Tr.T "updated_at"}} <time datetime="{{iso8601 .Data.article.UpdatedAt}}">{{tf .Data.article.UpdatedAt (.Tr.T "date_format")}}</time></span>
+                <span>{{.Tr.T "updated_at"}} <time class="dt-updated" datetime="{{iso8601 .Data.article.UpdatedAt}}">{{tf .Data.article.UpdatedAt (.Tr.T "date_format")}}</time></span>
                 {{end}}
                 {{if readingMinutes .Data.article.Content}}
                 <span class="meta-separator">·</span>
@@ -105,7 +106,8 @@
         {{end}}
 
         <!-- Article content -->
-        <div class="app-prose folio-narrow reading-content" data-reading-content id="article-body">
+        <a class="u-url" href="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}" hidden aria-hidden="true" tabindex="-1"></a>
+        <div class="app-prose folio-narrow reading-content e-content" data-reading-content data-author-markdown id="article-body">
             {{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|unsafe}}
 
         </div>
@@ -116,8 +118,8 @@
             <img class="author-card-avatar" src="{{generatedAvatarURL .Data.article.Author.ID}}" alt="" width="64" height="64" loading="lazy">
             <div class="author-card-body">
                 <p class="section-label">{{.Tr.T "about_author"}}</p>
-                <a class="author-card-name" href="/users/{{.Data.article.Author.ID}}">{{.Data.article.Author.Nickname}}</a>
-                {{if .Data.article.Author.Bio}}<p class="author-card-bio">{{profileBio .Data.article.Author.Bio}}</p>{{end}}
+                <a class="author-card-name" href="{{profilePath .Data.article.Author}}">{{.Data.article.Author.Nickname}}</a>
+                {{if .Data.article.Author.Bio}}<p class="author-card-bio">{{bioSummary .Data.article.Author.Bio}}</p>{{end}}
             </div>
         </aside>
         {{end}}
@@ -166,6 +168,7 @@
         {{end}}
     </article>
 
+    {{template "site/webmentions" .}}
     <!-- Comments section -->
     {{if or (not .Data.article.DisableComment) (gt .Data.article.CommentNum 0)}}
     <section class="comments-section folio-narrow" id="comments">
@@ -173,7 +176,8 @@
         <h2 class="comments-heading">{{.Tr.T "comments"}}</h2>
 
 {{template "site/comment_navigation" .}}
-{{template "site/comments_entry" (dict "comments" .Data.article.Comments "tr" .Tr "Conf" $.Conf "thread" .Data.thread)}}
+{{template "site/comments_entry" (dict "comments" .Data.article.Comments "tr" .Tr "Conf" $.Conf "thread" .Data.thread "closed" .Data.article.DisableComment)}}
+{{if .Data.article.DisableComment}}<p class="comments-closed" data-testid="comments-closed">{{with .Data.article.CommentsClosedDate}}{{if not .IsZero}}{{$.Tr.T "comments_closed_on" (tf . ($.Tr.T "date_format"))}}{{else}}{{$.Tr.T "comments_closed"}}{{end}}{{end}}</p>{{end}}
 
         {{template "site/pagination" (dict "nav" .Data.comment_navigation "tr" .Tr)}}
 
@@ -181,38 +185,24 @@
         <form class="comment-form" id="reply" data-testid="comment-form" novalidate>
             <h3>{{.Tr.T "leave_a_comment"}}</h3>
 {{/* Encode the inner path first; html/template escapes the complete return_to query value once. */}}
-{{if .Account}}<p class="comment-identity">{{.Tr.T "comment_as"}} <a href="/users/{{.Account.ID}}">{{.Account.Nickname}}</a> · {{.Tr.T "verified_member"}}</p>{{else}}<div class="comment-identity comment-guest-prompt"><p>{{.Tr.T "guest_comment_hint"}}</p><div class="comment-auth-actions"><a class="comment-auth-login" href="/login?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-sign-in">{{.Tr.T "sign_in"}}</a><a class="comment-auth-register" href="/register?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-register">{{.Tr.T "create_account"}}</a></div></div>{{end}}
+{{if .Account}}<p class="comment-identity">{{.Tr.T "comment_as"}} <a href="{{profilePath .Account}}">{{.Account.Nickname}}</a> · {{.Tr.T "verified_member"}}</p>{{else}}<div class="comment-identity comment-guest-prompt"><p>{{.Tr.T "sign_in_to_comment_hint"}}</p><div class="comment-auth-actions"><a class="comment-auth-login" href="/login?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-sign-in">{{.Tr.T "sign_in"}}</a><a class="comment-auth-register" href="/register?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-register">{{.Tr.T "create_account"}}</a></div></div>{{end}}
+            {{/* Guest commenting was removed: only signed-in accounts see the form. */}}
+            {{if .Account}}
             <p class="comment-form-hint">{{.Tr.T "comment_reply_notification_hint"}}</p>
-            <p class="comment-form-status" id="comment_form_status" role="status" aria-live="polite"></p>
+            <p class="comment-form-status" id="comment_form_status" data-testid="comment-pending" role="status" aria-live="polite"></p>
             <div class="comment-reply-target" id="comment_reply_target" hidden>
                 <span id="comment_reply_target_text"></span>
                 <button type="button" class="comment-reply-cancel" onclick="clearReplyTarget()">{{.Tr.T "cancel"}}</button>
             </div>
             <label for="id_content">{{.Tr.T "comment_content"}}</label>
-            <textarea id="id_content" name="content" data-testid="comment-content" rows="6" aria-describedby="comment_content_error" aria-invalid="false"></textarea>
+            <textarea id="id_content" name="content" data-testid="comment-content" rows="6" aria-describedby="comment-format-hint comment_content_error" aria-invalid="false"></textarea>
             <p class="comment-form-error" id="comment_content_error" role="alert"></p>
-            {{if .Account}}
+{{template "site/comment_markdown_tools" .}}
             <input type="hidden" maxlength="64" id="id_nickname" name="nickname" autocomplete="nickname">
-            {{else}}
-            <div class="comment-form-fields">
-                <div>
-                    <label for="id_nickname">{{.Tr.T "nickname"}}</label>
-                    <input id="id_nickname" name="nickname" data-testid="comment-nickname" maxlength="64" autocomplete="nickname" aria-describedby="comment_nickname_error" aria-invalid="false">
-                    <p class="comment-form-error" id="comment_nickname_error" role="alert"></p>
-                </div>
-                <div>
-                    <label for="id_email">{{.Tr.T "email"}} ({{.Tr.T "not_required"}})</label>
-                    <input id="id_email" name="email" data-testid="comment-email" type="email" maxlength="254" autocomplete="email">
-                </div>
-                <div>
-                    <label for="id_website">{{.Tr.T "website"}} ({{.Tr.T "not_required"}})</label>
-                    <input id="id_website" name="website" type="url" maxlength="200" autocomplete="url">
-                </div>
-            </div>
-            {{end}}
             <button type="submit" class="folio-btn" id="comment_submit_btn" data-testid="comment-submit">{{.Tr.T "submit_comment"}}</button>
             <input type="hidden" value="{{.Data.article.Slug}}" id="id_slug">
             <input type="hidden" id="id_reply_to" value="">
+            {{end}}
         </form>
         {{end}}
     </section>
@@ -222,66 +212,10 @@
 <script>
     (function () {
         var nickname = document.querySelector("#id_nickname");
-        if (nickname) nickname.value = {{if .Account}}'{{.Account.Nickname}}'{{else}}localStorage.getItem("solitudes_cm_nickname") || ''{{end}};
-        if (document.querySelector("#id_email")) {
-            document.querySelector("#id_email").value = localStorage.getItem("solitudes_cm_email") || '';
-        }
-        if (document.querySelector("#id_website")) {
-            document.querySelector("#id_website").value = localStorage.getItem("solitudes_cm_website") || '';
-        }
+        if (nickname) nickname.value = '{{if .Account}}{{.Account.Nickname}}{{end}}';
         // JavaScript string escaping does not encode query values.
         fetch("/api/count?action=article&slug={{urlencode .Data.article.Slug}}", { method: "POST" });
     })();
-
-    var loadCommenterInfoTimeout;
-    var queriedFields = new Set();
-
-    function loadCommenterInfo() {
-        clearTimeout(loadCommenterInfoTimeout);
-        loadCommenterInfoTimeout = setTimeout(function() {
-            var nickname = document.querySelector('#id_nickname').value.trim();
-            var email = document.querySelector('#id_email') ? document.querySelector('#id_email').value.trim() : '';
-            var website = document.querySelector('#id_website') ? document.querySelector('#id_website').value.trim() : '';
-            if (!nickname && !email && !website) return;
-            if (nickname && email && website) return;
-            var params = new URLSearchParams();
-            if (nickname) params.append('nickname', nickname);
-            if (email) params.append('email', email);
-            if (website) params.append('website', website);
-            fetch('/api/commenter-info?' + params.toString(), {
-                method: 'GET',
-                headers: { 'Accept': 'application/json' }
-            }).then(function(resp) { return resp.json(); }).then(function(data) {
-                if (data.success && data.data) {
-                    var nicknameInput = document.querySelector('#id_nickname');
-                    var websiteInput = document.querySelector('#id_website');
-                    if (nicknameInput && data.data.nickname && !nicknameInput.value && !queriedFields.has('nickname')) {
-                        nicknameInput.value = data.data.nickname;
-                        queriedFields.add('nickname');
-                    }
-                    if (websiteInput && data.data.website && !websiteInput.value && !queriedFields.has('website')) {
-                        websiteInput.value = data.data.website;
-                        queriedFields.add('website');
-                    }
-                }
-            }).catch(function(e) { console.error('Failed to load commenter info:', e); });
-        }, 300);
-    }
-
-    var nicknameInput = document.querySelector('#id_nickname');
-    if (nicknameInput) {
-        nicknameInput.addEventListener('blur', loadCommenterInfo);
-        nicknameInput.addEventListener('input', function() { queriedFields.delete('nickname'); });
-        nicknameInput.addEventListener('focus', function() { queriedFields.delete('nickname'); });
-    }
-    var emailInput = document.querySelector('#id_email');
-    if (emailInput) { emailInput.addEventListener('blur', loadCommenterInfo); }
-    var websiteInput = document.querySelector('#id_website');
-    if (websiteInput) {
-        websiteInput.addEventListener('blur', loadCommenterInfo);
-        websiteInput.addEventListener('input', function() { queriedFields.delete('website'); });
-        websiteInput.addEventListener('focus', function() { queriedFields.delete('website'); });
-    }
 
     function setFormError(fieldId, errorMessage) {
         var field = document.querySelector('#' + fieldId);
@@ -312,7 +246,13 @@
         var idContent = document.querySelector("#id_content");
         var replyTarget = document.querySelector('#comment_reply_target');
         var replyTargetText = document.querySelector('#comment_reply_target_text');
-        if (!idContent || !cid || !nickname) return;
+        if (!idContent) {
+            // Signed out: replying needs an account, so lead to the sign-in link.
+            var signIn = document.querySelector('.comment-auth-login');
+            if (signIn) { signIn.scrollIntoView({ block: 'center' }); signIn.focus(); }
+            return;
+        }
+        if (!cid || !nickname) return;
 
         if (!idContent.value.startsWith('@' + nickname + ' ')) {
             idContent.value = '@' + nickname + ' ' + idContent.value;
@@ -357,17 +297,7 @@
         btn.disabled = true;
         btn.textContent = '{{.Tr.T "submitting"}}';
         var cm_nickname = nicknameValue;
-        var cm_email = document.querySelector('#id_email') ? document.querySelector('#id_email').value : "";
-        var cm_website = document.querySelector('#id_website') ? document.querySelector('#id_website').value : "";
-        {{if not .Account}}
-        localStorage.setItem("solitudes_cm_nickname", cm_nickname);
-        localStorage.setItem("solitudes_cm_email", cm_email);
-        localStorage.setItem("solitudes_cm_website", cm_website);
-        {{end}}
         var data = {
-            nickname: cm_nickname,
-            email: cm_email,
-            website: cm_website,
             content: contentValue,
             version: parseInt('{{.Data.article.Version}}'),
             slug: document.querySelector('#id_slug').value
@@ -381,6 +311,13 @@
             body: JSON.stringify(data)
         }).then(function(resp) {
             if (resp.status === 200) { return resp.json().then(function(result) {
+                        // A held comment has no visible thread to navigate to.
+                        if (result.pending) {
+                            document.querySelector('#id_content').value = '';
+                            document.querySelector('#id_content').dispatchEvent(new Event('input'));
+                            document.querySelector('#comment_form_status').textContent = '{{.Tr.T "comment_pending_review"}}';
+                            return;
+                        }
                         window.location.href = result.id
                             ? location.pathname + '?thread=' + encodeURIComponent(result.id) + '#comment-' + encodeURIComponent(result.id)
                             : location.pathname + '?comment_page=1#comments';

@@ -97,7 +97,7 @@ func (q *TemplateQueries) Users(order string, limit int) ([]readerCircleMember, 
 		sort = "created_at ASC, id ASC"
 	}
 	var users []readerCircleMember
-	err := eligibleReaders(q.db).Select("id, nickname, bio, role, created_at").Order(sort).Limit(limit).Scan(&users).Error
+	err := eligibleReaders(q.db).Select("id, nickname, bio, role, created_at, username").Order(sort).Limit(limit).Scan(&users).Error
 	return users, err
 }
 

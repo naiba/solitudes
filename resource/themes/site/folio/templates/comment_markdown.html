@@ -1,0 +1,48 @@
+{{define "site/comment_markdown_tools"}}
+{{/* Comments are written in Markdown. The hint says what is shown; the
+     preview asks the server to render the draft exactly as the comment will
+     appear (same renderer, same allowlist), and follows further typing. */}}
+<div class="comment-markdown-tools">
+    <p class="comment-format-hint" id="comment-format-hint">{{.Tr.T "comment_markdown_hint"}}</p>
+    <button type="button" class="comment-preview-toggle" data-testid="comment-preview-toggle" aria-controls="comment-preview" aria-expanded="false">{{.Tr.T "comment_preview"}}</button>
+</div>
+<div class="comment-preview comment-markdown" id="comment-preview" data-testid="comment-preview" aria-live="polite" hidden></div>
+<script>
+(function () {
+    const toggle = document.querySelector('[data-testid="comment-preview-toggle"]');
+    const preview = document.getElementById('comment-preview');
+    const field = document.getElementById('id_content');
+    if (!toggle || !preview || !field) return;
+    const labels = { show: {{.Tr.T "comment_preview"}}, hide: {{.Tr.T "comment_preview_hide"}}, empty: {{.Tr.T "comment_preview_empty"}}, failed: {{.Tr.T "comment_preview_failed"}} };
+    let pending = 0, timer = 0;
+    async function render() {
+        const draft = field.value;
+        // Clearing the draft also outdates a preview still on its way: it
+        // wrote the cleared text back when it arrived.
+        if (!draft.trim()) { ++pending; preview.textContent = labels.empty; return; }
+        const request = ++pending;
+        try {
+            const response = await fetch('/api/comment/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: draft }) });
+            if (!response.ok) throw new Error(String(response.status));
+            const result = await response.json();
+            // An older answer arriving late must not replace a newer preview.
+            if (request === pending) preview.innerHTML = result.html;
+        } catch (error) {
+            if (request === pending) preview.textContent = labels.failed;
+        }
+    }
+    toggle.addEventListener('click', function () {
+        const open = preview.hidden;
+        preview.hidden = !open;
+        toggle.textContent = open ? labels.hide : labels.show;
+        toggle.setAttribute('aria-expanded', String(open));
+        if (open) render();
+    });
+    field.addEventListener('input', function () {
+        if (preview.hidden) return;
+        clearTimeout(timer);
+        timer = setTimeout(render, 400);
+    });
+})();
+</script>
+{{end}}

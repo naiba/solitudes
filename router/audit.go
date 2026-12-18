@@ -265,6 +265,12 @@ func auditRequestOutcome(writer http.ResponseWriter, httpRequest *http.Request, 
 		(status == http.StatusBadRequest || (status >= 300 && status < 400)) {
 		return nil
 	}
+	// Handlers that relay another server (the image proxy) mark the request;
+	// that server being unavailable (502-504, no error here) is not ours.
+	if err == nil && requestValue(httpRequest, "audit_upstream_unavailable") == true &&
+		status >= http.StatusBadGateway && status <= http.StatusGatewayTimeout {
+		return nil
+	}
 	failed := err != nil || status >= 400 || reason != "" || requestValue(httpRequest, "audit_outcome") == "failure" || requestValue(httpRequest, "audit_outcome") == "denied"
 	if !failed && (requestValue(httpRequest, "audit_no_change") == true || routineAuditSuccess(httpRequest.Method, requestPath(httpRequest), status)) {
 		return nil

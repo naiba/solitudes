@@ -15,8 +15,7 @@ type ArticleHistory struct {
 	Article     Article
 	Version     uint   `gorm:"not null;uniqueIndex:idx_article_history_version,priority:2"`
 	Title       string `gorm:"type:text"`
-	Desc        string `gorm:"text"`
-	Content     string `gorm:"text"`
+	Content     string `gorm:"type:text"`
 	CreatedAt   time.Time
 	UpdatedAt   time.Time `gorm:"autoUpdateTime:false"`
 }

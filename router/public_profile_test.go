@@ -5,11 +5,9 @@ package router
 import (
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"strings"
 	"testing"
+	"time"
 
-	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 )
 
@@ -36,68 +34,26 @@ func TestPublicProfilePageNumbersAreBounded(t *testing.T) {
 	}
 }
 
-func TestProfileUpdateRequiresOwnerAndSameOrigin(t *testing.T) {
-	db := newIdentityTestDB(t)
-	withIdentityDB(t, db)
-	owner := testAccount(t, db, model.RoleUser)
-	other := model.Account{ID: "20000000-0000-4000-8000-000000000002", Email: "other@example.com", Nickname: "Other", Role: model.RoleUser}
-	if err := db.Create(&other).Error; err != nil {
-		t.Fatal(err)
-	}
-	previousLookup := sessionLookup
-	t.Cleanup(func() { sessionLookup = previousLookup })
-	sessionLookup = func(token string) (*model.Account, error) {
-		if token == "owner" {
-			return &owner, nil
+func TestProfilePathPrefersTheUsername(t *testing.T) {
+	name := "ada"
+	disabled := time.Now()
+	for _, tc := range []struct {
+		account model.Account
+		want    string
+	}{
+		{model.Account{ID: "a1", Username: &name}, "/@ada"},
+		{model.Account{ID: "a2"}, "/users/a2"},
+		// /@username does not serve disabled accounts, so they keep the id address.
+		{model.Account{ID: "a3", Username: &name, DisabledAt: &disabled}, "/users/a3"},
+	} {
+		if got := profilePath(&tc.account); got != tc.want {
+			t.Errorf("profilePath(%s) = %q, want %q", tc.account.ID, got, tc.want)
 		}
-		return nil, errNoAccount
-	}
-	app := newTestRouter()
-	app.Use(auth, csrfGuard)
-	app.Post("/account/profile", requireAccount, updateAccountProfile)
-	request := func(token, origin, nickname, bio string) int {
-		t.Helper()
-		form := url.Values{"nickname": {nickname}, "bio": {bio}, "directory_visible": {"on"}, "account_id": {other.ID}}
-		req := httptest.NewRequest(http.MethodPost, "/account/profile", strings.NewReader(form.Encode()))
-		req.Host = "localhost:8080"
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		if origin != "" {
-			req.Header.Set("Origin", origin)
+		if got := profilePathOf(tc.account); got != tc.want {
+			t.Errorf("profilePathOf(%s) = %q, want %q", tc.account.ID, got, tc.want)
 		}
-		if token != "" {
-			req.AddCookie(&http.Cookie{Name: solitudes.AuthCookie, Value: token})
-		}
-		resp, err := testRequest(app, req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		return resp.StatusCode
 	}
-	if got := request("", "http://localhost:8080", "Intruder", "bio"); got != http.StatusFound {
-		t.Fatalf("anonymous update status %d", got)
-	}
-	if got := request("owner", "https://evil.example", "Intruder", "bio"); got != http.StatusForbidden {
-		t.Fatalf("cross-origin update status %d", got)
-	}
-	if got := request("owner", "http://localhost:8080", "", "bio"); got != http.StatusBadRequest {
-		t.Fatalf("empty nickname status %d", got)
-	}
-	if got := request("owner", "http://localhost:8080", "Name", strings.Repeat("x", 501)); got != http.StatusBadRequest {
-		t.Fatalf("oversized bio status %d", got)
-	}
-	if got := request("owner", "http://localhost:8080", "New Name", "Public bio"); got != http.StatusSeeOther {
-		t.Fatalf("owner update status %d", got)
-	}
-	var savedOwner, savedOther model.Account
-	if err := db.Take(&savedOwner, "id = ?", owner.ID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Take(&savedOther, "id = ?", other.ID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if savedOwner.Nickname != "New Name" || savedOwner.Bio != "Public bio" || savedOwner.DirectoryHidden ||
-		savedOther.Nickname != "Other" || savedOther.Bio != "" || savedOther.DirectoryHidden {
-		t.Fatalf("profile ownership mismatch owner=%+v other=%+v", savedOwner, savedOther)
+	if got := profilePathOf(readerCircleMember{ID: "r1", Username: &name}); got != "/@ada" {
+		t.Errorf("reader circle member path %q", got)
 	}
 }

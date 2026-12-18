@@ -27,7 +27,7 @@ func renderThemeArticle(t *testing.T, theme string, story *model.Article) *goque
 	}
 	conf := &model.Config{}
 	conf.Site.Domain = "example.test"
-	solitudes.System = &solitudes.SysVariable{Config: conf}
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(conf)
 	if story.SibilingArticle == nil {
 		story.SibilingArticle = &model.SibilingArticle{}
 	}
@@ -55,7 +55,7 @@ func TestThemeArticlePresentation(t *testing.T) {
 	published := time.Date(2026, 2, 20, 9, 0, 0, 0, time.UTC)
 	author := model.Account{ID: "author-account", Nickname: "Ada"}
 	editor := model.Account{ID: "editor-account", Nickname: "Lin"}
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			// "By Ada, last edited by Ada" says nothing: only another hand is credited.
 			t.Run("the last editor is named only when it is someone else", func(t *testing.T) {

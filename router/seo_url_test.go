@@ -78,12 +78,12 @@ func TestThemeCanonicalAndStructuredMetadata(t *testing.T) {
 	previous, translations := solitudes.System, translator.Trans
 	t.Cleanup(func() { solitudes.System, translator.Trans = previous, translations })
 	translator.Init()
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			conf := &model.Config{}
 			conf.Site.Domain = "example.test"
 			conf.Site.SpaceName = "Community"
-			solitudes.System = &solitudes.SysVariable{Config: conf}
+			solitudes.System = (&solitudes.SysVariable{}).WithConfig(conf)
 			engine := html.New("../resource/themes/site/"+theme+"/templates", ".html")
 			setFuncMap(engine)
 			if err := engine.Load(); err != nil {
@@ -160,12 +160,12 @@ func TestArticleCitationMetadataAndServerRenderedCaptions(t *testing.T) {
 	previous, translations := solitudes.System, translator.Trans
 	t.Cleanup(func() { solitudes.System, translator.Trans = previous, translations })
 	translator.Init()
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			conf := &model.Config{}
 			conf.Site.Domain = "example.test"
 			conf.Site.SpaceName = "Community & stories"
-			solitudes.System = &solitudes.SysVariable{Config: conf}
+			solitudes.System = (&solitudes.SysVariable{}).WithConfig(conf)
 			engine := html.New("../resource/themes/site/"+theme+"/templates", ".html")
 			setFuncMap(engine)
 			if err := engine.Load(); err != nil {

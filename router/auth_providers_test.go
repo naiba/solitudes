@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
@@ -74,7 +75,7 @@ func TestLoginProviderSettingsRestrictedToAdministrators(t *testing.T) {
 		return nil, errNoAccount
 	}
 	path := filepath.Join(t.TempDir(), "conf.yml")
-	solitudes.System = &solitudes.SysVariable{Config: &model.Config{ConfigFilePath: path}}
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(&model.Config{ConfigFilePath: path})
 	app := newTestRouter()
 	app.Use(auth, csrfGuard)
 	app.Post("/admin/auth/providers", loginRequired, requireAdmin, saveLoginProviders)
@@ -100,7 +101,7 @@ func TestLoginProviderSettingsRestrictedToAdministrators(t *testing.T) {
 			t.Fatalf("role %q: got %d, want %d", tc.token, resp.StatusCode, tc.want)
 		}
 	}
-	if solitudes.System.Config.Auth.GitHub.ClientSecret != "secret" {
+	if solitudes.System.Config().Auth.GitHub.ClientSecret != "secret" {
 		t.Fatal("administrator could not configure the provider")
 	}
 	contents, err := os.ReadFile(path)
@@ -119,7 +120,28 @@ func TestLoginProviderSettingsRestrictedToAdministrators(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusBadRequest || solitudes.System.Config.Auth.GitHub.ClientID != "github-client" {
-		t.Fatalf("invalid update status=%d client_id=%q", resp.StatusCode, solitudes.System.Config.Auth.GitHub.ClientID)
+	if resp.StatusCode != http.StatusBadRequest || solitudes.System.Config().Auth.GitHub.ClientID != "github-client" {
+		t.Fatalf("invalid update status=%d client_id=%q", resp.StatusCode, solitudes.System.Config().Auth.GitHub.ClientID)
+	}
+}
+
+func TestLoginProviderSaveWaitsForSettings(t *testing.T) {
+	previous := solitudes.System
+	t.Cleanup(func() { solitudes.System = previous })
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(&model.Config{})
+	r := httptest.NewRequest("POST", "/admin/auth/providers", strings.NewReader("oidc_id=id&oidc_secret=secret&oidc_issuer=invalid"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	settingsWrite.Lock()
+	done := make(chan error, 1)
+	go func() { done <- saveLoginProviders(httptest.NewRecorder(), r) }()
+	select {
+	case err := <-done:
+		settingsWrite.Unlock()
+		t.Fatal("provider save raced settings", err)
+	case <-time.After(100 * time.Millisecond):
+		settingsWrite.Unlock()
+	}
+	if err := <-done; err == nil {
+		t.Fatal("invalid issuer accepted")
 	}
 }

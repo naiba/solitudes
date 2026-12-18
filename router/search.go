@@ -16,6 +16,7 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/pagination"
 	"github.com/naiba/solitudes/pkg/translator"
 )
 
@@ -260,6 +261,18 @@ func search(writer http.ResponseWriter, httpRequest *http.Request) error {
 		// then only the search form (the header's search button opens it so).
 		"searched":   keywords != "",
 		"noindex":    true,
-		"navigation": pageNavigationFor(writer, httpRequest, "page", page, more, "search"),
+		"navigation": searchNavigation(writer, httpRequest, page, more),
 	}))
+}
+
+// searchNavigation offers a page jump without a last page: results are
+// checked for permission after matching, so their total is not known.
+func searchNavigation(writer http.ResponseWriter, httpRequest *http.Request, page int, more bool) pageNavigation {
+	nav := pageNavigationFor(writer, httpRequest, "page", page, more, "search")
+	if !more && page == 1 {
+		return nav
+	}
+	nav = withPageJump(nav, httpRequest, "page", pagination.MaxPage, "search")
+	nav.OpenEnded = true
+	return nav
 }

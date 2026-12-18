@@ -1,9 +1,21 @@
 {{define "site/pagination"}}
-{{if or .nav.Previous .nav.Next}}
-<nav class="list-pagination" data-testid="pagination" aria-label="{{.tr.T "page_number" (int2str .nav.Page)}}">
+{{/* Previous, where you are, next. A counted list adds its last page and a
+     jump form (plain GET, so it works without JavaScript and keeps filters).
+     Callers may pass "class" and "label" for lists with their own styling. */}}
+{{$jump := false}}{{if .nav.TotalPage}}{{$jump = gt .nav.TotalPage 1}}{{end}}
+{{if or .nav.Previous .nav.Next $jump}}
+<nav class="{{or .class "list-pagination"}}" data-testid="pagination" aria-label="{{or .label (.tr.T "page_number" (int2str .nav.Page))}}">
 {{if .nav.Previous}}<a href="{{.nav.Previous}}" rel="prev" data-testid="pagination-previous">{{.tr.T "previous_page"}}</a>{{end}}
-<span aria-current="page">{{.tr.T "page_number" (int2str .nav.Page)}}</span>
+<span aria-current="page">{{if and $jump (not .nav.OpenEnded)}}{{.tr.T "page_of" (int2str .nav.Page) (int2str .nav.TotalPage)}}{{else}}{{.tr.T "page_number" (int2str .nav.Page)}}{{end}}</span>
 {{if .nav.Next}}<a href="{{.nav.Next}}" rel="next" data-testid="pagination-next">{{.tr.T "next_page"}}</a>{{end}}
+{{if $jump}}
+<form class="pagination-jump" method="get" action="{{.nav.JumpAction}}" data-testid="pagination-jump">
+{{range .nav.JumpKeep}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+<label for="page-jump-{{.nav.JumpKey}}" class="sr-only">{{.tr.T "page_jump_label"}}</label>
+<input id="page-jump-{{.nav.JumpKey}}" name="{{.nav.JumpKey}}" class="search-input pagination-input" type="number" inputmode="numeric" min="1" max="{{.nav.TotalPage}}" value="{{.nav.Page}}" required data-testid="pagination-jump-input">
+<button type="submit" class="folio-btn">{{.tr.T "go_to_page"}}</button>
+</form>
+{{end}}
 </nav>
 {{end}}
 {{end}}

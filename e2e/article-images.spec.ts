@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-for (const theme of ['cactus', 'folio']) {
+for (const theme of ['cactus', 'folio', 'indie']) {
   for (const width of [1280, 390]) {
     test(`${theme} image captions and viewer at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -17,7 +17,9 @@ for (const theme of ['cactus', 'folio']) {
         <div data-reading-content><figure class="article-image"><img src="https://images.example/photo.svg" alt="Accessible description"><figcaption>Visible caption &amp; source</figcaption></figure>
         <figure class="article-image"><a href="https://images.example/source"><img src="https://images.example/linked.svg" alt="Linked image"></a></figure>
         <figure class="article-image"><img src="https://images.example/uncaptioned.svg" alt="Only alt"></figure></div>${dialog}`);
-      for (const css of [theme === 'cactus' ? 'main.css' : 'style.css', 'reading.css']) await page.addStyleTag({ path: path.join(root, 'static/css', css) });
+      // Indie keeps all of its rules in one stylesheet.
+      const sheets = ({cactus: ['main.css', 'reading.css'], folio: ['style.css', 'reading.css'], indie: ['indie.css']} as Record<string, string[]>)[theme]!;
+      for (const css of sheets) await page.addStyleTag({ path: path.join(root, 'static/css', css) });
       await page.addScriptTag({ path: path.join(root, 'static/js/reading.js') });
       const image = page.locator('.article-image img').first();
       await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1800);
@@ -74,7 +76,7 @@ for (const theme of ['cactus', 'folio']) {
   }
 }
 
-for (const theme of ['cactus', 'folio']) {
+for (const theme of ['cactus', 'folio', 'indie']) {
   test(`${theme} media players fill the column and play one at a time`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const root = path.resolve(import.meta.dirname, '../resource/themes/site', theme);
@@ -82,7 +84,8 @@ for (const theme of ['cactus', 'folio']) {
     await page.setContent(`<style>body{margin:20px} [data-reading-content]{max-width:700px;margin:auto}</style>
       <div data-reading-content><p><iframe class="iframe__video" src="about:blank"></iframe></p>
       <p><video controls></video></p><p><audio controls></audio></p></div>`);
-    for (const css of [theme === 'cactus' ? 'main.css' : 'style.css', 'reading.css']) await page.addStyleTag({ path: path.join(root, 'static/css', css) });
+    const sheets = ({cactus: ['main.css', 'reading.css'], folio: ['style.css', 'reading.css'], indie: ['indie.css']} as Record<string, string[]>)[theme]!;
+    for (const css of sheets) await page.addStyleTag({ path: path.join(root, 'static/css', css) });
     await page.addScriptTag({ path: path.join(root, 'static/js/reading.js') });
     const column = page.locator('[data-reading-content]');
     const boxes = async () => page.evaluate(() => ['iframe', 'video', 'audio'].map(tag => {

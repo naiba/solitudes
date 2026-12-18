@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package model
 
 import (
@@ -49,10 +51,11 @@ func databasePolicyTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
+	KeepTextValid(db)
 	if err := db.Exec(`CREATE FUNCTION uuid_generate_v4() RETURNS uuid LANGUAGE SQL AS 'SELECT gen_random_uuid()'`).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&Account{}, &Article{}, &ArticleHistory{}, &Comment{}, &LoginSession{}, &EmailAction{}, &ExternalIdentity{}, &Passkey{}, &PasskeyCeremony{}, &OAuthAttempt{}, &OIDCClient{}, &OIDCConsent{}, &DatabaseMigration{}, &OIDCAuthRequest{}, &OIDCAccessToken{}, &OIDCRefreshToken{}, &OIDCSigningKey{}, &OIDCCryptoKey{}, &AuditEvent{}, &LoginSummary{}, &FeedVisit{}); err != nil {
+	if err := db.AutoMigrate(&Account{}, &OutgoingCharge{}, &FormSubmission{}, &Article{}, &ArticleHistory{}, &Comment{}, &LoginSession{}, &EmailAction{}, &ExternalIdentity{}, &Passkey{}, &PasskeyCeremony{}, &OAuthAttempt{}, &OIDCClient{}, &OIDCConsent{}, &DatabaseMigration{}, &OIDCAuthRequest{}, &OIDCAccessToken{}, &OIDCRefreshToken{}, &OIDCSigningKey{}, &OIDCCryptoKey{}, &AuditEvent{}, &LoginSummary{}, &FeedVisit{}, &Webmention{}, &SentWebmention{}, &ActorKey{}, &FediverseFollower{}, &RemoteActor{}, &FediverseDelivery{}); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -254,6 +257,7 @@ func TestPostgresDatabaseMaintenanceExpiryAndRetention(t *testing.T) {
 			&OIDCAuthRequest{ClientID: "client", AccountID: &account.ID, RequestJSON: []byte(`{}`), ExpiresAt: expires},
 			&OIDCAccessToken{ClientID: "client", AccountID: account.ID, ExpiresAt: expires},
 			&OIDCRefreshToken{ClientID: "client", AccountID: account.ID, TokenHash: fmt.Sprint(i), AccessID: uuid.NewString(), ExpiresAt: expires},
+			&OutgoingCharge{AccountID: account.ID, Units: 1, CreatedAt: expires.Add(-24 * time.Hour)},
 			&FeedVisit{IP: "127.0.0.1", CreatedAt: expires.AddDate(0, 0, -7)},
 		}
 		for _, record := range fixtures {
@@ -265,10 +269,10 @@ func TestPostgresDatabaseMaintenanceExpiryAndRetention(t *testing.T) {
 	old := now.AddDate(0, 0, -100)
 	policySQL(t, db, `INSERT INTO audit_events(id,created_at,action,outcome) VALUES ('old',?,'request.error','failure'),('audit-initialized',?,'audit.enabled','success')`, old, old)
 	n, err := MaintainDatabase(t.Context(), db, now, 0)
-	if err != nil || n != 16 {
+	if err != nil || n != 18 {
 		t.Fatalf("expiry count %d: %v", n, err)
 	}
-	for _, table := range []string{"login_sessions", "email_actions", "o_auth_attempts", "passkey_ceremonies", "o_id_c_auth_requests", "o_id_c_access_tokens", "o_id_c_refresh_tokens", "feed_visits", "accounts", "o_id_c_clients"} {
+	for _, table := range []string{"login_sessions", "email_actions", "o_auth_attempts", "passkey_ceremonies", "o_id_c_auth_requests", "o_id_c_access_tokens", "o_id_c_refresh_tokens", "feed_visits", "outgoing_charges", "accounts", "o_id_c_clients"} {
 		var count int64
 		if err := db.Table(table).Count(&count).Error; err != nil || count != 1 {
 			t.Errorf("%s: %d %v", table, count, err)

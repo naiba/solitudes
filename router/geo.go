@@ -153,7 +153,7 @@ func articleMachineContent(writer http.ResponseWriter, httpRequest *http.Request
 	var out strings.Builder
 	fmt.Fprintf(&out, "# %s\n\nOriginal: <%s>\n\n", markdownText(a.Title), canonical)
 	if a.Author.ID != "" {
-		fmt.Fprintf(&out, "Author: [%s](%s/users/%s)\n\n", markdownText(a.Author.Nickname), publicBaseURL(), url.PathEscape(a.Author.ID))
+		fmt.Fprintf(&out, "Author: [%s](%s%s)\n\n", markdownText(a.Author.Nickname), publicBaseURL(), profilePath(&a.Author))
 	}
 	if !a.CreatedAt.IsZero() {
 		fmt.Fprintf(&out, "Published: %s\n\n", a.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"))
@@ -185,7 +185,7 @@ func llmsDirectory(writer http.ResponseWriter, httpRequest *http.Request) error 
 	}
 	base := publicBaseURL()
 	var out strings.Builder
-	fmt.Fprintf(&out, "# %s\n\n> %s\n\n", markdownText(solitudes.System.Config.Site.SpaceName), markdownText(solitudes.System.Config.Site.SpaceDesc))
+	fmt.Fprintf(&out, "# %s\n\n> %s\n\n", markdownText(solitudes.System.Config().Site.SpaceName), markdownText(solitudes.System.Config().Site.SpaceDesc))
 	out.WriteString("This directory contains current public content only. Markdown omits restricted sections and comments. Cite the original article URL. Outbound links use this site's safety interstitial. This file does not grant additional usage or training rights.\n\n")
 	fmt.Fprintf(&out, "## Navigation\n\n- [Articles](%s/posts/)\n- [Series](%s/books/)\n- [Topics](%s/tags/)\n- [Sitemap](%s/sitemap.xml)\n\n## Public content — page %d\n\n", base, base, base, base, page)
 	for _, a := range articles {

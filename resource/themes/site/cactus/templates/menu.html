@@ -15,16 +15,11 @@
                         {{end}}{{.name}}</a></li>
                 {{end}}
                 <li><a href="/readers/" data-testid="site-reader-circle-nav"{{if eq .Path "/readers/"}} aria-current="page"{{end}}>{{.Tr.T "reader_circle"}}</a></li>
+                {{if and .Account .Account.Role.CanPublish}}<li><a href="/following" data-testid="site-following-nav"{{if hasPrefix .Path "/following"}} aria-current="page"{{end}}>{{.Tr.T "following_nav"}}{{with privateUnread .Account .Data.private_unread}} <span class="following-unread" data-testid="site-private-unread" aria-label="{{$.Tr.T "following_unread" (printf "%d" .)}}">{{.}}</span>{{end}}</a></li>{{end}}
                 <li><a href="{{if .Account}}/account{{else}}/login{{end}}" data-testid="site-account-nav"{{if or (eq .Path "/account") (eq .Path "/login")}} aria-current="page"{{end}}>{{if .Account}}{{.Tr.T "my_account"}}{{else}}{{.Tr.T "sign_in"}}{{end}}</a></li>
             </ul>
         </nav>
-        {{/* Search is a tool of the whole site, so it lives in the header: a
-             small field at the top right, and a row of the menu on narrow
-             screens. On the home page it used to be a section of its own
-             (a heading, then a full-width bar) that outweighed the writing.
-             The search page has its own form. It follows the navigation
-             rather than sitting inside it: it is not a list of links. */}}
-        {{if ne .Path "/search/"}}<form class="header-search" action="/search/" method="get" role="search">
+        {{if and (ne .Path "/search/") (ne .Path "/")}}<form class="header-search" action="/search/" method="get" role="search">
             <label for="header-search-input" class="sr-only">{{.Tr.T "search"}}</label>
             <input id="header-search-input" name="w" type="search" placeholder="{{.Tr.T "search"}}" autocomplete="off" data-testid="header-search-input">
             <button type="submit" aria-label="{{.Tr.T "search"}}" data-testid="header-search-submit"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>

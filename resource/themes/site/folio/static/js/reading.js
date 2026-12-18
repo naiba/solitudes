@@ -217,3 +217,59 @@
     });
   }, true);
 })();
+
+/* The Webmention form posts to the site's own endpoint. Without script it is a
+   plain form; with script the answer is shown in place instead of a bare page. */
+(function () {
+  'use strict';
+  const form = document.querySelector('[data-testid="webmention-form"]');
+  if (!form) return;
+  const status = form.querySelector('[role="status"]');
+  const button = form.querySelector('button[type="submit"]');
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    button.disabled = true;
+    fetch(form.action, {method: 'POST', body: new URLSearchParams(new FormData(form))})
+      .then(response => {
+        if (response.ok) {
+          status.textContent = form.dataset.sent;
+          form.reset();
+          return;
+        }
+        // Never append a raw server error to the localized message.
+        status.textContent = form.dataset.failed;
+      })
+      .catch(error => { status.textContent = form.dataset.failed; })
+      .finally(() => { button.disabled = false; });
+  });
+})();
+
+/* Copy buttons (the fediverse handle on a profile): copy, then say so briefly.
+   The leading semicolon ends the call above: without it the file read as
+   ready(...)(function ...) and every later script failed. */
+;(function () {
+    function bindCopyButtons() {
+        document.querySelectorAll('[data-copy-text]').forEach(function (button) {
+            var label = button.textContent;
+            let resetLabel;
+            button.addEventListener('click', async function () {
+                clearTimeout(resetLabel);
+                button.disabled = true;
+                try {
+                    await navigator.clipboard.writeText(button.dataset.copyText);
+                    button.textContent = button.dataset.copiedLabel;
+                } catch {
+                    // Insecure contexts may lack the API. Permission denial rejects the write.
+                    const selection = window.getSelection();
+                    if (selection) selection.selectAllChildren(button.previousElementSibling);
+                    button.textContent = button.dataset.copyFailedLabel;
+                } finally {
+                    button.disabled = false;
+                    resetLabel = setTimeout(function () { button.textContent = label; }, 3000);
+                }
+            });
+        });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindCopyButtons); else bindCopyButtons();
+})();

@@ -7,13 +7,32 @@
         <h1 class="page-title">{{.Tr.T "manage_media"}}</h1>
         <p class="page-subtitle">{{.Tr.T "media_subtitle"}}</p>
     </div>
+    {{template "admin/view_toggle" (dict "tr" .Tr "view" .Data.view "links" .Data.view_links "key" "media")}}
 
     <div class="wf-card">
         {{if .Data.medias}}
+        {{template "admin/batch_bar" (dict "tr" .Tr "kind" "media" "actions" "delete")}}
+        {{if eq .Data.view "gallery"}}
+        <ul class="admin-gallery" data-testid="media-gallery">
+            {{range .Data.medias}}
+            <li class="admin-gallery-item">
+                <label class="admin-gallery-select">{{template "admin/batch_check" (dict "id" .Filename "tr" $.Tr "label" .Filename)}}</label>
+                <a class="admin-gallery-preview" href="/upload/{{.Filename}}" target="_blank" rel="noopener noreferrer"><img src="/upload/{{.Filename}}" alt="{{.Filename}}" loading="lazy"></a>
+                <div class="admin-gallery-meta">
+                    <a href="/upload/{{.Filename}}" target="_blank" rel="noopener noreferrer" class="font-mono text-xs break-all">{{.Filename}}</a>
+                    <span class="text-gray-500 text-xs">{{tf .UploadedAt ($.Tr.T "date_format")}}</span>
+                    {{if .Article.ID}}<a target="_blank" rel="noopener noreferrer" href="//{{$.Conf.Site.Domain}}/{{pathEscape .Article.Slug}}/v{{.Article.Version}}" class="text-xs">{{.Article.Title}}</a>{{else}}<span class="text-gray-500 text-xs">{{$.Tr.T "media_unused"}}</span>{{end}}
+                </div>
+                <div class="admin-gallery-actions"><button type="button" onclick="deleteFile('{{.Filename}}','{{.Article.ID}}')" class="admin-button compact danger"><i class="fa-solid fa-trash"></i> {{$.Tr.T "delete"}}</button></div>
+            </li>
+            {{end}}
+        </ul>
+        {{else}}
         <div class="table-scroll">
             <table class="wf-table mobile-card-table">
                 <thead>
                     <tr>
+                        <th class="admin-batch-col" aria-label="{{.Tr.T "batch_select"}}"></th>
                         <th>{{.Tr.T "filename"}}</th>
                         <th>{{.Tr.T "article"}}</th>
                         <th>{{.Tr.T "uploaded_at"}}</th>
@@ -23,6 +42,7 @@
                 <tbody>
                     {{range .Data.medias}}
                     <tr>
+                        <td class="admin-batch-cell">{{template "admin/batch_check" (dict "id" .Filename "tr" $.Tr "label" .Filename)}}</td>
                         <td data-label="{{$.Tr.T "filename"}}" class="font-mono text-sm"><a href="/upload/{{.Filename}}" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline">{{.Filename}}</a></td>
                         <td data-label="{{$.Tr.T "article"}}">
                             {{if .Article.ID}}
@@ -42,6 +62,7 @@
                 </tbody>
             </table>
         </div>
+        {{end}}
         {{else}}
         <div class="admin-empty-state">
             <i class="fa-regular fa-file-image" aria-hidden="true"></i>

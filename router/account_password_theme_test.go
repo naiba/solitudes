@@ -15,7 +15,7 @@ func TestAccountPasswordSetupThemes(t *testing.T) {
 	t.Chdir("..")
 	previous := translator.Trans
 	t.Cleanup(func() { translator.Trans = previous })
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		translator.Reload(theme, "default")
 		tr, _ := translator.Trans.GetTranslator("en")
 		engine := html.New("resource/themes/site/"+theme+"/templates", ".html")
@@ -26,7 +26,7 @@ func TestAccountPasswordSetupThemes(t *testing.T) {
 		for _, passwordHash := range []string{"", "existing-password-hash"} {
 			t.Run(theme+"/"+passwordHash, func(t *testing.T) {
 				var output bytes.Buffer
-				data := viewData{"Tr": &translator.Translator{Translator: tr, Trans: tr}, "Conf": &model.Config{}, "Theme": viewData{}, "Data": viewData{"passkeys_navigation": viewData{"Previous": "", "Next": ""}},
+				data := viewData{"Tr": &translator.Translator{Translator: tr, Trans: tr}, "Conf": &model.Config{}, "Theme": viewData{}, "Data": viewData{"passkeys_navigation": pageNavigation{}},
 					"Account": &model.Account{ID: "oauth-reader", Role: model.RoleUser, PasswordHash: passwordHash}}
 				if err := engine.Render(&output, "site/account", data); err != nil {
 					t.Fatal(err)

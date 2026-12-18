@@ -41,7 +41,7 @@ func (u passkeyUser) WebAuthnCredentials() []webauthn.Credential {
 }
 
 func passkeyProvider() (*webauthn.WebAuthn, error) {
-	cfg := solitudes.System.Config.Auth.WebAuthn
+	cfg := solitudes.System.Config().Auth.WebAuthn
 	if cfg.RPID == "" || cfg.Origin == "" {
 		return nil, newHTTPError(http.StatusServiceUnavailable, "WebAuthn is not configured")
 	}
@@ -52,7 +52,7 @@ func passkeyProvider() (*webauthn.WebAuthn, error) {
 		return nil, newHTTPError(http.StatusServiceUnavailable, "invalid WebAuthn RP ID or origin")
 	}
 	return webauthn.New(&webauthn.Config{
-		RPID: cfg.RPID, RPDisplayName: solitudes.System.Config.Site.SpaceName,
+		RPID: cfg.RPID, RPDisplayName: solitudes.System.Config().Site.SpaceName,
 		RPOrigins:              []string{cfg.Origin},
 		AuthenticatorSelection: protocol.AuthenticatorSelection{UserVerification: protocol.VerificationRequired},
 	})

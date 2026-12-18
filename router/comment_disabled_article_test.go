@@ -14,7 +14,7 @@ import (
 func TestVerifyArticleRefusesCommentsOnArticleWithCommentsDisabled(t *testing.T) {
 	db := newIdentityTestDB(t)
 	withIdentityDB(t, db)
-	if err := db.Exec("CREATE TABLE articles (id TEXT PRIMARY KEY, version INTEGER, title TEXT, slug TEXT, visibility TEXT, author_id TEXT, disable_comment BOOL, created_at datetime)").Error; err != nil {
+	if err := db.Exec("CREATE TABLE articles (id TEXT PRIMARY KEY, version INTEGER, title TEXT, slug TEXT, visibility TEXT, author_id TEXT, disable_comment BOOL, comments_closed_at datetime, created_at datetime)").Error; err != nil {
 		t.Fatal(err)
 	}
 	for slug, disabled := range map[string]bool{"comments-closed": true, "comments-open": false} {

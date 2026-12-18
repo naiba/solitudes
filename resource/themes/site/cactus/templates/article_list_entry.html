@@ -3,18 +3,19 @@
 <li class="post-item">
     {{if .article.IsTopic}}
 {{$comments := .Queries.Comments .article.ID 5}}
+{{/* Fediverse replies carry their own label; they used to read as guests. */}}
     <div class="topic-entry" data-testid="topic-entry" data-topic-slug="{{.article.Slug}}">
         <div class="sl-topic" data-testid="topic-bubble">
-        <div data-testid="topic-content">{{if .article.IsBook}}<i class="fa-solid fa-book"></i> {{end}}{{if not .article.Public}}<i class="fa-solid fa-shield-dog"></i> {{end}}{{(md .article.ID .article.Content)|unsafe}}</div>
+        <div data-testid="topic-content" data-author-markdown>{{if .article.IsBook}}<i class="fa-solid fa-book"></i> {{end}}{{if not .article.Public}}<i class="fa-solid fa-shield-dog"></i> {{end}}{{(md .article.ID .article.Content)|unsafe}}</div>
         {{if $comments}}
         <ul class="topic-comments-preview" role="list" data-testid="topic-comments">
             {{range $comments}}
             <li class="topic-comment-item" data-testid="topic-comment">
                 <div class="topic-comment-byline">
-                    {{if .Account}}<a href="/users/{{.Account.ID}}" data-testid="comment-author-link">{{.PublicName}}</a>{{else}}<span>{{.PublicName}}</span>{{end}}
-                    <span class="comment-role role-{{.PublicRole}}">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "user"}}{{$.tr.T "role_user"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>
+                    {{if .Account}}<a href="{{profilePath .Account}}" data-testid="comment-author-link">{{.PublicName}}</a>{{else}}<span>{{.PublicName}}</span>{{end}}
+                    {{if ne .PublicRole "user"}}<span class="comment-role role-{{.PublicRole}}">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "fediverse"}}{{$.tr.T "role_fediverse"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>{{end}}
                 </div>
-                <a class="topic-comment-text" href="/{{pathEscape $.article.Slug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="topic-comment-link">{{.Content}}</a>
+                <a class="topic-comment-text" href="/{{pathEscape $.article.Slug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="topic-comment-link">{{commentText .Content .Markdown}}</a>
             </li>
             {{end}}
         </ul>
@@ -41,4 +42,4 @@
     <span class="topic-inline-actions">{{if .article.ReadNum}}<span aria-label="{{.tr.T "views"}}"><i class="fa-regular fa-eye" aria-hidden="true"></i> {{.article.ReadNum}}</span>{{end}}{{if .article.CommentNum}}<span aria-label="{{.tr.T "comments"}}"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> {{.article.CommentNum}}</span>{{end}}<a href="https://{{.Conf.Site.Domain}}/tags/Topic/">#Topic</a><a href="https://{{.Conf.Site.Domain}}/{{pathEscape .article.Slug}}" data-testid="topic-reply-link">{{.tr.T "topic_comment_action"}}</a></span>
 </div>
 {{end}}
-{{define "site/article_list_author"}}{{if .article.Author.Nickname}}{{if .article.Author.ID}}<a class="post-author" href="/users/{{.article.Author.ID}}" rel="author" data-testid="article-author-link">{{.article.Author.Nickname}}</a>{{else}}<span class="post-author">{{.article.Author.Nickname}}</span>{{end}}{{end}}{{end}}
+{{define "site/article_list_author"}}{{if .article.Author.Nickname}}{{if .article.Author.ID}}<a class="post-author" href="{{profilePath .article.Author}}" rel="author" data-testid="article-author-link">{{.article.Author.Nickname}}</a>{{else}}<span class="post-author">{{.article.Author.Nickname}}</span>{{end}}{{end}}{{end}}

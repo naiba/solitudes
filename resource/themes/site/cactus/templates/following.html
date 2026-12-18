@@ -1,0 +1,255 @@
+{{define "site/following_heading"}}
+{{/* The reading page and the list of what is followed are two tabs of one place. */}}
+<header class="following-heading">
+  <h1 class="page-title">{{.Tr.T "following_title"}}</h1>
+  {{if .Data.federated}}<nav class="following-tabs" aria-label="{{.Tr.T "following_title"}}">
+    <a href="/following"{{if eq .Data.tab "timeline"}} aria-current="page"{{end}} data-testid="following-tab-timeline">{{.Tr.T "following_tab_timeline"}}</a>
+    <a href="/following/private"{{if eq .Data.tab "private"}} aria-current="page"{{end}} data-testid="following-tab-private">{{.Tr.T "following_tab_private"}}{{with .Data.private_unread}} <span class="following-unread" data-testid="following-private-unread" aria-label="{{$.Tr.T "following_unread" (printf "%d" .)}}">{{.}}</span>{{end}}</a>
+    <a href="/following/sources"{{if eq .Data.tab "sources"}} aria-current="page"{{end}} data-testid="following-tab-sources">{{.Tr.T "following_tab_sources"}}</a>
+  </nav>{{end}}
+</header>
+{{if .Data.notice}}<p class="following-notice{{if or (hasPrefix .Data.notice "following_error") (hasPrefix .Data.notice "private_error")}} following-notice-error{{end}}" role="status" data-testid="following-notice">{{.Tr.T .Data.notice}}</p>{{end}}
+{{end}}
+
+{{define "site/following_join"}}
+{{/* Following sends replies, likes and boosts under the author's fediverse handle: authors only, once they have a username. */}}
+<section class="following-join" data-testid="following-join">
+  <h2>{{if and .Account .Account.Role.CanPublish}}{{.Tr.T "following_join_title"}}{{else}}{{.Tr.T "following_authors_only_title"}}{{end}}</h2>
+  {{if and .Account .Account.Role.CanPublish}}<p>{{.Tr.T "following_join_body"}}</p>
+  <p><a href="/account#account-profile" data-testid="following-join-link">{{.Tr.T "following_join_link"}}</a></p>{{else}}<p data-testid="following-authors-only">{{.Tr.T "following_authors_only"}}</p>{{end}}
+</section>
+{{end}}
+
+{{define "site/following"}}
+{{template "site/header" .}}
+{{template "site/menu" .}}
+<main id="main-content" class="following-page" data-testid="following-page">
+  {{template "site/following_heading" .}}
+  {{if not .Data.federated}}{{template "site/following_join" .}}{{else}}
+  {{with .Data.selected_source}}<p class="following-filter" data-testid="following-filter">{{$.Tr.T "following_showing" .Name}} <a href="/following">{{$.Tr.T "following_show_all"}}</a></p>{{end}}
+  {{if .Data.entries}}
+  <ol class="following-timeline" data-testid="following-timeline">{{range .Data.entries}}<li id="post-{{.Post.ID}}">{{template "site/remote_post" (dict "view" . "Tr" $.Tr "full" false "return" (print $.Data.return_to "#post-" .Post.ID))}}</li>{{end}}</ol>
+  {{template "site/pagination" (dict "nav" .Data.navigation "tr" .Tr "class" "list-pagination following-pagination" "label" (.Tr.T "following_tab_timeline"))}}
+  {{else}}<div class="following-empty" data-testid="following-empty">{{if .Data.sources}}<p>{{.Tr.T "following_timeline_empty"}}</p>{{else}}<p>{{.Tr.T "following_nothing_followed"}}</p><p><a href="/following/sources">{{.Tr.T "following_add_first"}}</a></p>{{end}}</div>{{end}}
+  {{end}}
+</main>
+{{template "site/footer" .}}
+{{end}}
+
+{{/* One followed post. "full" shows a feed entry whole (its own page); the
+     reading page shows the start of long entries. Links leave through the
+     redirect page; pictures come through the image proxy. */}}
+{{/* GUID-only entries have a local discussion but no external target. */}}
+{{define "site/remote_post"}}{{$v := .view}}{{$p := $v.Post}}
+<article class="remote-post" data-testid="remote-post">
+  {{if $v.BoostedBy}}<p class="remote-post-boost" data-testid="remote-post-boost"><span aria-hidden="true">↻</span> {{if $v.BoosterURL}}<a href="{{externalLink $v.BoosterURL}}" target="_blank" rel="nofollow noopener noreferrer">{{or $v.BoosterName $v.BoostedBy}}</a>{{else}}{{or $v.BoosterName $v.BoostedBy}}{{end}} {{.Tr.T "following_boosted"}}</p>{{end}}
+  <div class="remote-post-byline">
+    <img class="remote-post-avatar" src="{{or $v.Avatar (generatedAvatarURL (or $p.AuthorID $p.ID))}}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+    <div class="remote-post-who">{{if or $p.AuthorURL $p.URL}}<a class="remote-post-author" href="{{externalLink (or $p.AuthorURL $p.URL)}}" target="_blank" rel="nofollow noopener noreferrer">{{$p.AuthorName}}</a>{{else}}<span class="remote-post-author">{{$p.AuthorName}}</span>{{end}}<span class="remote-post-handle">{{or $p.AuthorHandle $v.Host}}</span>{{if .hide_audience}}{{else if eq $p.Visibility "followers"}}<span class="remote-post-audience" data-testid="remote-post-audience">{{.Tr.T "following_audience_followers"}}</span>{{else if eq $p.Visibility "direct"}}<span class="remote-post-audience" data-testid="remote-post-audience">{{.Tr.T "following_audience_direct"}}</span>{{end}}</div>
+    {{if $p.URL}}<a class="remote-post-date" href="{{externalLink $p.URL}}" target="_blank" rel="nofollow noopener noreferrer" title="{{.Tr.T "following_open_original"}}"><time datetime="{{iso8601 $p.PublishedAt}}">{{tf $p.PublishedAt "2006-01-02 15:04"}}</time></a>{{else}}<span class="remote-post-date"><time datetime="{{iso8601 $p.PublishedAt}}">{{tf $p.PublishedAt "2006-01-02 15:04"}}</time></span>{{end}}
+  </div>
+  {{if $p.Title}}<h2 class="remote-post-title">{{if or (not .full) $p.URL}}<a href="{{if .full}}{{externalLink $p.URL}}{{else}}/following/posts/{{$p.ID}}{{end}}"{{if .full}} target="_blank" rel="nofollow noopener noreferrer"{{end}}>{{$p.Title}}</a>{{else}}{{$p.Title}}{{end}}</h2>{{end}}
+  {{if or $p.Summary $p.Sensitive}}<details class="remote-post-warning"><summary>{{if $p.Summary}}{{$p.Summary}}{{else}}{{.Tr.T "following_sensitive"}}{{end}}</summary>{{template "site/remote_post_body" .}}</details>{{else}}{{template "site/remote_post_body" .}}{{end}}
+  <div class="remote-post-actions">
+    {{if not .full}}<a href="/following/posts/{{$p.ID}}{{if $p.ThreadRootID}}?reply_post={{$p.ID}}{{end}}#reply-form" data-testid="remote-post-reply">{{.Tr.T "following_reply"}}{{if $v.Replies}} · {{$v.Replies}}{{end}}</a>{{end}}
+    {{if eq $p.Kind "fediverse"}}
+    <form method="post" action="/following/posts/{{$p.ID}}/react"><input type="hidden" name="kind" value="like"><input type="hidden" name="return_to" value="{{.return}}">{{if $v.Liked}}<input type="hidden" name="undo" value="1">{{end}}<button type="submit" aria-pressed="{{if $v.Liked}}true{{else}}false{{end}}" data-testid="remote-post-like">{{if $v.Liked}}{{.Tr.T "following_liked"}}{{else}}{{.Tr.T "following_like"}}{{end}}</button></form>
+    {{if not $p.IsPrivate}}<form method="post" action="/following/posts/{{$p.ID}}/react"><input type="hidden" name="kind" value="announce"><input type="hidden" name="return_to" value="{{.return}}">{{if $v.Boosted}}<input type="hidden" name="undo" value="1">{{end}}<button type="submit" aria-pressed="{{if $v.Boosted}}true{{else}}false{{end}}" data-testid="remote-post-boost-button">{{if $v.Boosted}}{{.Tr.T "following_boosted_by_you"}}{{else}}{{.Tr.T "following_boost"}}{{end}}</button></form>{{end}}
+    {{end}}
+    {{if and (eq $p.Kind "fediverse") $p.AuthorID (not .remove)}}<a href="/following/private?to={{urlquery $p.AuthorID}}#private-compose" data-testid="remote-post-message">{{.Tr.T "following_message"}}</a>{{end}}
+    {{if $p.URL}}<a href="{{externalLink $p.URL}}" target="_blank" rel="nofollow noopener noreferrer">{{.Tr.T "following_open_original"}}</a>{{end}}
+    {{if .remove}}<form class="private-remove" method="post" action="/following/private/{{$p.ID}}/remove" onsubmit="return confirm({{.Tr.T "following_private_remove_confirm"}})"><button type="submit" data-testid="private-remove">{{.Tr.T "following_private_remove"}}</button></form>{{end}}
+  </div>
+</article>
+{{end}}
+
+{{define "site/remote_post_body"}}{{$v := .view}}{{$p := $v.Post}}
+{{/* A feed entry is an article: the reading page shows its start and links to the whole. */}}
+{{if and (not .full) (eq $p.Kind "feed") $p.Title}}<p class="remote-post-excerpt">{{clip $v.Text 160}} <a href="/following/posts/{{$p.ID}}">{{.Tr.T "following_read_more"}}</a></p>
+{{else}}<div class="remote-post-content comment-markdown">{{$v.HTML}}</div>{{end}}
+{{if $v.Attachments}}<div class="remote-post-media{{if gt (len $v.Attachments) 1}} remote-post-media-grid{{end}}">{{range $v.Attachments}}{{if .Video}}<a class="remote-post-video" href="{{.Original}}" target="_blank" rel="nofollow noopener noreferrer">{{$.Tr.T "following_video"}}{{if .Name}}: {{.Name}}{{end}}</a>{{else}}<a href="{{.Original}}" target="_blank" rel="nofollow noopener noreferrer"><img src="{{.URL}}" alt="{{.Name}}" loading="lazy" decoding="async" referrerpolicy="no-referrer"></a>{{end}}{{end}}</div>{{end}}
+{{end}}
+
+{{define "site/following_sources"}}
+{{template "site/header" .}}
+{{template "site/menu" .}}
+<main id="main-content" class="following-page following-sources-page" data-testid="following-sources-page">
+  {{template "site/following_heading" .}}
+  {{if not .Data.federated}}{{template "site/following_join" .}}{{else}}
+  <section class="following-add" aria-labelledby="following-add-title">
+    <h2 id="following-add-title">{{.Tr.T "following_add_title"}}</h2>
+    <form method="post" action="/following/sources" class="following-add-form" data-testid="following-add-form">
+      <label for="following-target" class="sr-only">{{.Tr.T "following_target_label"}}</label>
+      <div class="following-add-row"><input id="following-target" name="target" type="text" required maxlength="2048" placeholder="@name@example.social" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="following-target-hint" data-testid="following-target"><button type="submit" data-testid="following-add-submit">{{.Tr.T "following_follow"}}</button></div>
+      <p id="following-target-hint" class="following-hint">{{.Tr.T "following_target_hint"}}</p>
+    </form>
+  </section>
+  <section class="following-list" aria-labelledby="following-list-title">
+    <h2 id="following-list-title">{{.Tr.T "following_list_title"}} <span class="following-count">{{len .Data.sources}} / {{.Data.max_follows}}</span></h2>
+    {{if .Data.sources}}<ul class="following-sources" data-testid="following-sources">{{range .Data.sources}}<li data-testid="following-source">
+      <img class="remote-post-avatar" src="{{or (proxiedImage .Icon) (generatedAvatarURL .ID)}}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+      <div class="following-source-who">
+        <a class="following-source-name" href="/following?source={{.ID}}" title="{{$.Tr.T "following_view_posts"}}">{{.Name}}</a>
+        <span class="following-source-meta">{{if .Handle}}{{.Handle}}{{else}}{{.Target}}{{end}}</span>
+        <span class="following-source-meta">{{if eq .Kind "feed"}}{{$.Tr.T "following_kind_feed"}}{{else}}{{$.Tr.T "following_kind_fediverse"}}{{end}} · {{$.Tr.T "following_post_count" (int2str .Posts)}}{{if eq .State "pending"}} · <span class="following-state" data-testid="following-state-pending">{{$.Tr.T "following_state_pending"}}</span>{{else if eq .State "refused"}} · <span class="following-state following-state-problem" data-testid="following-state-refused">{{$.Tr.T "following_state_refused"}}</span>{{else if eq .State "failing"}} · <span class="following-state following-state-problem" data-testid="following-state-failing">{{$.Tr.T "following_state_failing"}}</span>{{end}}</span>
+      </div>
+      <div class="following-source-actions">{{if eq .Kind "fediverse"}}<a href="/following/private?to={{urlquery .Target}}#private-compose" data-testid="following-source-message">{{$.Tr.T "following_message"}}</a>{{end}}{{if .URL}}<a href="{{externalLink .URL}}" target="_blank" rel="nofollow noopener noreferrer">{{$.Tr.T "following_homepage"}}</a>{{end}}<form method="post" action="/following/sources/{{.ID}}/remove" onsubmit="return confirm({{$.Tr.T "following_unfollow_confirm"}})"><button type="submit" data-testid="following-unfollow">{{$.Tr.T "following_unfollow"}}</button></form></div>
+    </li>{{end}}</ul>{{else}}<p class="following-empty">{{.Tr.T "following_nothing_followed"}}</p>{{end}}
+  </section>
+  {{end}}
+</main>
+{{template "site/footer" .}}
+{{end}}
+
+{{define "site/following_post"}}
+{{template "site/header" .}}
+{{template "site/menu" .}}
+<main id="main-content" class="following-page following-post-page" data-testid="following-post-page">
+  {{template "site/following_heading" .}}
+  {{if and .Data.post .Data.post.Post.DeletedAt}}<p class="discussion-deleted">{{.Tr.T "following_discussion_deleted"}}</p>
+  {{else if .Data.post}}{{template "site/remote_post" (dict "view" .Data.post "Tr" .Tr "full" true "return" .Data.return_to)}}{{end}}
+  {{if or .Data.target_missing (and .Data.post .Data.post.Post.DeletedAt)}}
+  {{with .Data.draft}}<section class="following-reply following-reply-form"><textarea readonly rows="5" aria-label="{{$.Tr.T "following_reply"}}">{{.}}</textarea></section>{{end}}
+  {{else}}
+  <section id="reply-form" class="following-reply" aria-labelledby="following-reply-title">
+    <h2 id="following-reply-title">{{.Tr.T "following_reply_to" .Data.reply_name}}{{if .Data.reply_anchor}} <a class="reply-cancel" href="/following/posts/{{.Data.post.Post.ID}}#reply-form" data-testid="following-reply-cancel">{{.Tr.T "cancel"}}</a>{{end}}</h2>
+    <form method="post" action="/following/posts/{{.Data.reply_post}}/reply" class="following-reply-form" data-testid="following-reply-form" data-submit-once><input type="hidden" name="audience" value="{{.Data.audience}}"><input type="hidden" name="submission" value="{{submissionToken}}">
+      <input type="hidden" name="discussion" value="{{.Data.post.Post.ID}}">
+      {{with .Data.reply_to}}<input type="hidden" name="reply_to" value="{{.}}">{{end}}
+      <label for="id_content" class="sr-only">{{.Tr.T "following_reply"}}</label>
+      <textarea id="id_content" name="content" rows="5" maxlength="5000" required aria-describedby="comment-format-hint following-reply-hint" data-testid="following-reply-content">{{.Data.draft}}</textarea>
+      {{template "site/comment_markdown_tools" .}}
+      <p id="following-reply-hint" class="following-hint{{if .Data.reply_private}} following-hint-private{{end}}" data-testid="following-reply-hint">{{if .Data.reply_private}}{{.Tr.T "following_reply_hint_private" .Data.reply_name}}{{else if and (eq .Data.post.Post.Kind "feed") (not .Data.reply_anchor)}}{{if and .Data.post.Post.URL .Data.webmention_enabled}}{{.Tr.T "following_reply_hint_feed"}}{{else}}{{.Tr.T "following_reply_hint_local"}}{{end}}{{else}}{{.Tr.T "following_reply_hint"}}{{end}}</p>
+      <button type="submit" data-testid="following-reply-submit">{{.Tr.T "following_publish_reply"}}</button>
+    </form>
+  </section>
+  {{end}}
+  {{if .Data.post}}{{template "site/following_discussion" .}}{{end}}
+</main>
+{{template "site/footer" .}}
+{{end}}
+{{/* The discussion of a followed post: replies fetched from its server,
+     members' replies and the answers they got, each after what it answers. */}}
+{{define "site/following_discussion"}}{{$root := .Data.post.Post}}
+<section id="discussion" class="following-discussion" aria-labelledby="following-discussion-title" data-testid="following-discussion">
+  <h2 id="following-discussion-title">{{.Tr.T "following_discussion"}}{{if .Data.discussion}} <span class="following-count">{{len .Data.discussion}}</span>{{end}}</h2>
+  {{if .Data.discussion_pending}}<p class="following-hint discussion-pending" role="status" data-testid="following-discussion-pending">{{.Tr.T "following_discussion_pending"}}</p>{{end}}
+  {{if .Data.discussion}}<ol class="discussion-list">{{range .Data.discussion}}
+    <li id="{{.Anchor}}" class="discussion-entry" data-depth="{{.Depth}}" data-testid="discussion-entry">
+      <div class="discussion-byline">
+        <img class="discussion-avatar" src="{{or .Avatar (generatedAvatarURL .AvatarSeed)}}" alt="" width="28" height="28" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+        <span class="discussion-who">{{if .AuthorURL}}<a class="discussion-author" href="{{.AuthorURL}}"{{if .External}} target="_blank" rel="nofollow noopener noreferrer"{{end}}>{{.AuthorName}}</a>{{else}}<span class="discussion-author">{{.AuthorName}}</span>{{end}}{{if .Handle}} <span class="discussion-handle">{{.Handle}}</span>{{end}}{{if .Private}} <span class="discussion-private" data-testid="discussion-private">{{$.Tr.T "following_discussion_private"}}</span>{{end}}{{if .ParentName}} <span class="discussion-parent">{{$.Tr.T "reply_answering" .ParentName}}</span>{{end}}</span>
+        {{if .Link}}<a class="discussion-date" href="{{.Link}}"{{if .External}} target="_blank" rel="nofollow noopener noreferrer" title="{{$.Tr.T "following_open_original"}}"{{end}}><time datetime="{{iso8601 .PublishedAt}}">{{tf .PublishedAt "2006-01-02 15:04"}}</time></a>{{else}}<span class="discussion-date"><time datetime="{{iso8601 .PublishedAt}}">{{tf .PublishedAt "2006-01-02 15:04"}}</time></span>{{end}}
+      </div>
+      {{if .Deleted}}<p class="discussion-deleted">{{$.Tr.T "following_discussion_deleted"}}</p>{{else}}
+      {{if or .Summary .Sensitive}}<details class="remote-post-warning"><summary>{{or .Summary ($.Tr.T "following_sensitive")}}</summary>{{template "site/discussion_body" (dict "entry" . "Tr" $.Tr)}}</details>{{else}}{{template "site/discussion_body" (dict "entry" . "Tr" $.Tr)}}{{end}}
+      <div class="remote-post-actions discussion-actions">
+        {{if .ReplyPost}}<a href="/following/posts/{{if $root.DeletedAt}}{{.ReplyPost}}{{else}}{{$root.ID}}{{end}}?reply_post={{.ReplyPost}}{{if .ReplyTo}}&amp;reply_to={{.ReplyTo}}{{end}}#reply-form" data-testid="discussion-reply">{{$.Tr.T "following_reply"}}</a>{{end}}
+        {{if .MessageTo}}<a href="/following/private?to={{urlquery .MessageTo}}#private-compose" data-testid="discussion-message">{{$.Tr.T "following_message"}}</a>{{end}}
+        {{if .ReactPost}}
+        <form method="post" action="/following/posts/{{.ReactPost}}/react"><input type="hidden" name="kind" value="like"><input type="hidden" name="return_to" value="/following/posts/{{$root.ID}}?focus_post={{.ReplyPost}}{{if .ReplyTo}}&amp;focus={{.ReplyTo}}{{end}}#{{.Anchor}}">{{if .Liked}}<input type="hidden" name="undo" value="1">{{end}}<button type="submit" aria-pressed="{{if .Liked}}true{{else}}false{{end}}" data-testid="discussion-like">{{if .Liked}}{{$.Tr.T "following_liked"}}{{else}}{{$.Tr.T "following_like"}}{{end}}</button></form>
+        {{if not .NoBoost}}<form method="post" action="/following/posts/{{.ReactPost}}/react"><input type="hidden" name="kind" value="announce"><input type="hidden" name="return_to" value="/following/posts/{{$root.ID}}?focus_post={{.ReplyPost}}{{if .ReplyTo}}&amp;focus={{.ReplyTo}}{{end}}#{{.Anchor}}">{{if .Boosted}}<input type="hidden" name="undo" value="1">{{end}}<button type="submit" aria-pressed="{{if .Boosted}}true{{else}}false{{end}}" data-testid="discussion-boost">{{if .Boosted}}{{$.Tr.T "following_boosted_by_you"}}{{else}}{{$.Tr.T "following_boost"}}{{end}}</button></form>{{end}}
+        {{end}}
+      </div>{{end}}
+    </li>{{end}}</ol>
+  {{else if not .Data.discussion_pending}}<p class="following-hint" data-testid="following-discussion-empty">{{.Tr.T "following_discussion_empty"}}</p>{{end}}
+</section>
+{{end}}
+
+{{define "site/discussion_body"}}{{$e := .entry}}
+<div class="discussion-content comment-markdown">{{with $e.Title}}<p><strong>{{.}}</strong></p>{{end}}{{$e.HTML}}</div>
+{{if $e.Attachments}}<div class="remote-post-media{{if gt (len $e.Attachments) 1}} remote-post-media-grid{{end}}">{{range $e.Attachments}}{{if .Video}}<a class="remote-post-video" href="{{.Original}}" target="_blank" rel="nofollow noopener noreferrer">{{$.Tr.T "following_video"}}{{if .Name}}: {{.Name}}{{end}}</a>{{else}}<a href="{{.Original}}" target="_blank" rel="nofollow noopener noreferrer"><img src="{{.URL}}" alt="{{.Name}}" loading="lazy" decoding="async" referrerpolicy="no-referrer"></a>{{end}}{{end}}</div>{{end}}
+{{end}}
+
+{{define "site/following_private"}}
+{{template "site/header" .}}
+{{template "site/menu" .}}
+<main id="main-content" class="following-page following-private-page" data-testid="following-private-page">
+  {{template "site/following_heading" .}}
+  {{if not .Data.federated}}{{template "site/following_join" .}}{{else}}
+  <p class="following-hint following-private-hint">{{.Tr.T "following_private_hint"}}</p>
+  <details id="private-compose" class="private-compose"{{if or .Data.compose_open (not .Data.conversations)}} open{{end}} data-testid="private-compose">
+    <summary data-testid="private-compose-toggle">{{.Tr.T "private_compose_title"}}</summary>
+    <form method="post" action="/following/private/new" class="following-reply-form private-compose-form" data-testid="private-compose-form" data-submit-once><input type="hidden" name="submission" value="{{submissionToken}}">
+      <label for="private-recipients">{{.Tr.T "private_recipients"}}</label>
+      {{template "site/recipient_picker" .}}
+      {{if .Data.compose_failed}}<p class="private-failed" role="alert" data-testid="private-failed">{{.Tr.T "private_failed_recipient" .Data.compose_failed}}</p>{{end}}
+      {{/* Shown by the picker only for two or more recipients. */}}
+      <fieldset class="private-mode" data-testid="private-mode">
+        <legend>{{.Tr.T "private_mode"}}</legend>
+        <label><input type="radio" name="mode" value="together"{{if ne (print .Data.compose_mode) "separate"}} checked{{end}} data-testid="private-mode-together"> {{.Tr.T "private_mode_together"}}</label>
+        <label><input type="radio" name="mode" value="separate"{{if eq (print .Data.compose_mode) "separate"}} checked{{end}} data-testid="private-mode-separate"> {{.Tr.T "private_mode_separate"}}</label>
+      </fieldset>
+      <label for="id_content">{{.Tr.T "private_content"}}</label>
+      <textarea id="id_content" name="content" rows="4" maxlength="5000" required aria-describedby="comment-format-hint private-compose-hint" data-testid="private-content">{{.Data.compose_content}}</textarea>
+      {{template "site/comment_markdown_tools" .}}
+      <p id="private-compose-hint" class="following-hint following-hint-private">{{.Tr.T "private_compose_hint"}}</p>
+      <button type="submit" data-testid="private-send">{{.Tr.T "private_send"}}</button>
+    </form>
+  </details>
+  {{if .Data.conversations}}
+  {{/* One line per conversation, the newest first; it opens on its own page. */}}
+  <ol class="private-conversations" data-testid="following-private-list">{{range .Data.conversations}}<li class="private-conversation{{if .Unread}} private-unread{{end}}" data-testid="private-conversation">
+    <a class="private-conversation-link" href="/following/private/c/{{.Key}}">
+      <span class="private-conversation-top"><span class="private-conversation-people">{{range $i, $p := .People}}{{if $i}}{{$.Tr.T "name_separator"}}{{end}}{{$p.Name}}{{end}}</span>{{if .Unread}}<span class="private-new" data-testid="private-new">{{$.Tr.T "private_conversation_unread" (print .Unread)}}</span>{{end}}<time class="private-conversation-date" datetime="{{iso8601 .LastAt}}">{{tf .LastAt "2006-01-02 15:04"}}</time></span>
+      <span class="private-conversation-last">{{$.Tr.T "private_last_line" (or (and .LastSent ($.Tr.T "private_you")) .LastAuthor) .LastText}}</span>
+      {{if or (gt .Count 1) .Held}}<span class="private-conversation-meta">{{if gt .Count 1}}{{$.Tr.T "private_conversation_count" (print .Count)}}{{end}}{{if and (gt .Count 1) .Held}} · {{end}}{{if .Held}}<span class="private-held" data-testid="private-sent-held">{{$.Tr.T "private_sent_held"}}</span>{{end}}</span>{{end}}
+    </a>
+    {{if ne .Context.Kind "message"}}<p class="private-context">{{template "site/private_context" (dict "context" .Context "Tr" $.Tr)}}</p>{{end}}
+  </li>{{end}}</ol>
+  {{template "site/pagination" (dict "nav" .Data.navigation "tr" .Tr "class" "list-pagination following-pagination" "label" (.Tr.T "following_private_title"))}}
+  {{else}}<div class="following-empty" data-testid="following-private-empty"><p>{{.Tr.T "following_private_empty"}}</p></div>{{end}}
+  {{end}}
+</main>
+{{template "site/footer" .}}
+{{end}}
+
+{{/* A private message the member sent; "to" names its recipients above it. */}}
+{{define "site/private_sent_item"}}{{$s := .s}}<li id="m-{{$s.ID}}" class="private-sent" data-testid="private-sent">
+    {{if $s.Held}}<p class="private-context"><span class="private-held" data-testid="private-sent-held">{{$.Tr.T "private_sent_held"}}</span></p>{{end}}
+    {{/* The same card as a received message, so the two read as one list. */}}
+    <article class="remote-post private-sent-post">
+      <div class="remote-post-byline">
+        <img class="remote-post-avatar" src="{{generatedAvatarURL $s.AvatarSeed}}" alt="" width="40" height="40" loading="lazy" decoding="async">
+        <div class="remote-post-who">{{if $s.AuthorURL}}<a class="remote-post-author" href="{{$s.AuthorURL}}">{{$s.AuthorName}}</a>{{else}}<span class="remote-post-author">{{$s.AuthorName}}</span>{{end}}</div>
+        <span class="remote-post-date"><time datetime="{{iso8601 $s.CreatedAt}}">{{tf $s.CreatedAt "2006-01-02 15:04"}}</time></span>
+      </div>
+      <div class="remote-post-content comment-markdown">{{$s.HTML}}</div>
+      <div class="remote-post-actions"><form method="post" action="/replies/{{$s.ID}}/delete" onsubmit="return confirm({{$.Tr.T "private_withdraw_confirm"}})"><input type="hidden" name="return_to" value="/following/private"><button type="submit" data-testid="private-sent-withdraw">{{$.Tr.T "private_withdraw"}}</button></form></div>
+    </article>
+  </li>{{end}}
+
+{{define "site/following_conversation"}}
+{{template "site/header" .}}
+{{template "site/menu" .}}
+<main id="main-content" class="following-page following-private-page private-conversation-page" data-testid="private-conversation-page">
+  {{template "site/following_heading" .}}
+  <p class="private-conversation-back"><a href="/following/private" data-testid="private-conversation-back">← {{.Tr.T "private_conversation_back"}}</a></p>
+  <h2 class="private-conversation-title">{{.Tr.T "private_conversation_with"}} {{range $i, $p := .Data.people}}{{if $i}}{{$.Tr.T "name_separator"}}{{end}}{{if $p.URL}}<a href="{{$p.URL}}" target="_blank" rel="nofollow noopener noreferrer" title="{{$p.Handle}}">{{$p.Name}}</a>{{else}}{{$p.Name}}{{end}}{{end}}</h2>
+  {{if ne .Data.context.Kind "message"}}<p class="private-context">{{template "site/private_context" (dict "context" .Data.context "Tr" .Tr)}}</p>{{end}}
+  {{/* The whole conversation, oldest first, as it was said. */}}
+  <ol class="following-timeline following-private-list private-conversation-messages" data-testid="private-conversation-messages">{{range .Data.entries}}{{if .Sent}}{{template "site/private_sent_item" (dict "s" .Sent "Tr" $.Tr)}}{{else}}<li id="post-{{.View.Post.ID}}"{{if .Unread}} class="private-unread"{{end}} data-testid="private-message">
+    {{if .Unread}}<p class="private-context"><span class="private-new" data-testid="private-new">{{$.Tr.T "following_private_new"}}</span></p>{{end}}
+    {{template "site/remote_post" (dict "view" .View "Tr" $.Tr "full" true "return" (print "/following/private/c/" $.Data.conversation "#post-" .View.Post.ID) "hide_audience" true "remove" true)}}
+  </li>{{end}}{{end}}</ol>
+  {{if .Data.target_missing}}
+  {{with .Data.draft}}<section class="following-reply following-reply-form"><textarea readonly rows="5" aria-label="{{$.Tr.T "following_reply"}}">{{.}}</textarea></section>{{end}}
+  {{else}}
+  <section id="reply-form" class="following-reply" aria-labelledby="private-conversation-reply-title">
+    <h2 id="private-conversation-reply-title">{{.Tr.T "private_conversation_reply"}}</h2>
+    <form method="post" action="/following/private/c/{{.Data.conversation}}/reply" class="following-reply-form" data-testid="private-conversation-form" data-submit-once><input type="hidden" name="audience" value="{{.Data.audience}}"><input type="hidden" name="submission" value="{{submissionToken}}">
+      <input type="hidden" name="answer" value="{{.Data.answer}}">
+      <label for="id_content" class="sr-only">{{.Tr.T "private_content"}}</label>
+      <textarea id="id_content" name="content" rows="4" maxlength="5000" required aria-describedby="comment-format-hint private-conversation-hint" data-testid="private-conversation-content">{{.Data.draft}}</textarea>
+      {{template "site/comment_markdown_tools" .}}
+      <p id="private-conversation-hint" class="following-hint following-hint-private">{{.Tr.T "private_conversation_hint" .Data.people_names}}</p>
+      <button type="submit" data-testid="private-conversation-send">{{.Tr.T "private_send"}}</button>
+    </form>
+  </section>
+  {{end}}
+</main>
+{{template "site/footer" .}}
+{{end}}
+
+{{/* What a private message answers, in one line. */}}
+{{define "site/private_context"}}{{$c := .context}}{{if eq $c.Kind "article"}}{{.Tr.T "following_private_on_article"}} <a href="{{$c.Link}}">{{$c.Title}}</a>{{else if eq $c.Kind "comment"}}{{.Tr.T "following_private_on_comment"}} <a href="{{$c.Link}}">{{$c.Title}}</a>{{else if eq $c.Kind "direct"}}{{.Tr.T "following_private_on_direct"}} <q>{{$c.Title}}</q>{{else if eq $c.Kind "reply"}}<a href="{{$c.Link}}">{{.Tr.T "following_private_on_reply"}}</a>{{else if eq $c.Kind "post"}}<a href="{{$c.Link}}">{{.Tr.T "private_from_post"}}</a>{{else if eq $c.Kind "conversation"}}<a href="{{$c.Link}}">{{.Tr.T "following_private_in_conversation"}}</a>{{else}}{{.Tr.T "following_private_message"}}{{end}}{{end}}

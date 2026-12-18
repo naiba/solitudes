@@ -25,8 +25,12 @@ func IsSystemPath(path string) bool {
 		return true
 	}
 	first := strings.Split(strings.TrimPrefix(path, "/"), "/")[0]
+	// "/@username" is a personal home page.
+	if strings.HasPrefix(first, "@") {
+		return true
+	}
 	switch first {
-	case "admin", "account", "auth", "oidc", "api", "r", "static", "upload", "read", "users", "posts", "books", "tags", "search", "readers", "feed", "captcha", "login", "logout", "register", "resend-verification", "verify-email", ".well-known", "authorize", "oauth", "userinfo", "revoke", "end_session", "keys", "healthz", "ready", "robots.txt", "sitemap.xml", "llms.txt", "favicon.ico", "logo.png":
+	case "admin", "account", "auth", "oidc", "api", "r", "static", "upload", "read", "users", "posts", "books", "tags", "search", "readers", "following", "replies", "feed", "captcha", "login", "logout", "register", "resend-verification", "verify-email", ".well-known", "authorize", "oauth", "userinfo", "revoke", "end_session", "keys", "healthz", "ready", "webmention", "ap", "inbox", "nodeinfo", "robots.txt", "sitemap.xml", "llms.txt", "favicon.ico", "logo.png":
 		return true
 	}
 	return false

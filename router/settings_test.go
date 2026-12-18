@@ -20,24 +20,22 @@ func TestCactusSettings(t *testing.T) {
 	previous := solitudes.System
 	t.Cleanup(func() { solitudes.System = previous })
 	// Initialize config
-	solitudes.System = &solitudes.SysVariable{
-		Config: &model.Config{
-			Site: struct {
-				SpaceName     string
-				SpaceDesc     string
-				SpaceKeywords string
-				Domain        string
-				Theme         string
-				ThemeConfig   map[string]interface{} `yaml:"theme_config"`
-			}{
-				Theme: "cactus",
-			},
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(&model.Config{
+		Site: struct {
+			SpaceName     string
+			SpaceDesc     string
+			SpaceKeywords string
+			Domain        string
+			Theme         string
+			ThemeConfig   map[string]interface{} `yaml:"theme_config"`
+		}{
+			Theme: "cactus",
 		},
-	}
+	})
 
 	app := newTestRouter()
 	// Mock config save
-	solitudes.System.Config.ConfigFilePath = "settings.yml"
+	solitudes.System.Config().ConfigFilePath = "settings.yml"
 	app.Post("/settings", func(writer http.ResponseWriter, httpRequest *http.Request) error {
 		// Ensure theme directories exist for validation
 		os.MkdirAll("resource/themes/site/cactus", 0755)
@@ -79,7 +77,7 @@ func TestCactusSettings(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 
 	// Verify settings were saved to theme config
-	config := solitudes.System.Config.Site.ThemeConfig
+	config := solitudes.System.Config().Site.ThemeConfig
 	assert.Equal(t, "alert('test')", config["cactus.customcode"])
 
 	// Assert slice length instead of type assertion on slice of concrete type
@@ -110,7 +108,7 @@ func TestInvalidSettingsDoNotChangeConfigOrSave(t *testing.T) {
 	cfg.Admin.Theme = "default"
 	cfg.Site.SpaceName = "Original title"
 	cfg.Site.ThemeConfig = map[string]interface{}{"keep": "unchanged"}
-	solitudes.System = &solitudes.SysVariable{Config: cfg}
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(cfg)
 	app := newTestRouter()
 	app.Post("/settings", settingsHandler)
 
@@ -136,5 +134,61 @@ func TestInvalidSettingsDoNotChangeConfigOrSave(t *testing.T) {
 		if _, err := os.Stat("saved.yml"); !os.IsNotExist(err) {
 			t.Fatalf("invalid settings wrote config: %v", err)
 		}
+	}
+}
+
+// The admin page posts both protocol switches with the rest of the form. A
+// client that leaves them out (an older page, a script) must not turn
+// federation off by omission: the switches are opt-out and default to on.
+func TestSettingsSwitchFederationProtocols(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, dir := range []string{"resource/themes/site/cactus", "resource/themes/admin/default"} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile("resource/themes/site/cactus/metadata.json", []byte(`{"id":"cactus"}`), 0o644)
+	os.WriteFile("resource/themes/admin/default/metadata.json", []byte(`{"id":"default"}`), 0o644)
+	previous := solitudes.System
+	t.Cleanup(func() { solitudes.System = previous })
+	cfg := &model.Config{ConfigFilePath: "saved.yml"}
+	cfg.Site.Theme, cfg.Admin.Theme = "cactus", "default"
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(cfg)
+	if !activityPubEnabled() || !webmentionEnabled() {
+		t.Fatal("a fresh configuration must federate")
+	}
+	app := newTestRouter()
+	app.Post("/settings", settingsHandler)
+	post := func(contentType, body string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/settings", strings.NewReader(body))
+		req.Header.Set("Content-Type", contentType)
+		resp, err := testRequest(app, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("settings status %d for %s", resp.StatusCode, body)
+		}
+	}
+
+	post("application/x-www-form-urlencoded", "site_title=Site&activitypub_enabled=false&webmention_enabled=true")
+	if activityPubEnabled() || !webmentionEnabled() {
+		t.Fatalf("switches after turning ActivityPub off: %+v", cfg.Federation)
+	}
+	saved, err := os.ReadFile("saved.yml")
+	if err != nil || !strings.Contains(string(saved), "activitypub_disabled: true") {
+		t.Fatalf("the switch was not saved: %v\n%s", err, saved)
+	}
+
+	post("application/json", `{"site_title":"Site"}`)
+	if activityPubEnabled() || !webmentionEnabled() {
+		t.Fatalf("a request without the switches changed them: %+v", cfg.Federation)
+	}
+
+	post("application/x-www-form-urlencoded", "site_title=Site&activitypub_enabled=true&webmention_enabled=false")
+	if !activityPubEnabled() || webmentionEnabled() {
+		t.Fatalf("switches after turning Webmention off: %+v", cfg.Federation)
 	}
 }

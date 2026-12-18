@@ -32,8 +32,12 @@ func newTestRouter(options ...testHTTPOptions) *testHTTPRouter {
 	mux.Use(prepareRoutePath, middleware.GetHead)
 	return &testHTTPRouter{mux: mux, handler: requestLifecycle(cfg.Views, cfg.ErrorHandler)(mux)}
 }
+
+// ServeHTTP returns once the work the request left running after its answer
+// is done too: a test that changes shared state next would race with it.
 func (app *testHTTPRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	app.handler.ServeHTTP(w, r)
+	workAfterResponse.wait()
 }
 func (app *testHTTPRouter) Use(handlers ...any) {
 	if prefix, ok := handlers[0].(string); ok {

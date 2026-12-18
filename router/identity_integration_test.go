@@ -8,10 +8,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,22 +27,28 @@ import (
 	"github.com/naiba/solitudes/internal/model"
 )
 
+// identityTestDBs numbers the in-memory databases: named by the test only,
+// a test run again (go test -count) found the tables of its first run,
+// as a shared in-memory database lives while any connection to it does.
+var identityTestDBs atomic.Int64
+
 func newIdentityTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	name := fmt.Sprintf("file:%s-%d?mode=memory&cache=shared", t.Name(), identityTestDBs.Add(1))
+	db, err := gorm.Open(sqlite.Open(name), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// PostgreSQL's uuid_generate_v4() default is not supported by SQLite.
 	// Define equivalent tables for portable handler/transaction tests.
 	for _, ddl := range []string{
-		`CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, nickname TEXT, bio TEXT, directory_hidden BOOL NOT NULL DEFAULT FALSE, password_hash TEXT, role TEXT, email_verified_at datetime, disabled_at datetime, created_at datetime, updated_at datetime)`,
+		`CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, nickname TEXT, bio TEXT, username TEXT UNIQUE, links TEXT NOT NULL DEFAULT '', federation_paused_at DATETIME, directory_hidden BOOL NOT NULL DEFAULT FALSE, password_hash TEXT, role TEXT, email_verified_at datetime, pending_email TEXT NOT NULL DEFAULT '', disabled_at datetime, created_at datetime, updated_at datetime)`,
 		`CREATE TABLE login_sessions (id TEXT PRIMARY KEY, account_id TEXT, token_hash TEXT UNIQUE, expires_at datetime, created_at datetime)`,
-		`CREATE TABLE email_actions (id TEXT PRIMARY KEY, account_id TEXT, token_hash TEXT UNIQUE, purpose TEXT, expires_at datetime, used_at datetime, created_at datetime)`,
+		`CREATE TABLE email_actions (id TEXT PRIMARY KEY, account_id TEXT, token_hash TEXT UNIQUE, purpose TEXT, email TEXT NOT NULL DEFAULT '', expires_at datetime, used_at datetime, created_at datetime)`,
 		`CREATE TABLE external_identities (id TEXT PRIMARY KEY, account_id TEXT, provider TEXT, subject TEXT)`,
 		`CREATE TABLE passkeys (id TEXT PRIMARY KEY, account_id TEXT, credential_id BLOB UNIQUE, public_key BLOB, aa_guid BLOB, sign_count INTEGER, user_present BOOL, user_verified BOOL, backup_eligible BOOL, backup_state BOOL, attestation_type TEXT, name TEXT, created_at datetime, updated_at datetime)`,
 		`CREATE TABLE passkey_ceremonies (id TEXT PRIMARY KEY, account_id TEXT, cookie_hash TEXT UNIQUE, purpose TEXT, session_json BLOB, expires_at datetime)`,
-		`CREATE TABLE comments (id TEXT PRIMARY KEY, article_id TEXT, account_id TEXT, is_spam BOOL)`,
+		`CREATE TABLE comments (id TEXT PRIMARY KEY, article_id TEXT, account_id TEXT, is_spam BOOL, held_while_closed BOOL DEFAULT 0)`,
 		`CREATE TABLE o_id_c_clients (id TEXT PRIMARY KEY, owner_id TEXT, name TEXT, description TEXT, homepage_url TEXT, secret_hash TEXT, public BOOL, redirect_uris_json TEXT, post_logout_uris_json TEXT, disabled_at datetime, created_at datetime)`,
 		`CREATE TABLE o_id_c_auth_requests (id TEXT PRIMARY KEY, client_id TEXT, account_id TEXT, request_json BLOB, code_hash TEXT UNIQUE, code_used_at datetime, approved BOOL, auth_time datetime, expires_at datetime, created_at datetime)`,
 		`CREATE TABLE o_id_c_access_tokens (id TEXT PRIMARY KEY, client_id TEXT, account_id TEXT, scopes TEXT, expires_at datetime, created_at datetime)`,
@@ -84,8 +92,8 @@ func TestIdentityTablesAccessible(t *testing.T) {
 func TestAccountSignInMethodsCannotBeCompletelyRemoved(t *testing.T) {
 	db := newIdentityTestDB(t)
 	withIdentityDB(t, db)
-	solitudes.System.Config.Auth.Google.ClientID = "enabled"
-	solitudes.System.Config.Auth.Google.ClientSecret = "enabled"
+	solitudes.System.Config().Auth.Google.ClientID = "enabled"
+	solitudes.System.Config().Auth.Google.ClientSecret = "enabled"
 	owner := testAccount(t, db, model.RoleUser)
 	owner.PasswordHash = ""
 	if err := db.Model(&owner).Update("password_hash", "").Error; err != nil {
@@ -122,11 +130,23 @@ func TestAccountSignInMethodsCannotBeCompletelyRemoved(t *testing.T) {
 	if status := request("unknown"); status != http.StatusNotFound {
 		t.Fatalf("unknown provider: %d", status)
 	}
-	solitudes.System.Config.Auth.Google.ClientSecret = ""
+	solitudes.System.Config().Auth.Google.ClientSecret = ""
 	if status := request("github"); status != http.StatusConflict {
 		t.Fatalf("disabled remaining provider would lock account: %d", status)
 	}
-	solitudes.System.Config.Auth.Google.ClientSecret = "enabled"
+	solitudes.System.Config().Auth.Google.ClientSecret = "enabled"
+	if status := request("github"); status != 409 {
+		t.Fatalf("no proxy: %d", status)
+	}
+	invalidAccountTestProxy(t)
+	if status := request("github"); status != 409 {
+		t.Fatalf("invalid proxy allowed unlink: %d", status)
+	}
+	var remaining int64
+	if err := db.Model(&model.ExternalIdentity{}).Where("account_id=?", owner.ID).Count(&remaining).Error; err != nil || remaining != 2 {
+		t.Error(remaining, err)
+	}
+	configureAccountTestProxy(t, solitudes.System.Config(), "http://proxy.example:8080")
 	if status := request("github"); status != http.StatusSeeOther {
 		t.Fatalf("unlink one identity: %d", status)
 	}
@@ -164,13 +184,20 @@ func TestAccountSignInMethodsCannotBeCompletelyRemoved(t *testing.T) {
 	if err := db.Model(&owner).Update("password_hash", "").Error; err != nil {
 		t.Fatal(err)
 	}
+	invalidAccountTestProxy(t)
+	if err := db.Create(&model.ExternalIdentity{ID: "linked", AccountID: owner.ID, Provider: "google", Subject: "linked"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	resp, err = testRequest(app, httptest.NewRequest(http.MethodDelete, "/account/passkeys/key2", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusConflict {
-		t.Fatalf("last passkey removed: %d", resp.StatusCode)
+		t.Errorf("last passkey removed: %d", resp.StatusCode)
+	}
+	if err := db.Take(&model.Passkey{}, "id=? AND account_id=?", "key2", owner.ID).Error; err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -229,13 +256,13 @@ func TestIdentityUnlinkRequiresOwnerSessionAndSameOrigin(t *testing.T) {
 func TestPublicDomainMustBeHostOnly(t *testing.T) {
 	withIdentityDB(t, newIdentityTestDB(t))
 	for _, domain := range []string{"localhost:8080", "blog.example.com"} {
-		solitudes.System.Config.Site.Domain = domain
+		solitudes.System.Config().Site.Domain = domain
 		if !validSiteDomain() {
 			t.Errorf("valid domain rejected: %s", domain)
 		}
 	}
 	for _, domain := range []string{"", "example.com/path", "example.com?next=evil", "user@example.com", "evil.com\\@example.com", "example.com\nHost: evil.com"} {
-		solitudes.System.Config.Site.Domain = domain
+		solitudes.System.Config().Site.Domain = domain
 		if validSiteDomain() {
 			t.Errorf("unsafe site domain accepted: %q", domain)
 		}
@@ -259,7 +286,7 @@ func withIdentityDB(t *testing.T, db *gorm.DB) {
 	t.Cleanup(func() { solitudes.System = previous })
 	cfg := &model.Config{}
 	cfg.Site.Domain = "localhost:8080"
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: cfg}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(cfg)
 }
 
 func TestDBSessionsAndVerification(t *testing.T) {
@@ -296,14 +323,14 @@ func TestDBSessionsAndVerification(t *testing.T) {
 
 	token := strings.Repeat("v", 64)
 	action := model.EmailAction{ID: "10000000-0000-4000-8000-000000000003", AccountID: account.ID,
-		TokenHash: secretHash(token), Purpose: "verify_email", ExpiresAt: time.Now().Add(time.Hour)}
+		TokenHash: secretHash(token), Purpose: "verify_email", Email: account.Email, ExpiresAt: time.Now().Add(time.Hour)}
 	if err := db.Create(&action).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := verifyAccountEmail(token); err != nil {
+	if err := verifyAccountEmail(context.Background(), token); err != nil {
 		t.Fatal(err)
 	}
-	if err := verifyAccountEmail(token); err == nil {
+	if err := verifyAccountEmail(context.Background(), token); err == nil {
 		t.Fatal("reused email token")
 	}
 	if found, err := findLoginSession(raw); err != nil || found.ID != account.ID {

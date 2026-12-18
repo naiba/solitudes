@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -23,7 +25,7 @@ func TestPostgresOAuthAccountCanSetFirstPassword(t *testing.T) {
 	t.Cleanup(func() { solitudes.System = previous })
 	config := &model.Config{}
 	config.Site.Domain = "localhost:8080"
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: config}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(config)
 	t.Setenv("SOLITUDES_E2E", "1")
 	attempt := &model.OAuthAttempt{Provider: "github"}
 	identity := upstreamIdentity{Subject: "oauth-new-reader", Email: "OAuth.Reader@example.com", Name: "OAuth reader", Verified: true}

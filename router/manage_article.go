@@ -3,6 +3,7 @@ package router
 import (
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
 	"log"
 	"net/http"
 	"net/url"
@@ -34,8 +35,19 @@ func manageArticle(writer http.ResponseWriter, httpRequest *http.Request) error 
 	}
 	var as []model.Article
 	db := solitudes.System.DB
+	var filterAuthor *model.Account
 	if account := currentAccount(writer, httpRequest); account != nil && !account.Role.IsAdmin() {
 		db = db.Where("author_id = ?", account.ID)
+	} else if id := queryValue(httpRequest, "author"); id != "" {
+		// Administrators can narrow the list to one author, to review a user.
+		if _, err := uuid.Parse(id); err != nil {
+			return newHTTPError(http.StatusBadRequest)
+		}
+		filterAuthor = &model.Account{}
+		if err := solitudes.System.DB.Select("id, nickname").Take(filterAuthor, "id = ?", id).Error; err != nil {
+			return newHTTPError(http.StatusNotFound)
+		}
+		db = db.Where("author_id = ?", id)
 	}
 	pg, err := pagination.Paging(&pagination.Param{
 		DB:      db.Preload("Author"),
@@ -51,9 +63,11 @@ func manageArticle(writer http.ResponseWriter, httpRequest *http.Request) error 
 	}
 	tr := requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator)
 	return renderPage(writer, httpRequest, http.StatusOK, "admin/articles", injectSiteData(writer, httpRequest, viewData{
-		"title":    tr.T("manage_articles"),
-		"articles": as,
-		"page":     pg,
+		"title":         tr.T("manage_articles"),
+		"articles":      as,
+		"page":          pg,
+		"navigation":    paginatorNavigation(writer, httpRequest, "page", pg, ""),
+		"filter_author": filterAuthor,
 	}))
 }
 
@@ -83,53 +97,219 @@ func deleteArticle(writer http.ResponseWriter, httpRequest *http.Request) error 
 	if err := requirePublishRole(writer, httpRequest); err != nil {
 		return err
 	}
-	id := queryValue(httpRequest, "id")
-	if len(id) < 10 {
-		return errors.New("invalid article id")
+	// Audit targets must be canonical even when PostgreSQL accepts braces.
+	parsed, err := uuid.Parse(queryValue(httpRequest, "id"))
+	if err != nil {
+		return newHTTPError(http.StatusBadRequest)
+	}
+	id := parsed.String()
+	requestValue(httpRequest, "audit_target", id)
+	// The record is written in the deletion's transaction (see
+	// moderationRecord): left to the audit middleware after the commit, a
+	// failed record left the article deleted with nobody to answer for it.
+	return deleteArticleByID(currentAccount(writer, httpRequest), id, auditModeration(writer, httpRequest, "article.delete", id, ""))
+}
+
+// deleteArticleByID deletes an article the account may edit, with its
+// history, comments and redirects, and withdraws it from other sites.
+// What it sends is prepared from the article and its comments as read,
+// checked again, locked, in the deletion (see preparedState), and
+// prepared again when they changed meanwhile.
+//
+// record, when not nil, is the audit record of a moderator's deletion,
+// written with it (see moderationRecord).
+func deleteArticleByID(account *model.Account, id string, record moderationRecord) error {
+	return untilUnchanged(func() error { return deleteArticleOnce(account, id, record) })
+}
+
+func deleteArticleOnce(account *model.Account, id string, record moderationRecord) error {
+	var withdrawn model.Article
+	if err := solitudes.System.DB.Take(&withdrawn, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return newHTTPError(http.StatusNotFound)
+		}
+		return fmt.Errorf("failed to find article for deletion: %w", err)
 	}
 	var a model.Article
 	if err := solitudes.System.DB.Select("id", "author_id").Preload("ArticleHistories").Take(&a, "id = ?", id).Error; err != nil {
 		return fmt.Errorf("failed to find article for deletion: %w", err)
 	}
-	if !mayEditArticle(currentAccount(writer, httpRequest), &a) {
+	if !mayEditArticle(account, &a) {
 		return newHTTPError(http.StatusNotFound)
 	}
-	requestValue(httpRequest, "audit_target", a.ID)
 	var indexIDs []string
-	indexIDs = append(indexIDs, a.GetIndexID())
-	err := solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
+	var commentPictures []string
+	// The ownership projection lacks Version and would evict revision zero.
+	indexIDs = append(indexIDs, withdrawn.GetIndexID())
+	// Built while the comments exist (the transaction deletes them), and
+	// queued in the deletion's transaction (see articleChangeWork). Not
+	// prepared (a read failed), the deletion waits: the article and its
+	// comments would stay on other servers once gone from here.
+	state, err := articleState(&withdrawn, federatesAsArticle(&withdrawn))
+	if err != nil {
+		log.Printf("delete article %s: %v", withdrawn.ID, err)
+		return errArticleNotAnnounced
+	}
+	work, err := articleChangeWork(withdrawn, model.Article{}, true)
+	if err != nil {
+		log.Printf("delete article %s: %v", withdrawn.ID, err)
+		return errArticleNotAnnounced
+	}
+	// The editor can differ from the author. Lock both in the common order.
+	work.dependsOn(state, &preparedState{accountID: account.ID, account: accountFingerprint(account)})
+	work.record(record)
+	err = solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
 		if err := lockRedirectRules(tx); err != nil {
+			return err
+		}
+		if err := work.confirm(tx); err != nil {
 			return err
 		}
 		if err := tx.Where("article_id = ?", a.ID).Delete(&model.RedirectRule{}).Error; err != nil {
 			return fmt.Errorf("delete article redirects: %w", err)
 		}
-		// 删除文章
-		if err := tx.Delete(&model.Article{}, "id = ?", a.ID).Error; err != nil {
-			return fmt.Errorf("failed to delete article: %w", err)
+		// Comments and history go before the article: both reference it
+		// (fk_articles_comments, fk_articles_article_histories), and deleting
+		// the article first failed for every article with comments or
+		// revisions.
+		var comments []model.Comment
+		if err := tx.Select("id, content, markdown, remote_avatar").Where("article_id = ? AND (markdown = ? OR remote_avatar <> '')", a.ID, true).
+			Find(&comments).Error; err != nil {
+			return fmt.Errorf("failed to read article comments: %w", err)
 		}
-		// 删除文章历史
+		for _, comment := range comments {
+			// Their pictures leave the image cache once this is saved.
+			commentPictures = append(commentPictures, commentImages(comment)...)
+		}
+		// So do the pictures of its responses' authors: the responses go
+		// with the article (ON DELETE CASCADE), and their pictures stayed.
+		var photos []string
+		if err := tx.Model(&model.Webmention{}).Where("article_id = ? AND author_photo <> ''", a.ID).Distinct().Pluck("author_photo", &photos).Error; err != nil {
+			return fmt.Errorf("failed to read article responses: %w", err)
+		}
+		commentPictures = append(commentPictures, photos...)
+		if err := tx.Delete(&model.Comment{}, "article_id = ?", a.ID).Error; err != nil {
+			return fmt.Errorf("failed to delete article comments: %w", err)
+		}
 		for _, history := range a.ArticleHistories {
 			indexIDs = append(indexIDs, history.GetIndexID())
 		}
 		if err := tx.Delete(&model.ArticleHistory{}, "article_id = ?", a.ID).Error; err != nil {
 			return fmt.Errorf("failed to delete article histories: %w", err)
 		}
-		// 删除评论
-		if err := tx.Delete(&model.Comment{}, "article_id = ?", a.ID).Error; err != nil {
-			return fmt.Errorf("failed to delete article comments: %w", err)
+		if err := tx.Delete(&model.Article{}, "id = ?", a.ID).Error; err != nil {
+			return fmt.Errorf("failed to delete article: %w", err)
 		}
-		return nil
+		return work.storeIn(tx)
 	})
 
 	if err != nil {
 		return err
 	}
+	work.wake()
+	forgetCachedImages(commentPictures)
 	// delete full-text search data
 	for _, indexID := range indexIDs {
 		solitudes.System.Search.Delete(indexID)
 	}
 	return nil
+}
+
+// errArticleNotAnnounced answers a save or deletion whose announcement to
+// other sites could not be prepared: nothing was changed, and the editor
+// keeps the text.
+var errArticleNotAnnounced = newHTTPError(http.StatusServiceUnavailable, "nothing was saved: what tells other sites about it could not be prepared; try again in a moment")
+
+// errArticleChangedMeanwhile answers a save that another request overtook
+// (see publishHandler): nothing was saved, and the editor keeps the text.
+var errArticleChangedMeanwhile = newHTTPError(http.StatusConflict, "the article or its comments were changed meanwhile; nothing was saved, save again")
+
+// articleChangeWork prepares what a save of an article tells other sites,
+// to be queued in the save's transaction (see outgoingWork): a newly
+// public article is created (with the comments withdrawn when it left the
+// public), an edited public one updated, and one that left the public, or
+// is deleted (deleted), withdrawn with its comments. The sites it links
+// to, or linked to, get Webmentions. Queued after the save, with failures
+// logged, an article published here could be missing everywhere else.
+func articleChangeWork(before, after model.Article, deleted bool) (*outgoingWork, error) {
+	work := &outgoingWork{}
+	// Whether it is (was) on other servers (see federatesAsArticle): an
+	// article that became a page is withdrawn like one made private.
+	wasPublic := before.ID != "" && federatesAsArticle(&before)
+	nowPublic := federatesAsArticle(&after)
+	var withdrawn *model.Article
+	switch {
+	case deleted:
+		// A public page deleted is not withdrawn from other servers (it
+		// was never sent), but its Webmentions are, below.
+		if wasPublic {
+			withdrawn = &before
+		}
+	case nowPublic && !wasPublic:
+		created, err := articleDelivery(&after, "Create")
+		if err != nil {
+			return nil, err
+		}
+		work.deliver(created)
+		if before.ID != "" {
+			comments, err := republishedComments(&after)
+			if err != nil {
+				return nil, err
+			}
+			for _, comment := range comments {
+				work.deliver(comment)
+			}
+		}
+	case nowPublic:
+		updated, err := articleDelivery(&after, "Update")
+		if err != nil {
+			return nil, err
+		}
+		work.deliver(updated)
+	case wasPublic:
+		// Withdrawn under the ids other servers know: those of the
+		// generation it had (the save took the next one, see
+		// publishHandler), as the article it was (a page is never sent).
+		gone := after
+		gone.FederationGeneration, gone.TemplateID = before.FederationGeneration, before.TemplateID
+		withdrawn = &gone
+	}
+	if withdrawn != nil {
+		comments, err := articleCommentWithdrawals(withdrawn)
+		if err != nil {
+			return nil, err
+		}
+		for _, comment := range comments {
+			work.deliver(comment)
+		}
+		deletion, err := articleDelivery(withdrawn, "Delete")
+		if err != nil {
+			return nil, err
+		}
+		work.deliver(deletion)
+	}
+	var notifications func(tx *gorm.DB) error
+	var err error
+	// Webmentions go for pages too: they follow the visibility alone.
+	wasVisible := before.ID != "" && before.Public()
+	switch {
+	case deleted:
+		if wasVisible {
+			notifications, err = prepareArticleWebmentions(&before, true)
+		}
+	case after.Public():
+		notifications, err = prepareArticleWebmentions(&after, false)
+	case wasVisible:
+		// A simultaneous rename must not disclose the new private address.
+		notifications, err = prepareArticleWebmentions(&before, true)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if notifications != nil {
+		work.notify(notifications)
+	}
+	return work, nil
 }
 
 type publishArticle struct {
@@ -243,8 +423,57 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 		return newHTTPError(http.StatusForbidden, "only administrators may add or change executable Markdown content or raw HTML")
 	}
 
+	// What the save tells other sites is prepared before its transaction
+	// and queued in it (see articleChangeWork), from the article as it
+	// will be saved and the one it replaces. Prepared inside, its reads
+	// waited for a second connection while the save held one, and with
+	// the pool in use they waited forever. A new article takes its id and
+	// time now, as the activities name them; leaving the public, the
+	// article takes the next generation (see below).
+	if newArticle.ID == "" {
+		now := time.Now()
+		newArticle.ID, newArticle.CreatedAt, newArticle.UpdatedAt = uuid.NewString(), now, now
+	}
+	// Prepare and persist one revision at PostgreSQL precision. GORM's
+	// later automatic timestamp could make a GET newer than the Update.
+	newArticle.UpdatedAt = newArticle.UpdatedAt.Truncate(time.Microsecond)
+	planned := *newArticle
+	// Prepared as saving prepares it: without its tags, parsed only when
+	// the article was saved, a Create went out without hashtags and an
+	// Update cleared those a server had.
+	planned.ParseTags()
+	if originalArticle.ID != "" && federatesAsArticle(&originalArticle) && !federatesAsArticle(newArticle) {
+		planned.FederationGeneration = originalArticle.FederationGeneration + 1
+	}
+	// What it was prepared from is checked again, locked, in the save
+	// (see preparedState): the article as read, and its published
+	// comments when they are withdrawn or sent again with it.
+	var state *preparedState
+	if originalArticle.ID != "" {
+		if state, err = articleState(&originalArticle, federatesAsArticle(&originalArticle) != federatesAsArticle(&planned)); err != nil {
+			log.Printf("save article %s: %v", newArticle.ID, err)
+			return errArticleNotAnnounced
+		}
+	}
+	work, err := articleChangeWork(originalArticle, planned, false)
+	if err != nil {
+		log.Printf("save article %s: %v", newArticle.ID, err)
+		return errArticleNotAnnounced
+	}
+	// The editor can differ from the author. Lock both in the common order.
+	work.dependsOn(state, &preparedState{accountID: account.ID, account: accountFingerprint(account)})
 	err = solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
 		if err := lockRedirectRules(tx); err != nil {
+			return err
+		}
+		// Another save in between changed what was prepared from (the
+		// audience, the ids other servers know, the comments withdrawn or
+		// sent again): sent as prepared, it would tell them the wrong
+		// thing. The editor keeps the text and saves again.
+		if err := work.confirm(tx); err != nil {
+			if errors.Is(err, errChangedMeanwhile) {
+				return errArticleChangedMeanwhile
+			}
 			return err
 		}
 		if originalArticle.ID != "" {
@@ -261,6 +490,29 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 				newArticle.Version++
 			}
 			newArticle.ReadNum, newArticle.CommentNum = originalArticle.ReadNum, originalArticle.CommentNum
+			// Saved whole, the article kept generation 0 at its next edit:
+			// published again, it took back the ids deleted elsewhere.
+			newArticle.FederationGeneration = originalArticle.FederationGeneration
+			// Leaving the public, it takes the next generation in this
+			// save: deleted elsewhere under the ids of this one, the article
+			// and its comments take new ones when published again (see
+			// articleObjectIDOf). Counted up after the save, on its own, a
+			// failed count left the old generation, and a save in between
+			// published the article again under the ids just deleted.
+			if federatesAsArticle(&originalArticle) && !federatesAsArticle(newArticle) {
+				newArticle.FederationGeneration++
+			}
+		}
+		// Remember when comments closed: fediverse replies and Webmentions
+		// that arrive later are held until comments open again.
+		switch {
+		case newArticle.DisableComment && originalArticle.DisableComment && originalArticle.CommentsClosedAt != nil:
+			newArticle.CommentsClosedAt = originalArticle.CommentsClosedAt
+		case newArticle.DisableComment:
+			closedAt := time.Now()
+			newArticle.CommentsClosedAt = &closedAt
+		default:
+			newArticle.CommentsClosedAt = nil
 		}
 		if pa.NewVersion == 1 && originalArticle.ID != "" {
 			history := model.ArticleHistory{
@@ -278,11 +530,19 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 			}
 		}
 
-		if err := tx.Save(&newArticle).Error; err != nil {
+		if err := tx.Session(&gorm.Session{NowFunc: func() time.Time { return planned.UpdatedAt }}).Save(&newArticle).Error; err != nil {
 			return fmt.Errorf("failed to save article: %w", err)
 		}
+		if originalArticle.ID != "" && originalArticle.DisableComment && !newArticle.DisableComment {
+			if err := reopenArticleComments(tx, newArticle.ID); err != nil {
+				return fmt.Errorf("failed to reopen comments: %w", err)
+			}
+		}
 
-		return syncArticleRedirects(tx, &originalArticle, newArticle)
+		if err := syncArticleRedirects(tx, &originalArticle, newArticle); err != nil {
+			return err
+		}
+		return work.storeIn(tx)
 	})
 
 	if err != nil {
@@ -294,8 +554,26 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 	errIndex := solitudes.IndexArticle(newArticle)
 	numAfter, _ := solitudes.System.Search.DocCount()
 	log.Printf("Doc %s indexed %d --> %d %+v\n", newArticle.GetIndexID(), numBefore, numAfter, errIndex)
+	work.wake()
 
 	return writeJSON(writer, http.StatusOK, newArticle)
+}
+
+// reopenArticleComments shows what arrived while comments were closed: the
+// held fediverse replies and Webmentions. Held replies were not counted, so
+// the article's comment count is recounted the way comments count toward it
+// (root comments that are not spam).
+func reopenArticleComments(db *gorm.DB, articleID string) error {
+	if err := db.Model(&model.Comment{}).Where("article_id = ? AND held_while_closed = ?", articleID, true).
+		Update("held_while_closed", false).Error; err != nil {
+		return err
+	}
+	if err := db.Model(&model.Webmention{}).Where("article_id = ? AND held_while_closed = ?", articleID, true).
+		Update("held_while_closed", false).Error; err != nil {
+		return err
+	}
+	return db.Exec("UPDATE articles SET comment_num = (SELECT count(*) FROM comments WHERE article_id = ? AND reply_to IS NULL AND is_spam = false AND held_while_closed = false) WHERE id = ?",
+		articleID, articleID).Error
 }
 
 // Editors may update ordinary Markdown, but cannot introduce raw HTML (including
@@ -498,9 +776,12 @@ func fetchOriginArticle(af *model.Article) (model.Article, error) {
 		return model.Article{}, err
 	}
 
+	// PostgreSQL accepts alternate UUID spellings, remote object IDs do not.
+	af.ID = originArticle.ID
 	af.CreatedAt = originArticle.CreatedAt
 	af.CommentNum = originArticle.CommentNum
 	af.ReadNum = originArticle.ReadNum
+	af.FederationGeneration = originArticle.FederationGeneration
 
 	if af.NewVersion == 1 {
 		af.UpdatedAt = time.Now()

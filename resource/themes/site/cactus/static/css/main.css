@@ -7,7 +7,7 @@
   /* The page is set in the system sans face throughout: CJK glyphs need a
      real sans, and a personal site should read as prose, not as a terminal.
      Dates and counts line up with tabular figures, not with a second face. */
-  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, "Noto Sans CJK SC", sans-serif;
   /* Monospace is for code only. The generic keyword alone resolves to Courier on some systems. */
   --font-mono: "SF Mono", "Fira Code", "JetBrains Mono", Menlo, Monaco, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
   /* Secondary text that keeps readable contrast in every palette; the palette's
@@ -429,7 +429,9 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
   width: 50px;
   height: 50px;
   border-radius: 5px;
-  background-size: 50px 50px;
+  filter: grayscale(100%);
+  background-position: center;
+  background-size: contain;
   background-repeat: no-repeat;
 }
 
@@ -437,8 +439,7 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
   color: var(--color-accent-text);
   letter-spacing: 0.01em;
   font-weight: 200;
-  font-style: normal;
-  font-size: 0.8rem;
+  font-size: 1.1rem;
 }
 
 #header #nav ul {
@@ -453,12 +454,8 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
   color: var(--color-accent-text);
 }
 
-#header #nav ul a:hover {
-  background-image: linear-gradient(transparent, transparent 5px, var(--color-accent) 5px, var(--color-accent));
-  background-position: bottom;
-  background-size: 100% 6px;
-  background-repeat: repeat-x;
-}
+#header #nav ul a[aria-current="page"] { color: var(--color-text); font-weight: 700; }
+#header #nav ul a:hover { text-decoration: underline; }
 
 #header #nav ul li {
   display: inline-block;
@@ -488,6 +485,8 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 
 #header #nav ul li:last-child a { margin-right: 0; }
 
+
+#header:hover #logo { filter: none; }
 
 /* Header Post (Article Page) */
 #header-post {
@@ -579,9 +578,8 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
   background: transparent;
   color: var(--color-accent-text);
   letter-spacing: 0.01em;
-  font-weight: 200;
-  font-style: normal;
-  font-size: 0.8rem;
+  font-weight: 400;
+  font-size: .8rem;
 }
 
 /* A long custom menu remains one scrollable row instead of covering the title.
@@ -680,6 +678,8 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
   max-width: 18rem;
   max-height: calc(100vh - 12rem);
   background: transparent;
+  overflow-wrap: anywhere;
+  /* Align the headings themselves with the menu button, even in a wide TOC. */
   text-align: right;
 }
 
@@ -722,6 +722,17 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 
 @media screen and (max-width: 1799px) {
   #header-post #toc { width: min(18rem, calc(100vw - 4rem)); }
+}
+/* Four action targets set the minimum space needed to the right of the text. */
+:root { --action-width: 8rem; }
+@media (pointer: coarse) { :root { --action-width: 11rem; } }
+@media screen and (min-width: 900px) and (max-width: 1799px) {
+  #header-post #actions ul { gap: 0; }
+  #header-post #toc { width: clamp(8rem, 50vw - 37.5rem, 18rem); }
+}
+@media screen and (max-width: 899px) {
+  #header-post #nav, #header-post #actions, #header-post #toc { background: var(--color-bg); }
+  #header-post #toc { padding-block: .5rem; }
 }
 
 @media screen and (min-width: 900px) {
@@ -934,7 +945,7 @@ article header .postdate { display: inline; }
   margin: 1rem 10px;
   padding: 0.5em 10px;
   background: inherit;
-  color: var(--color-accent-text);
+  color: var(--color-accent);
   quotes: "\201C" "\201D" "\2018" "\2019";
   font-weight: bold;
 }
@@ -982,8 +993,11 @@ article header .postdate { display: inline; }
 .article-tag .tag-link:before { content: "#"; }
 
 @media (min-width: 480px) {
-  .article-tag { display: inline; }
-  .article-tag:before { content: "|"; }
+  .article-tag { display: inline; position: relative; }
+  /* The "|" sits in the gap before the tags, outside their box, and the byline
+     clips just left of its edge (reading.css). As inline text it began the
+     row whenever the tags wrapped under the dates. */
+  .article-tag:before { content: "|"; position: absolute; right: 100%; width: .25rem; margin-right: .2rem; text-align: center; }
 }
 
 /* Footer */
@@ -1195,6 +1209,19 @@ code {
   margin-left: 10px;
 }
 
+.home-search-section .search-input {
+  flex: 1;
+  min-width: 0;
+  width: auto !important;
+  min-height: 44px;
+  padding: 8px 10px;
+}
+
+.home-search-section .base-button {
+  min-height: 44px;
+  padding: 8px 14px;
+}
+
 #reply-list .comment-meta {
   margin: 0;
   word-wrap: break-word;
@@ -1276,11 +1303,6 @@ article footer {
 }
 
 
-/* 顶部菜单字体加大 - Increase top menu font size */
-#header #nav {
-  font-size: 1.1rem !important;
-}
-
 /* 非移动端搜索输入框加长 - Wider search input on desktop */
 @media (min-width: 769px) {
   .search-input {
@@ -1290,7 +1312,8 @@ article footer {
 
 /* 文章标题字体大小优化 - Article heading font size optimization */
 [data-reading-content] h1 {
-  font-size: 2rem;
+  color: var(--color-text);
+  font-size: 1.625rem;
   font-weight: 700;
   margin-top: 1.5rem;
   margin-bottom: 1rem;
@@ -1345,6 +1368,7 @@ article footer {
 }
 
 .home-most-read-section,
+.home-search-section,
 .home-articles-section,
 .home-topics-section {
   width: 100%;
@@ -1436,11 +1460,12 @@ p {
 #tags small { flex: none; color: color-mix(in srgb, var(--color-text) 70%, var(--color-bg)); font: .75rem/1 var(--font-body); font-variant-numeric: tabular-nums; align-self: flex-start; margin-top: .1rem; }
 #tags a:hover .tag-name, #tags a:focus-visible .tag-name { text-decoration: underline; text-underline-offset: .25em; }
 
-/* A topic is a quoted note with an accent rule on its left; replies stay inside the quote. */
+/* The classic dashed outline encloses the note and replies together, leaving the byline outside. */
 .sl-topic {
+  border: 1px dashed #666;
+  border-radius: .9rem;
   width: 100%;
-  padding: .1rem 0 .1rem .85rem;
-  border-left: 2px solid var(--color-accent);
+  padding: .5rem;
   word-break: break-word;
 }
 
@@ -1566,6 +1591,7 @@ ul:has(li.vditor-task) {
 .comment-role.role-editor { --role: #7a5cd6; }
 .comment-role.role-user { --role: #0f9d7a; }
 .comment-role.role-guest { --role: var(--color-subtle); }
+.comment-role.role-fediverse { --role: var(--color-subtle); }
 .comment-identity { font-size: .9rem; line-height: 1.6; }
 .comment-guest-prompt { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .85rem 1.2rem; }
 .comment-guest-prompt p { margin: 0; flex: 1 1 260px; }
@@ -1675,7 +1701,8 @@ body .page-title { margin: 0; color: var(--color-accent); font: 700 1.5rem/1.35 
 .circle-feed-byline > a { font-weight: 700; }
 .circle-feed-byline time { margin-left: auto; opacity: .7; font-size: .78rem; }
 .circle-feed-excerpt { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-/* The newest members as a short run of names, wrapping where they must. */
+/* Keep the face at its natural size so only the nickname shrinks on narrow screens. */
+.reader-avatar { flex: none; border-radius: 50%; object-fit: cover; background: var(--color-footer-nav-bg); }
 .reader-home-list { display: flex; flex-wrap: wrap; gap: .15rem 1.25rem; margin: 0; list-style: none; padding: 0; }
 .reader-home-list li { display: flex; flex: 0 1 auto; align-items: center; flex-wrap: nowrap; gap: .3rem .4rem; min-width: 0; max-width: 100%; }
 .reader-home-list a { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; line-height: 32px; }

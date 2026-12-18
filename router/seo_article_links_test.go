@@ -48,7 +48,7 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 	const title = "中文 title #? % & +"
 	articlePath := "/" + url.PathEscape(slug)
 	articleURL := "https://example.test" + articlePath
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			translator.Reload(theme, "default")
 			catalog, _ := translator.Trans.GetTranslator("en")
@@ -60,7 +60,7 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 			}
 			conf := &model.Config{}
 			conf.Site.Domain = "example.test"
-			solitudes.System = &solitudes.SysVariable{Config: conf}
+			solitudes.System = (&solitudes.SysVariable{}).WithConfig(conf)
 			story := &model.Article{ID: "story", Slug: slug, Title: title, Content: "Article text", Version: 3}
 			neighbor := model.Article{ID: "neighbor", Slug: slug, Title: title}
 			story.SibilingArticle = &model.SibilingArticle{Prev: neighbor, Next: neighbor}
@@ -77,6 +77,10 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 				data["navigation"] = pageNavigation{}
 				data["comment_navigation"] = pageNavigation{}
 				binding := viewData{"Tr": tr, "Conf": conf, "Theme": viewData{}, "Path": articlePath, "Data": data, "Queries": queries, "article": story, "tr": tr}
+				if account, ok := data["signed_in_account"]; ok {
+					binding["Account"] = account
+					delete(data, "signed_in_account")
+				}
 				if name == "article" {
 					binding["OgType"] = "article"
 				}
@@ -124,8 +128,17 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 							t.Errorf("%s return_to=%q, want %q", auth, got, articlePath+"#reply")
 						}
 					}
-					if got := doc.Find("#id_slug").AttrOr("value", ""); got != slug {
+					// Guest commenting was removed: a visitor gets the sign-in links only.
+					if doc.Find("#id_content, #id_slug").Length() != 0 {
+						t.Error("an anonymous visitor is shown the comment form")
+					}
+					member := &model.Account{ID: "member-id", Nickname: "Member", Role: model.RoleUser}
+					signedIn := render(t, name, viewData{"article": story, "can_read_history": true, "signed_in_account": member})
+					if got := signedIn.Find("#id_slug").AttrOr("value", ""); got != slug {
 						t.Errorf("raw comment slug=%q", got)
+					}
+					if signedIn.Find("#id_content").Length() != 1 {
+						t.Error("a signed-in member is not shown the comment form")
 					}
 					countMatches := regexp.MustCompile(`fetch\(("/api/count[^"\n]+")`).FindAllStringSubmatch(doc.Find("script:not([src])").Text(), -1)
 					if len(countMatches) != 1 {
@@ -208,8 +221,11 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 				defer func() { story.Book = &neighbor }()
 				doc := render(t, "article", viewData{"article": story})
 				selector := ".sibling-prev, .sibling-next"
-				if theme == "cactus" {
+				switch theme {
+				case "cactus":
 					selector = `[data-testid="article-previous"], [data-testid="article-next"]`
+				case "indie":
+					selector = `[data-testid="article-neighbor-previous"], [data-testid="article-neighbor-next"]`
 				}
 				checkLinks(t, doc, selector, "", "", "")
 			})
@@ -222,8 +238,8 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 				{"article_compare", `.compare-titles a`, "/v3", "", "", viewData{"article": story, "before": story, "after": story}},
 				{"article_list_entry", `[data-testid="article-list-link"]`, "", "", "", viewData{}},
 				{"search", `.search-result-title`, "", "", "", viewData{"results": []*model.Article{story}}},
-				{"user_profile", `[data-testid="public-profile-article"]`, "", "", "", viewData{"profile": model.Account{Nickname: "Reader"}, "articles": []*model.Article{story}, "comments": []*model.Comment{comment}}},
-				{"user_profile", `[data-testid="public-profile-comment-article"]`, "", "thread=comment", "comment-comment", viewData{"profile": model.Account{Nickname: "Reader"}, "comments": []*model.Comment{comment}}},
+				{"user_profile", `[data-testid="public-profile-article"]`, "", "", "", viewData{"profile": model.Account{Nickname: "Reader"}, "articles": []*model.Article{story}, "comments": []*model.Comment{comment}, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}}},
+				{"user_profile", `[data-testid="public-profile-comment-article"]`, "", "thread=comment", "comment-comment", viewData{"profile": model.Account{Nickname: "Reader"}, "comments": []*model.Comment{comment}, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}}},
 				{"index", `[data-testid="home-comment-link"], [data-testid="topic-comment-link"]`, "", "thread=comment", "comment-comment", viewData{}},
 				{"index", `[data-testid="topic-reply-link"]`, "", "", "", viewData{}},
 				{"reader_circle", `[data-testid="reader-circle-activity-link"]`, "", "thread=comment", "comment-comment", viewData{"page": 1, "activity": []viewData{{"AccountID": "member", "Kind": "comment", "ArticleSlug": slug, "ArticleTitle": title, "CommentID": "comment", "HappenedAt": time.Time{}}}}},
@@ -275,8 +291,10 @@ func TestAdminArticleSlugLinks(t *testing.T) {
 				"articles":   []*model.Article{story},
 				"comments":   []*model.Comment{{ID: "comment", Article: story, Version: 2}},
 				"medias":     []viewData{{"Article": story, "Filename": "image.png", "UploadedAt": time.Time{}}},
-				"page":       viewData{"Page": 1, "PrevPage": 0, "NextPage": 0},
-				"navigation": pageNavigation{},
+				"page":       viewData{"Page": 1, "PrevPage": 0, "NextPage": 0, "TotalPage": 1},
+				"navigation": pageNavigation{Page: 1},
+				"view":       "list",
+				"view_links": viewData{"list": "/admin/" + name + "?view=list", "gallery": "/admin/" + name + "?view=gallery"},
 			}
 			var output bytes.Buffer
 			if err := engine.Render(&output, "admin/"+name, viewData{"Path": "/admin/" + name, "Tr": tr, "Conf": conf, "Account": &model.Account{Role: model.RoleAdmin}, "Data": data}); err != nil {

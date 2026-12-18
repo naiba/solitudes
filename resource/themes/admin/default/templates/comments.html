@@ -8,24 +8,31 @@
         <p class="page-subtitle">{{.Tr.T "comments_subtitle"}}</p>
     </div>
 
+    {{with .Data.filter_account}}<p class="admin-filter-chip" data-testid="comments-account-filter">{{$.Tr.T "filter_by_user" .Nickname}} <a href="/admin/comments?status={{$.Data.status}}">{{$.Tr.T "clear_filter"}}</a> · <a href="/admin/users/{{.ID}}">{{$.Tr.T "user_open_detail"}}</a></p>{{end}}
     <nav class="comment-filter-bar" aria-label="{{.Tr.T "status"}}">
-        <a href="?status=all" class="comment-filter-link{{if eq .Data.status "all"}} active{{end}}">
+        <a href="?status=all{{if .Data.scope}}&scope=replies{{end}}{{with .Data.filter_account}}&account={{.ID}}{{end}}" class="comment-filter-link{{if eq .Data.status "all"}} active{{end}}">
             {{.Tr.T "all_comments"}} <span>{{.Data.total_count}}</span>
         </a>
-        <a href="?status=visible" class="comment-filter-link{{if eq .Data.status "visible"}} active{{end}}">
+        <a href="?status=visible{{if .Data.scope}}&scope=replies{{end}}{{with .Data.filter_account}}&account={{.ID}}{{end}}" class="comment-filter-link{{if eq .Data.status "visible"}} active{{end}}">
             {{.Tr.T "visible_comments"}} <span>{{.Data.visible_count}}</span>
         </a>
-        <a href="?status=spam" class="comment-filter-link{{if eq .Data.status "spam"}} active{{end}}">
+        <a href="?status=spam{{if .Data.scope}}&scope=replies{{end}}{{with .Data.filter_account}}&account={{.ID}}{{end}}" class="comment-filter-link{{if eq .Data.status "spam"}} active{{end}}">
             {{.Tr.T "spam_comments"}} <span>{{.Data.spam_count}}</span>
+        </a>
+        {{/* Members' replies to posts of other sites (and the answers on their reply pages) belong to no article. */}}
+        <a href="?status={{.Data.status}}{{if not .Data.scope}}&scope=replies{{end}}{{with .Data.filter_account}}&account={{.ID}}{{end}}" class="comment-filter-link comment-filter-scope{{if .Data.scope}} active{{end}}" data-testid="admin-comments-replies-filter" aria-pressed="{{if .Data.scope}}true{{else}}false{{end}}">
+            <i class="fa-solid fa-reply" aria-hidden="true"></i> {{.Tr.T "comment_scope_replies"}} <span>{{.Data.reply_count}}</span>
         </a>
     </nav>
 
     <div class="wf-card">
         {{if .Data.comments}}
+        {{template "admin/batch_bar" (dict "tr" .Tr "kind" "comments" "actions" "spam,restore,delete")}}
         <div class="table-scroll">
             <table class="wf-table mobile-card-table comment-table">
                 <thead>
                     <tr>
+                        <th class="admin-batch-col" aria-label="{{.Tr.T "batch_select"}}"></th>
                         <th>{{.Tr.T "content"}}</th>
                         <th>{{.Tr.T "status"}}</th>
                         <th>{{.Tr.T "author"}}</th>
@@ -38,21 +45,31 @@
                 <tbody>
                     {{range .Data.comments}}
                     <tr{{if .IsSpam}} class="spam-row"{{end}}>
+                        <td class="admin-batch-cell">{{template "admin/batch_check" (dict "id" .ID "tr" $.Tr "label" .PublicName)}}</td>
                         <td data-label="{{$.Tr.T "content"}}" title="{{.Content}}"><div class="comment-content-text">{{.Content}}</div></td>
                         <td data-label="{{$.Tr.T "status"}}">
                             {{if .IsSpam}}
                             <span class="comment-status-badge spam"><i class="fa-solid fa-ban"></i> {{$.Tr.T "spam"}}</span>
+                            {{else if .HeldWhileClosed}}
+                            <span class="comment-status-badge" title="{{$.Tr.T "comment_held_hint"}}" data-testid="admin-comment-held"><i class="fa-regular fa-clock"></i> {{$.Tr.T "comment_held"}}</span>
                             {{else}}
                             <span class="comment-status-badge visible"><i class="fa-solid fa-circle-check"></i> {{$.Tr.T "visible_comments"}}</span>
                             {{end}}
+                            {{if .Private}}<span class="comment-status-badge" title="{{$.Tr.T "comment_private_hint"}}" data-testid="admin-comment-private"><i class="fa-solid fa-lock"></i> {{$.Tr.T "comment_private"}}</span>{{end}}
                         </td>
                         <td data-label="{{$.Tr.T "author"}}" class="text-sm"><div class="comment-author-meta">
-                            <div class="font-medium">{{if .Account}}<a href="/admin/users/{{.Account.ID}}" data-testid="admin-comment-author">{{.PublicName}}</a>{{else}}{{.PublicName}}{{end}}</div>
-                            <div class="text-gray-500 text-xs">{{if .Account}}{{.Account.Email}}{{else}}{{.Email}}{{end}}</div>
-                            {{if .Website}}<div class="text-xs"><a href="{{.Website | externalLink}}" target="_blank" rel="nofollow noopener noreferrer" class="text-blue-600 hover:underline">{{.Website}}</a></div>{{end}}
-                            <div class="comment-ip"><span>{{$.Tr.T "ip_address"}}:</span> <code>{{if .IP}}{{.IP}}{{else}}—{{end}}</code></div>
+                            <div class="font-medium">{{if .Account}}<a href="/admin/users/{{.Account.ID}}" data-testid="admin-comment-author">{{.PublicName}}</a>{{else if .RemoteAuthorURL}}<a href="{{externalLink .RemoteAuthorURL}}" target="_blank" rel="nofollow noopener noreferrer" data-testid="admin-comment-remote-author">{{.PublicName}}</a>{{else}}{{.PublicName}}{{end}}</div>
+                            {{if eq .Source "activitypub"}}<div class="comment-source" data-testid="admin-comment-fediverse"><i class="fa-solid fa-globe" aria-hidden="true"></i> {{$.Tr.T "fediverse_source"}}{{with .RemoteHost}} · <span title="{{$.Tr.T "fediverse_server"}}">{{.}}</span>{{end}}{{if .RemoteURL}} · <a href="{{externalLink .RemoteURL}}" target="_blank" rel="nofollow noopener noreferrer">{{$.Tr.T "fediverse_original_post"}}</a>{{end}}</div>
+                            {{else}}<div class="text-gray-500 text-xs">{{if .Account}}{{.Account.Email}}{{else}}{{.Email}}{{end}}</div>{{end}}
+                            {{if and .Website (ne .Source "activitypub")}}<div class="text-xs"><a href="{{.Website | externalLink}}" target="_blank" rel="nofollow noopener noreferrer" class="text-blue-600 hover:underline">{{.Website}}</a></div>{{end}}
+                            {{if ne .Source "activitypub"}}<div class="comment-ip"><span>{{$.Tr.T "ip_address"}}:</span> <code>{{if .IP}}{{.IP}}{{else}}—{{end}}</code></div>{{end}}
                         </div></td>
-                        <td data-label="{{$.Tr.T "article"}}"><a target="_blank" rel="noopener noreferrer" href="//{{$.Conf.Site.Domain}}/{{pathEscape .Article.Slug}}/v{{.Version}}" class="text-blue-600 hover:underline text-sm">{{.Article.Title}}</a></td>
+                        <td data-label="{{$.Tr.T "article"}}">{{if .Article}}<a target="_blank" rel="noopener noreferrer" href="//{{$.Conf.Site.Domain}}/{{pathEscape .Article.Slug}}/v{{.Version}}" class="text-blue-600 hover:underline text-sm">{{.Article.Title}}</a>{{else if .RemotePost}}<div class="comment-reply-target" data-testid="admin-comment-reply-target">
+                            <a target="_blank" rel="noopener noreferrer" href="//{{$.Conf.Site.Domain}}/replies/{{.ID}}" class="text-blue-600 hover:underline text-sm">{{remotePostLabel .RemotePost}}</a>
+                            <span class="text-gray-500 text-xs">{{remotePostHost .RemotePost}}{{if .RemotePost.URL}} · <a href="{{externalLink .RemotePost.URL}}" target="_blank" rel="nofollow noopener noreferrer">{{$.Tr.T "fediverse_original_post"}}</a>{{end}}</span>
+                            {{with index $.Data.delivery .ID}}<span class="text-xs" data-testid="admin-comment-delivery">{{if eq . "failed"}}<span class="comment-status-badge spam"><i class="fa-solid fa-circle-xmark"></i> {{$.Tr.T "reply_delivery_failed"}}</span> <a href="/admin/fediverse/deliveries?status=failed">{{$.Tr.T "fediverse_deliveries"}}</a>{{else if eq . "pending"}}<span class="comment-status-badge"><i class="fa-regular fa-clock"></i> {{$.Tr.T "reply_delivery_pending"}}</span>{{else}}<span class="text-gray-500">{{$.Tr.T "reply_delivery_sent"}}</span>{{end}}</span>{{end}}</div>{{else if .DirectTo}}{{/* A member's new private message: no article, no followed post. */}}<div class="comment-reply-target" data-testid="admin-comment-direct-target">
+                            <span class="comment-status-badge"><i class="fa-solid fa-envelope" aria-hidden="true"></i> {{$.Tr.T "comment_direct_message"}}</span> {{range $recipient := index $.Data.direct_recipients .ID}}<a href="{{externalLink $recipient.Address}}" target="_blank" rel="nofollow noopener noreferrer" class="text-blue-600 hover:underline text-sm" data-testid="admin-comment-direct-recipient">{{$recipient.Name}}</a>{{end}}
+                            {{with index $.Data.delivery .ID}}<span class="text-xs" data-testid="admin-comment-delivery">{{if eq . "failed"}}<span class="comment-status-badge spam"><i class="fa-solid fa-circle-xmark"></i> {{$.Tr.T "reply_delivery_failed"}}</span> <a href="/admin/fediverse/deliveries?status=failed">{{$.Tr.T "fediverse_deliveries"}}</a>{{else if eq . "pending"}}<span class="comment-status-badge"><i class="fa-regular fa-clock"></i> {{$.Tr.T "reply_delivery_pending"}}</span>{{else}}<span class="text-gray-500">{{$.Tr.T "reply_delivery_sent"}}</span>{{end}}</span>{{end}}</div>{{end}}</td>
                         <td data-label="{{$.Tr.T "created_at"}}" class="text-gray-600 text-sm">{{tf .CreatedAt ($.Tr.T "date_format")}}</td>
                         <td data-label="{{$.Tr.T "email_status"}}" class="text-center">
                             {{if ptrStrEq .EmailReadStatus "read"}}
@@ -63,15 +80,20 @@
                         </td>
                         <td data-label="{{$.Tr.T "manage"}}" class="actions-cell">
                             <div class="flex gap-2">
-                                <button type="button" onclick="deleteComment('{{.Article.ID}}','{{.ID}}')" class="admin-button compact danger">
+                                <button type="button" onclick="deleteComment('{{with .Article}}{{.ID}}{{end}}','{{.ID}}')" class="admin-button compact danger">
                                     <i class="fa-solid fa-trash"></i> {{$.Tr.T "delete"}}
                                 </button>
+                                {{if and (eq .Source "activitypub") .RemoteAuthorURL}}
+                                <button type="button" onclick="blockRemoteAuthor('{{.RemoteAuthorURL}}')" class="admin-button compact" data-testid="admin-comment-block-author">
+                                    <i class="fa-solid fa-user-slash"></i> {{$.Tr.T "fediverse_block_account"}}
+                                </button>
+                                {{end}}
                                 {{if .IsSpam}}
-                                <button type="button" onclick="restoreSpam('{{.Article.ID}}','{{.ID}}')" class="admin-button compact success">
+                                <button type="button" onclick="restoreSpam('{{with .Article}}{{.ID}}{{end}}','{{.ID}}')" class="admin-button compact success">
                                     <i class="fa-solid fa-rotate-left"></i> {{$.Tr.T "restore"}}
                                 </button>
                                 {{else}}
-                                <button type="button" onclick="reportSpam('{{.Article.ID}}','{{.ID}}')" class="admin-button compact spam">
+                                <button type="button" onclick="reportSpam('{{with .Article}}{{.ID}}{{end}}','{{.ID}}')" class="admin-button compact spam">
                                     <i class="fa-solid fa-triangle-exclamation"></i> {{$.Tr.T "spam"}}
                                 </button>
                                 {{end}}
@@ -83,17 +105,18 @@
             </table>
         </div>
         <nav class="admin-pagination" aria-label="{{.Tr.T "page_number" (int2str .Data.page.Page)}}">
-            {{if and (gt .Data.page.PrevPage 0) (ne .Data.page.PrevPage .Data.page.Page)}}
-            <a href="?status={{.Data.status}}&page={{.Data.page.PrevPage}}" class="admin-button">
+            {{if .Data.navigation.Previous}}
+            <a href="{{.Data.navigation.Previous}}" class="admin-button">
                 <i class="fa-solid fa-chevron-left"></i> {{.Tr.T "previous"}}
             </a>
             {{end}}
-            <span class="admin-pagination-current" aria-current="page">{{.Tr.T "page_number" (int2str .Data.page.Page)}}</span>
-            {{if and (gt .Data.page.NextPage 0) (ne .Data.page.NextPage .Data.page.Page)}}
-            <a href="?status={{.Data.status}}&page={{.Data.page.NextPage}}" class="admin-button">
+            <span class="admin-pagination-current" aria-current="page">{{if gt .Data.page.TotalPage 1}}{{.Tr.T "page_of" (int2str .Data.page.Page) (int2str .Data.page.TotalPage)}}{{else}}{{.Tr.T "page_number" (int2str .Data.page.Page)}}{{end}}</span>
+            {{if .Data.navigation.Next}}
+            <a href="{{.Data.navigation.Next}}" class="admin-button">
                 {{.Tr.T "next"}} <i class="fa-solid fa-chevron-right"></i>
             </a>
             {{end}}
+            {{template "admin/page_jump" (dict "nav" .Data.navigation "tr" .Tr)}}
         </nav>
         {{else}}
         <div class="admin-empty-state">
@@ -142,6 +165,10 @@
                 window.location.reload()
             }
         })
+    }
+    function blockRemoteAuthor(actor) {
+        if (!confirm('{{.Tr.T "fediverse_block_confirm"}}\n' + actor)) return
+        ajaxRequest({ url: "/admin/fediverse/blocks", type: 'POST', data: { target: actor }, success: () => window.location.reload() })
     }
 </script>
 

@@ -27,7 +27,7 @@ func TestSiteMetadataUsesMeaningfulTextWithoutKeywordPadding(t *testing.T) {
 			config.Site.SpaceName = "Community"
 			config.Site.SpaceDesc = tc.siteDesc
 			config.Site.SpaceKeywords = "keyword-padding-must-not-appear"
-			solitudes.System = &solitudes.SysVariable{Config: config}
+			solitudes.System = (&solitudes.SysVariable{}).WithConfig(config)
 			app := newTestRouter()
 			app.Get("/", func(writer http.ResponseWriter, httpRequest *http.Request) error {
 				requestValue(httpRequest, solitudes.CtxTranslator, &translator.Translator{})

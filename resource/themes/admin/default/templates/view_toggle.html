@@ -1,0 +1,27 @@
+{{define "admin/view_toggle"}}
+{{/* List or previews. The choice is remembered per page in this browser,
+     so a reviewer who prefers previews keeps them while paging. */}}
+<nav class="comment-filter-bar admin-view-toggle" aria-label="{{.tr.T "view_mode"}}" data-view-key="{{.key}}">
+    <a href="{{.links.list}}" class="comment-filter-link{{if eq .view "list"}} active{{end}}" data-view-choice="list" data-testid="view-list"{{if eq .view "list"}} aria-current="page"{{end}}><i class="fa-solid fa-list" aria-hidden="true"></i> {{.tr.T "view_list"}}</a>
+    <a href="{{.links.gallery}}" class="comment-filter-link{{if eq .view "gallery"}} active{{end}}" data-view-choice="gallery" data-testid="view-gallery"{{if eq .view "gallery"}} aria-current="page"{{end}}><i class="fa-regular fa-images" aria-hidden="true"></i> {{.tr.T "view_gallery"}}</a>
+</nav>
+<script>
+(function () {
+    const nav = document.currentScript.previousElementSibling;
+    const key = 'admin-view:' + nav.dataset.viewKey;
+    // Storage can be blocked (privacy settings, some private windows): it
+    // threw there, the links still worked but the page's script stopped.
+    // The choice is then not remembered.
+    nav.querySelectorAll('[data-view-choice]').forEach(link => link.addEventListener('click', () => {
+        try { localStorage.setItem(key, link.dataset.viewChoice); } catch (_) { /* Not remembered when storage is blocked. */ }
+    }));
+    let remembered = null;
+    try { remembered = localStorage.getItem(key); } catch (_) { /* The list, when storage is blocked. */ }
+    const params = new URLSearchParams(location.search);
+    if (!params.has('view') && remembered === 'gallery') {
+        params.set('view', 'gallery');
+        location.replace(location.pathname + '?' + params.toString());
+    }
+})();
+</script>
+{{end}}

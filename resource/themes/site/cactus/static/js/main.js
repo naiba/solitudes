@@ -133,9 +133,7 @@ ready(function () {
             });
         }
 
-        /**
-         * Desktop navigation starts expanded; tablet/mobile stay opt-in.
-         */
+        // Keep the desktop breakpoint in sync with the menu gutter and inline share button.
         const desktopMenu = window.matchMedia('(min-width: 900px)');
         setPostMenuOpen(desktopMenu.matches);
         desktopMenu.addEventListener('change', event => setPostMenuOpen(event.matches));
@@ -202,3 +200,32 @@ ready(function () {
         }
     }
 })
+
+/* Copy buttons (the fediverse handle on a profile): copy, then say so briefly.
+   The leading semicolon ends the call above: without it the file read as
+   ready(...)(function ...) and every later script failed. */
+;(function () {
+    function bindCopyButtons() {
+        document.querySelectorAll('[data-copy-text]').forEach(function (button) {
+            var label = button.textContent;
+            let resetLabel;
+            button.addEventListener('click', async function () {
+                clearTimeout(resetLabel);
+                button.disabled = true;
+                try {
+                    await navigator.clipboard.writeText(button.dataset.copyText);
+                    button.textContent = button.dataset.copiedLabel;
+                } catch {
+                    // Insecure contexts may lack the API. Permission denial rejects the write.
+                    const selection = window.getSelection();
+                    if (selection) selection.selectAllChildren(button.previousElementSibling);
+                    button.textContent = button.dataset.copyFailedLabel;
+                } finally {
+                    button.disabled = false;
+                    resetLabel = setTimeout(function () { button.textContent = label; }, 3000);
+                }
+            });
+        });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindCopyButtons); else bindCopyButtons();
+})();

@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -17,7 +19,7 @@ func TestPostgresDisabledAccountRejectsStaleRequests(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
 	previous := solitudes.System
 	t.Cleanup(func() { solitudes.System = previous })
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: &model.Config{}}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(&model.Config{})
 	now := time.Now()
 	account := model.Account{Email: "disabled@example.com", Nickname: "已封禁用户", Role: model.RoleUser, EmailVerifiedAt: &now, DisabledAt: &now}
 	if err := db.Create(&account).Error; err != nil {
@@ -77,11 +79,11 @@ func TestPostgresAdminAccountModeration(t *testing.T) {
 	t.Cleanup(func() { solitudes.System = previous })
 	config := &model.Config{}
 	config.Site.Domain = "localhost:8080"
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: config}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(config)
 	t.Setenv("SOLITUDES_E2E", "1")
 	now := time.Now()
 	admin := model.Account{Email: "admin@example.com", Nickname: "Admin", Role: model.RoleAdmin, EmailVerifiedAt: &now}
-	reader := model.Account{Email: "reader@example.com", Nickname: "Original", Role: model.RoleUser, EmailVerifiedAt: &now}
+	reader := model.Account{Email: "reader@example.com", Nickname: "Original", PendingEmail: "reserved@example.com", Role: model.RoleUser, EmailVerifiedAt: &now}
 	for _, a := range []*model.Account{&admin, &reader} {
 		if err := db.Create(a).Error; err != nil {
 			t.Fatal(err)
@@ -150,6 +152,9 @@ func TestPostgresAdminAccountModeration(t *testing.T) {
 	if name := (&model.Comment{AccountID: &reader.ID, Account: &unchanged}).PublicName(); name != "Moderated" {
 		t.Fatalf("public name=%s", name)
 	}
+	if _, err := recordVerification(db, &model.Account{ID: reader.ID, Email: reader.PendingEmail}, ""); err != nil {
+		t.Fatal(err)
+	}
 	if status := post(admin.ID, "disable", "admin-session", origin, url.Values{"confirm": {"disable"}}); status != 403 {
 		t.Fatalf("self ban=%d", status)
 	}
@@ -170,6 +175,10 @@ func TestPostgresAdminAccountModeration(t *testing.T) {
 	var banned model.Account
 	if err := db.Take(&banned, "id = ?", reader.ID).Error; err != nil || banned.DisabledAt == nil || banned.Nickname != disabledAccountNickname {
 		t.Fatalf("ban not persisted: %+v %v", banned, err)
+	}
+	var link model.EmailAction
+	if err := db.Take(&link, "account_id=? AND email=?", reader.ID, reader.PendingEmail).Error; err != nil || link.UsedAt == nil || banned.PendingEmail != "" {
+		t.Errorf("pending change retained %v", err)
 	}
 	if name := (&model.Comment{AccountID: &reader.ID, Account: &banned}).PublicName(); name != disabledAccountNickname {
 		t.Fatalf("public banned name=%s", name)

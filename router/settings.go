@@ -1,16 +1,20 @@
 package router
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/internal/theme"
+	"github.com/naiba/solitudes/pkg/egress"
 	"github.com/naiba/solitudes/pkg/notify"
 	"github.com/naiba/solitudes/pkg/translator"
 )
@@ -45,7 +49,21 @@ type settingsRequest struct {
 	SiteTheme    string  `json:"site_theme,omitempty" form:"site_theme"`
 	AdminTheme   string  `json:"admin_theme,omitempty" form:"admin_theme"`
 	ThemeConfig  *string `json:"theme_config,omitempty" form:"theme_config"`
+	// The protocol switches are pointers: a client that does not send them
+	// (an older admin page, a script) leaves them as they are.
+	ActivityPubEnabled *bool `json:"activitypub_enabled,omitempty" form:"activitypub_enabled"`
+	WebmentionEnabled  *bool `json:"webmention_enabled,omitempty" form:"webmention_enabled"`
+	// EgressProxy is a pointer for the same reason; "" removes the proxy.
+	EgressProxy *string `json:"egress_proxy,omitempty" form:"egress_proxy"`
+	// Limits in MB; pointers so an absent field keeps the current value.
+	UploadLimitMB      *int `json:"upload_limit_mb,omitempty" form:"upload_limit_mb"`
+	RemoteImageLimitMB *int `json:"remote_image_limit_mb,omitempty" form:"remote_image_limit_mb"`
+	ImageCacheLimitMB  *int `json:"image_cache_limit_mb,omitempty" form:"image_cache_limit_mb"`
 }
+
+// Serialize the full read/modify/save/apply sequence. Concurrent saves
+// otherwise lose optional settings and can apply a superseded proxy.
+var settingsWrite sync.Mutex
 
 func settingsHandler(writer http.ResponseWriter, httpRequest *http.Request) error {
 	var sr settingsRequest
@@ -61,12 +79,13 @@ func settingsHandler(writer http.ResponseWriter, httpRequest *http.Request) erro
 	}
 
 	// Validate on an isolated copy: invalid input must never change the running config.
-	previous := *solitudes.System.Config
-	candidate := previous
-	candidate.Site.ThemeConfig = make(map[string]interface{}, len(previous.Site.ThemeConfig))
-	for key, value := range previous.Site.ThemeConfig {
-		candidate.Site.ThemeConfig[key] = value
-	}
+	// The running configuration is never changed in place: other requests
+	// read it meanwhile. The checked copy replaces it whole.
+	settingsWrite.Lock()
+	defer settingsWrite.Unlock()
+	running := solitudes.System.Config()
+	previous := *running
+	candidate := *running.Clone()
 
 	if sr.SiteTheme != "" {
 		candidate.Site.Theme = sr.SiteTheme
@@ -91,6 +110,39 @@ func settingsHandler(writer http.ResponseWriter, httpRequest *http.Request) erro
 	candidate.Akismet = sr.Akismet
 	candidate.Site.Domain = sr.SiteDomain
 	candidate.Site.SpaceKeywords = sr.SiteKeywords
+	if sr.ActivityPubEnabled != nil {
+		candidate.Federation.ActivityPubDisabled = !*sr.ActivityPubEnabled
+	}
+	if sr.WebmentionEnabled != nil {
+		candidate.Federation.WebmentionDisabled = !*sr.WebmentionEnabled
+	}
+	if sr.EgressProxy != nil {
+		proxy := strings.TrimSpace(*sr.EgressProxy)
+		if proxy != "" {
+			if _, err := egress.ParseProxy(proxy); err != nil {
+				return newHTTPError(http.StatusBadRequest, translatedOr(httpRequest, "settings_egress_invalid", err.Error()))
+			}
+		}
+		candidate.Egress.Proxy = proxy
+	}
+	for _, limit := range []struct {
+		value  *int
+		target *int
+	}{
+		{sr.UploadLimitMB, &candidate.Limits.UploadMB},
+		{sr.RemoteImageLimitMB, &candidate.Limits.RemoteImageMB},
+		{sr.ImageCacheLimitMB, &candidate.Limits.ImageCacheMB},
+	} {
+		if limit.value != nil {
+			if *limit.value <= 0 {
+				return newHTTPError(http.StatusBadRequest, translatedOr(httpRequest, "settings_limits_invalid", "limits must be positive"))
+			}
+			*limit.target = *limit.value
+		}
+	}
+	if err := candidate.ValidateLimits(); err != nil {
+		return newHTTPError(http.StatusBadRequest, translatedOr(httpRequest, "settings_limits_invalid", err.Error()))
+	}
 
 	// The editor submits the complete map, not a patch. Omission preserves it;
 	// an explicitly empty editor resets it to the active theme's defaults.
@@ -127,10 +179,22 @@ func settingsHandler(writer http.ResponseWriter, httpRequest *http.Request) erro
 		}
 	}
 
-	*solitudes.System.Config = candidate
 	if err := candidate.Save(); err != nil {
-		*solitudes.System.Config = previous
 		return fmt.Errorf("save settings: %w", err)
+	}
+	solitudes.System.SetConfig(&candidate)
+	if candidate.Egress.Proxy != previous.Egress.Proxy {
+		if err := egress.Configure(candidate.Egress.Proxy); err != nil {
+			log.Printf("apply outgoing proxy: %v", err)
+		}
+		wakeDeliveryWorker()
+		wakeWebmentionWorker()
+		wakeOutgoingWebmentionWorker()
+	}
+	federationSettingsChanged(&previous, &candidate)
+	// A smaller cache limit takes effect now, not at the next hourly pass.
+	if candidate.ImageCacheLimitMB() < previous.ImageCacheLimitMB() {
+		workAfterResponse.start(pruneImageCache)
 	}
 	if candidate.Site.Theme != previous.Site.Theme || candidate.Admin.Theme != previous.Admin.Theme {
 		if err := ReloadTemplates(); err != nil {
@@ -138,7 +202,7 @@ func settingsHandler(writer http.ResponseWriter, httpRequest *http.Request) erro
 		}
 	}
 
-	if (tgTokenChanged || tgChatIDChanged) && solitudes.System.Config.TGBotToken != "" && solitudes.System.Config.TGChatID != "" {
+	if (tgTokenChanged || tgChatIDChanged) && solitudes.System.Config().TGBotToken != "" && solitudes.System.Config().TGChatID != "" {
 		sendTelegramTestMessage()
 	}
 
@@ -156,5 +220,44 @@ func sendTelegramTestMessage() {
 		Title: "Telegram Configuration Test",
 	}
 
-	go notify.TGNotify(testComment, testArticle, nil)
+	workAfterResponse.start(func() { notify.TGNotify(testComment, testArticle, nil) })
+}
+
+// testEgressProxy connects through a proxy (the one in the form, before it
+// is saved) and reports the address other servers would see, so the
+// administrator can check it is not the server's own. It is a diagnostic:
+// the result, good or bad, is the answer (200), and it changes nothing, so
+// it is not recorded in the security audit. Each click used to leave an
+// "admin.operation" entry, and each failed test a failure entry.
+func testEgressProxy(writer http.ResponseWriter, httpRequest *http.Request) error {
+	auditRoutine(httpRequest)
+	failed := func(message string) error {
+		return writeJSON(writer, http.StatusOK, viewData{"ok": false, "error": message})
+	}
+	raw := strings.TrimSpace(formValue(httpRequest, "egress_proxy"))
+	if raw == "" {
+		raw = solitudes.System.Config().Egress.Proxy
+	}
+	if raw == "" {
+		return failed(translatedOr(httpRequest, "settings_egress_empty", egress.ErrNoProxy.Error()))
+	}
+	if _, err := egress.ParseProxy(raw); err != nil {
+		return failed(translatedOr(httpRequest, "settings_egress_invalid", err.Error()))
+	}
+	ctx, cancel := context.WithTimeout(httpRequest.Context(), 20*time.Second)
+	defer cancel()
+	address, err := egress.Probe(ctx, raw)
+	if err != nil {
+		return failed(err.Error())
+	}
+	return writeJSON(writer, http.StatusOK, viewData{"ok": true, "address": address})
+}
+
+// translatedOr is the message for key in the administrator's language, or
+// fallback where no translator is set up (handlers called directly).
+func translatedOr(httpRequest *http.Request, key, fallback string) string {
+	if tr, ok := requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator); ok && tr != nil {
+		return tr.T(key)
+	}
+	return fallback
 }

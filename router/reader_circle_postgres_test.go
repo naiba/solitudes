@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -13,17 +15,18 @@ import (
 
 func TestPostgresReaderCirclePrivacyAndActivity(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	previous := solitudes.System
 	t.Cleanup(func() { solitudes.System = previous })
 	config := &model.Config{}
 	config.Site.Domain = "localhost:8080"
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: config}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(config)
 	now := time.Now()
+	listedName := "listed_member"
 	accounts := []model.Account{
-		{Nickname: "Listed", Email: "listed@example.test", Bio: "Public bio", Role: model.RoleUser, EmailVerifiedAt: &now},
+		{Nickname: "Listed", Email: "listed@example.test", Username: &listedName, Bio: "Public bio", Role: model.RoleUser, EmailVerifiedAt: &now},
 		{Nickname: "Opted out", Email: "opted-out@example.test", Role: model.RoleUser, EmailVerifiedAt: &now},
 		{Nickname: "Unverified", Email: "unverified@example.test", Role: model.RoleUser},
 		{Nickname: "Disabled", Email: "disabled@example.test", Role: model.RoleUser, EmailVerifiedAt: &now, DisabledAt: &now},
@@ -88,11 +91,18 @@ func TestPostgresReaderCirclePrivacyAndActivity(t *testing.T) {
 	if err != nil || len(active) != 1 || active[0].ID != accounts[0].ID || active[0].ActivityCount != 5 {
 		t.Fatalf("only public post and clean comment count: %+v err=%v", active, err)
 	}
+	// Every list of members carries the username their links are built from.
+	if profilePathOf(latest[1]) != "/@listed_member" || profilePathOf(active[0]) != "/@listed_member" {
+		t.Fatalf("member links: latest %q, active %q", profilePathOf(latest[1]), profilePathOf(active[0]))
+	}
 	activity, err := recentReaderActivity(readerCircleFeedSize)
 	if err != nil || len(activity) != 3 || activity[0].Kind != "comment" || activity[0].CommentID != good.ID ||
 		activity[0].AccountID != accounts[0].ID || activity[0].ArticleSlug != public.Slug || activity[0].ArticleTitle != public.Title ||
 		activity[0].Excerpt != good.Content || activity[1].Kind != "article" || activity[1].ArticleSlug != public.Slug || activity[2].CommentID != old.ID {
 		t.Fatalf("only public activity should reach feed: %+v err=%v", activity, err)
+	}
+	if profilePathOf(activity[0]) != "/@listed_member" {
+		t.Fatalf("activity author links to %q", profilePathOf(activity[0]))
 	}
 	app := newTestRouter()
 	app.Get("/readers/", readerCircle)
@@ -109,7 +119,7 @@ func TestPostgresReaderCirclePrivacyAndActivity(t *testing.T) {
 // Quiet communities must still show their latest contributions, even years later.
 func TestPostgresReaderCircleKeepsOlderActivityInLatestOrder(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	previous := solitudes.System

@@ -49,3 +49,34 @@
  .identity-table td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; font-weight: 500; color: var(--text-secondary); margin-bottom: .2rem; }
  .identity-table td form { display: flex; }
 }
+
+/* User review: the content overview and the profile editing form. */
+.user-review-subtitle { margin: .75rem 0 .25rem; font-size: .95rem; font-weight: 600; }
+.user-review-list { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.user-review-list li { display: grid; gap: .15rem; padding: .5rem 0; border-top: 1px solid var(--border-color, var(--glass-border)); }
+.user-review-text { overflow-wrap: anywhere; }
+.user-review-meta { color: var(--text-secondary); font-size: .8rem; }
+.user-review-form { display: grid; gap: .6rem; max-width: 44rem; }
+.user-review-form :is(input:not([type=checkbox]), textarea) { width: 100%; margin-top: .25rem; }
+.user-review-check { display: flex !important; align-items: center; gap: .5rem; }
+.user-review-form button { justify-self: start; }
+.user-review-back { font-size: .85rem; }
+.user-review-header h1 { margin: .5rem 0 .4rem; }
+.user-review-badges { display: flex; flex-wrap: wrap; gap: .4rem; }
+.user-review-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0 1rem; }
+.identity-admin .user-review-actions a { text-decoration: none; color: var(--text-primary); }
+.user-review-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: .75rem 1.5rem; margin: .75rem 0; }
+.user-review-facts dt { color: var(--text-secondary); font-size: .8rem; }
+.user-review-facts dd { margin: .15rem 0 0; overflow-wrap: anywhere; }
+.user-review-facts .user-review-fact-wide { grid-column: span 2; }
+/* The pending address, its actions on the line under it. */
+.user-review-facts .user-pending-email-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .35rem 0 0; }
+.user-review-form .identity-hint { margin: -.3rem 0 .2rem; font-size: .8rem; }
+.user-review-rendered { border: 1px dashed var(--border-color, var(--glass-border)); border-radius: .5rem; padding: .5rem .75rem; }
+.user-review-rendered summary { cursor: pointer; font-size: .85rem; color: var(--text-secondary); }
+.user-review-rendered-body { margin-top: .5rem; line-height: 1.6; }
+.user-review-rendered-body img { max-width: 100%; max-height: 24rem; height: auto; border-radius: .35rem; }
+.user-review-rendered-body :is(h1, h2, h3, h4, h5, h6) { font-size: 1rem; font-weight: 650; margin: .75rem 0 .25rem; }
+.user-review-danger { border-color: color-mix(in srgb, var(--danger-strong, var(--danger)) 35%, var(--border-color, var(--glass-border))); }
+.user-review-confirm { display: grid; gap: .5rem; justify-items: start; }
+.user-review-confirm + .user-review-confirm { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border-color, var(--glass-border)); }

@@ -1,0 +1,88 @@
+{{define "admin/image_cache"}}
+{{template "admin/header" .}}
+{{/* Remote images the site fetched (through the outgoing proxy) for
+     comments, introductions and avatars. Deleting removes the copy, which
+     is fetched again when next shown; blocking keeps it from ever being
+     fetched or shown again. */}}
+<div class="admin-container" data-testid="admin-image-cache">
+    <div class="page-header">
+        <h1 class="page-title">{{.Tr.T "image_cache"}}</h1>
+        <p class="page-subtitle">{{.Tr.T "image_cache_subtitle"}}</p>
+        <p class="text-sm text-gray-500" data-testid="image-cache-usage">{{.Tr.T "image_cache_usage" (int2str (index .Data.counts "all")) (byteSize .Data.total_bytes) (byteSize .Data.limit_bytes)}}</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-3 mb-4">
+        <nav class="comment-filter-bar" aria-label="{{.Tr.T "status"}}" style="margin-bottom:0">
+            <a href="?filter=all&view={{.Data.view}}" class="comment-filter-link{{if eq .Data.filter "all"}} active{{end}}">{{.Tr.T "all"}} <span>{{index .Data.counts "all"}}</span></a>
+            <a href="?filter=cached&view={{.Data.view}}" class="comment-filter-link{{if eq .Data.filter "cached"}} active{{end}}">{{.Tr.T "image_state_cached"}} <span>{{index .Data.counts "cached"}}</span></a>
+            <a href="?filter=failed&view={{.Data.view}}" class="comment-filter-link{{if eq .Data.filter "failed"}} active{{end}}">{{.Tr.T "image_state_failed"}} <span>{{index .Data.counts "failed"}}</span></a>
+            <a href="?filter=blocked&view={{.Data.view}}" class="comment-filter-link{{if eq .Data.filter "blocked"}} active{{end}}">{{.Tr.T "image_state_blocked"}} <span>{{index .Data.counts "blocked"}}</span></a>
+        </nav>
+        {{template "admin/view_toggle" (dict "tr" .Tr "view" .Data.view "links" .Data.view_links "key" "image-cache")}}
+    </div>
+    <div class="wf-card">
+        {{if .Data.entries}}
+        {{template "admin/batch_bar" (dict "tr" .Tr "kind" "image-cache" "actions" "block,unblock,delete")}}
+        {{if eq .Data.view "gallery"}}
+        <ul class="admin-gallery" data-testid="image-cache-gallery">
+            {{range .Data.entries}}
+            <li class="admin-gallery-item{{if .Blocked}} is-blocked{{end}}" data-testid="image-cache-entry">
+                <label class="admin-gallery-select">{{if not .Covering}}{{template "admin/batch_check" (dict "id" .Name "tr" $.Tr "label" .URL)}}{{end}}</label>
+                {{if .Type}}<a class="admin-gallery-preview" href="/admin/image-cache/{{.Name}}/raw" target="_blank" rel="noopener noreferrer"><img src="/admin/image-cache/{{.Name}}/raw" alt="" loading="lazy"></a>
+                {{else}}<div class="admin-gallery-preview admin-gallery-empty"><i class="fa-solid {{if .Blocked}}fa-ban{{else}}fa-triangle-exclamation{{end}}" aria-hidden="true"></i></div>{{end}}
+                <div class="admin-gallery-meta">
+                    {{template "admin/image_cache_details" (dict "entry" . "tr" $.Tr)}}
+                </div>
+                <div class="admin-gallery-actions">{{template "admin/image_cache_actions" (dict "entry" . "tr" $.Tr)}}</div>
+            </li>
+            {{end}}
+        </ul>
+        {{else}}
+        <div class="table-scroll">
+            <table class="wf-table mobile-card-table image-cache-table">
+                <thead><tr><th class="admin-batch-col" aria-label="{{.Tr.T "batch_select"}}"></th><th>{{.Tr.T "image_source"}}</th><th>{{.Tr.T "status"}}</th><th>{{.Tr.T "image_fetched_at"}}</th><th>{{.Tr.T "manage"}}</th></tr></thead>
+                <tbody>
+                    {{range .Data.entries}}
+                    <tr{{if .Blocked}} class="spam-row"{{end}} data-testid="image-cache-entry">
+                        <td class="admin-batch-cell">{{if not .Covering}}{{template "admin/batch_check" (dict "id" .Name "tr" $.Tr "label" .URL)}}{{end}}</td>
+                        <td data-label="{{$.Tr.T "image_source"}}"><a href="{{externalLink .URL}}" target="_blank" rel="nofollow noopener noreferrer" class="text-blue-600 hover:underline break-all text-sm">{{.URL}}</a>{{if .Type}} · <a href="/admin/image-cache/{{.Name}}/raw" target="_blank" rel="noopener noreferrer" class="text-xs image-cache-open">{{$.Tr.T "image_open_copy"}}</a>{{end}}</td>
+                        <td data-label="{{$.Tr.T "status"}}">{{template "admin/image_cache_state" (dict "entry" . "tr" $.Tr)}}</td>
+                        <td data-label="{{$.Tr.T "image_fetched_at"}}" class="text-gray-600 text-sm image-cache-time"><div>{{tf .LastAttempt "2006-01-02 15:04"}}{{if not .AccessedAt.IsZero}}<div class="text-xs text-gray-500">{{$.Tr.T "image_last_viewed"}} {{tf .AccessedAt "2006-01-02 15:04"}}</div>{{end}}</div></td>
+                        <td data-label="{{$.Tr.T "manage"}}" class="actions-cell"><div class="flex gap-2">{{template "admin/image_cache_actions" (dict "entry" . "tr" $.Tr)}}</div></td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{end}}
+        {{template "admin/pagination" (dict "nav" .Data.navigation "tr" .Tr)}}
+        {{else}}
+        <div class="admin-empty-state"><i class="fa-regular fa-images" aria-hidden="true"></i><p>{{.Tr.T "image_cache_empty"}}</p></div>
+        {{end}}
+    </div>
+</div>
+<script>
+    function imageCacheAction(name, action, question) {
+        if (question && !confirm(question)) return
+        ajaxRequest({ url: '/admin/image-cache/' + name + '/' + action, type: 'POST', success: () => window.location.reload() })
+    }
+</script>
+{{template "admin/footer" .}}
+{{end}}
+
+{{define "admin/image_cache_state"}}
+<div class="image-cache-state">{{if .entry.Blocked}}<span class="comment-status-badge spam"><i class="fa-solid fa-ban"></i> {{.tr.T "image_state_blocked"}}</span>
+{{else if .entry.Type}}<span class="comment-status-badge visible"><i class="fa-solid fa-circle-check"></i> {{.tr.T "image_state_cached"}}</span><div class="text-xs text-gray-500">{{.entry.Type}} · {{byteSize .entry.Size}}</div>
+{{else}}<span class="comment-status-badge failed"><i class="fa-solid fa-triangle-exclamation"></i> {{.tr.T "image_state_failed"}}</span>{{if .entry.FailureKind}}<div class="text-xs image-cache-failure" data-testid="image-cache-failure">{{.tr.T (print "image_failure_" .entry.FailureKind) imageSizeLimit}}</div>{{end}}{{if and .entry.Failure (ne .entry.Failure .entry.FailureKind)}}<div class="text-xs text-gray-500 break-all">{{.entry.Failure}}</div>{{end}}{{end}}</div>
+{{end}}
+
+{{define "admin/image_cache_details"}}
+<a href="{{externalLink .entry.URL}}" target="_blank" rel="nofollow noopener noreferrer" class="text-xs break-all">{{.entry.URL}}</a>
+{{template "admin/image_cache_state" .}}
+<span class="text-gray-500 text-xs">{{.tr.T "image_fetched_at"}} {{tf .entry.LastAttempt "2006-01-02 15:04"}}</span>
+{{end}}
+
+{{define "admin/image_cache_actions"}}
+{{if .entry.Covering}}<span data-testid="image-cache-covering">{{.tr.T "image_covering"}}</span>{{else if .entry.Blocked}}<button type="button" class="admin-button compact" onclick="imageCacheAction('{{.entry.Name}}', 'unblock')" data-testid="image-cache-unblock"><i class="fa-solid fa-unlock"></i> {{.tr.T "image_unblock"}}</button>
+{{else}}<button type="button" class="admin-button compact" onclick="imageCacheAction('{{.entry.Name}}', 'delete', '{{.tr.T "image_delete_confirm"}}')" data-testid="image-cache-delete"><i class="fa-solid fa-trash"></i> {{.tr.T "image_delete"}}</button>
+<button type="button" class="admin-button compact danger" onclick="imageCacheAction('{{.entry.Name}}', 'block', '{{.tr.T "image_block_confirm"}}')" data-testid="image-cache-block"><i class="fa-solid fa-ban"></i> {{.tr.T "image_block"}}</button>{{end}}
+{{end}}

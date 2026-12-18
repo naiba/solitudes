@@ -1,24 +1,26 @@
 {{define "site/account"}}
 {{template "site/header" .}}
 <main id="main-content" class="account-center account-settings folio-container">
-  <header class="account-heading"><h1>{{.Tr.T "my_account"}}</h1><div class="account-heading-actions"><a href="/users/{{.Account.ID}}" data-testid="account-public-profile">{{.Tr.T "view_public_profile"}} →</a><form action="/logout" method="post"><button type="submit" data-testid="account-logout">{{.Tr.T "logout"}}</button></form></div></header>
+  <header class="account-heading"><h1>{{.Tr.T "my_account"}}</h1><div class="account-heading-actions"><a href="{{profilePath .Account}}" data-testid="account-public-profile">{{.Tr.T "view_public_profile"}} →</a><form action="/logout" method="post"><button type="submit" data-testid="account-logout">{{.Tr.T "logout"}}</button></form></div></header>
   <p class="account-summary" data-testid="account-summary"><img class="account-avatar" src="{{generatedAvatarURL .Account.ID}}" alt="" width="32" height="32" data-testid="account-avatar"><span>{{.Account.Nickname}}</span><span class="account-summary-email">{{.Account.Email}}</span><span class="account-summary-role" data-testid="account-role">{{if .Account.Role.IsAdmin}}{{.Tr.T "role_admin"}}{{else if .Account.Role.CanPublish}}{{.Tr.T "role_editor"}}{{else}}{{.Tr.T "role_user"}}{{end}}</span></p>
   {{if .Account.Role.CanPublish}}<nav class="account-workspace" aria-label="{{.Tr.T "manage_content"}}" data-testid="account-workspace"><strong>{{.Tr.T "manage_content"}}</strong><div><a href="/admin/articles" data-testid="account-manage-articles">{{.Tr.T "manage_articles"}}</a><a href="/admin/publish" data-testid="account-compose">{{.Tr.T "compose_article"}}</a>{{if .Account.Role.IsAdmin}}<a href="/admin/" data-testid="account-admin-dashboard">{{.Tr.T "admin_dashboard"}}</a>{{end}}</div></nav>{{end}}
   {{if .Data.password_changed}}<p role="status">{{.Tr.T "password_updated"}}</p>{{end}}
   {{if .Data.profile_updated}}<p role="status">{{.Tr.T "profile_updated"}}</p>{{end}}
+  {{template "site/delivery_problems" (dict "problems" .Data.delivery_problems "tr" .Tr)}}
   <nav class="account-section-nav" aria-label="{{.Tr.T "my_account"}}">
     <a href="#account-profile">{{.Tr.T "public_profile"}}</a><a href="#account-security">{{.Tr.T "security"}}</a><a href="#account-applications">{{.Tr.T "applications_and_authorizations"}}</a>
   </nav>
   <div class="account-columns" data-testid="account-columns">
     <div class="account-column" data-testid="account-profile-column">
     <section class="account-card" id="account-profile"><h2>{{.Tr.T "public_profile"}}</h2>
-      <p id="profile-privacy">{{.Tr.T "profile_privacy_hint"}}</p>
-      <form action="/account/profile" method="post" data-testid="account-profile-form">
-        <label for="profile-nickname">{{.Tr.T "nickname"}}</label><input id="profile-nickname" name="nickname" autocomplete="nickname" data-testid="account-profile-nickname" value="{{.Account.Nickname}}" maxlength="80" required>
-        <label for="profile-bio">{{.Tr.T "profile_bio"}}</label><textarea id="profile-bio" name="bio" data-testid="account-profile-bio" maxlength="500" rows="4" aria-describedby="profile-privacy">{{.Account.Bio}}</textarea>
-        <label class="circle-preference" for="directory-visible"><input id="directory-visible" name="directory_visible" type="checkbox" value="on" aria-describedby="directory-privacy" data-testid="account-directory-listed" {{if not .Account.DirectoryHidden}}checked{{end}}> {{.Tr.T "directory_visible_label"}}</label>
+      <p id="profile-privacy">{{if .Account.Role.CanPublish}}{{.Tr.T "profile_privacy_hint_author"}}{{else}}{{.Tr.T "profile_privacy_hint"}}{{end}}</p>
+      <form id="account-profile-form" action="/account/profile" method="post" data-testid="account-profile-form"><input type="hidden" name="profile_version" value="{{.Data.profile_form.Version}}">{{/* A save that failed shows the form again holding what was written, with why (see showProfileDraft). */}}{{with .Data.profile_notice}}<p class="profile-save-error" role="alert" data-testid="account-profile-error">{{$.Tr.T .}}</p>{{end}}
+        <label for="profile-nickname">{{.Tr.T "nickname"}}</label><input id="profile-nickname" name="nickname" autocomplete="nickname" data-testid="account-profile-nickname" value="{{.Data.profile_form.Nickname}}" maxlength="80" required aria-describedby="profile-nickname-hint">
+        <p class="circle-privacy" id="profile-nickname-hint">{{if .Account.Role.CanPublish}}{{.Tr.T "profile_nickname_hint_author"}}{{else}}{{.Tr.T "profile_nickname_hint"}}{{end}}</p>
+        <label for="profile-username">{{.Tr.T "username"}}</label><input id="profile-username" name="username" value="{{.Data.profile_form.Username}}" maxlength="30" pattern="[a-z0-9_]{1,30}" autocapitalize="none" autocomplete="username" spellcheck="false" aria-describedby="username-hint" data-testid="account-profile-username">
+        <p class="circle-privacy" id="username-hint">{{if .Account.Role.CanPublish}}{{.Tr.T "username_hint_author"}}{{else}}{{.Tr.T "username_hint"}}{{end}}{{if and .Account.Username .Account.Role.CanPublish}} <code>@{{derefString .Account.Username}}@{{.Conf.Site.Domain}}</code>{{end}}</p>
+        <label class="circle-preference" for="directory-visible"><input id="directory-visible" name="directory_visible" type="checkbox" value="on" aria-describedby="directory-privacy" data-testid="account-directory-listed" {{if .Data.profile_form.DirectoryVisible}}checked{{end}}> {{.Tr.T "directory_visible_label"}}</label>
         <p class="circle-privacy" id="directory-privacy">{{.Tr.T "reader_circle_privacy"}} <a href="/readers/">{{.Tr.T "reader_circle"}}</a></p>
-        <button type="submit" data-testid="account-profile-save">{{.Tr.T "save_profile"}}</button>
       </form>
     </section>
     </div>
@@ -46,6 +48,19 @@
     </section>
     </div>
   </div>
+  {{/* The introduction and links sit in their own band: inside the profile column they made it far taller than the security column. The username, which names the public page, stays in that column and keeps the two columns level. The column and this band are one form with one save button, here at its end: a second button in the column did the same and made the column the taller one. */}}
+  <section class="account-card account-homepage" id="account-homepage" data-testid="account-homepage"><h2>{{if .Account.Role.CanPublish}}{{.Tr.T "account_homepage_and_fediverse"}}{{else}}{{.Tr.T "account_homepage"}}{{end}}</h2>
+        <label for="profile-bio">{{.Tr.T "profile_bio"}}</label><textarea form="account-profile-form" id="profile-bio" name="bio" data-testid="account-profile-bio" maxlength="5000" rows="8" aria-describedby="profile-bio-hint profile-privacy">{{.Data.profile_form.Bio}}</textarea>
+        <p class="circle-privacy" id="profile-bio-hint">{{if .Account.Role.CanPublish}}{{.Tr.T "profile_bio_hint_author"}}{{else}}{{.Tr.T "profile_bio_hint"}}{{end}}</p>
+        {{if .Data.profile_form.BioOverLimit}}<p class="profile-save-error" role="status" data-testid="account-profile-bio-over-limit">{{.Tr.T "profile_bio_over_limit" (printf "%d" .Data.profile_form.BioRunes)}}</p>{{end}}
+        {{template "site/delivery_bio_warning" (dict "problems" .Data.delivery_problems "tr" .Tr)}}
+        <label for="profile-links">{{.Tr.T "profile_links"}}</label><textarea form="account-profile-form" id="profile-links" name="links" data-testid="account-profile-links" rows="3" placeholder="https://" aria-describedby="links-hint">{{.Data.profile_form.Links}}</textarea>
+        <p class="circle-privacy" id="links-hint">{{if .Account.Role.CanPublish}}{{.Tr.T "profile_links_hint_author"}}{{else}}{{.Tr.T "profile_links_hint"}}{{end}}</p>
+        {{/* Only authors (editors and administrators) have a fediverse account:
+             it publishes their articles. Readers' comments stay on the site. */}}
+        {{if .Account.Role.CanPublish}}<p class="circle-privacy" id="federation-privacy" data-testid="account-federation-publisher">{{.Tr.T "federation_publisher_note"}}</p>{{end}}
+        <button type="submit" form="account-profile-form" data-testid="account-profile-save">{{.Tr.T "save_profile"}}</button>
+  </section>
   {{/* A band below both columns: inside either column it left the other one short. */}}
   <section class="account-card" id="account-applications"><h2>{{.Tr.T "applications_and_authorizations"}}</h2><nav class="account-application-links">
     <a href="/account/oidc/authorizations" data-testid="account-authorizations"><strong>{{.Tr.T "authorized_applications"}} →</strong><span>{{.Tr.T "authorized_apps_hint"}}</span></a>

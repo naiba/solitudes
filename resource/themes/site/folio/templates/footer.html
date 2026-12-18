@@ -31,9 +31,17 @@
 
     <script>
         (function () {
+            // Only the author's Markdown is rendered (data-author-markdown).
+            // A reader's text (an introduction, a comment, a post from
+            // elsewhere) is left as written: run over the whole page, the
+            // media renderer turned a link to a video there into a player
+            // that loaded the video's site for every visitor.
+            var authorContent = document.querySelectorAll("[data-author-markdown]");
             try {
-                document.querySelectorAll(".language-echarts,.language-mindmap").forEach(function(e) {
-                    e.style.height = e.offsetWidth * 0.5 + 'px';
+                authorContent.forEach(function (container) {
+                    container.querySelectorAll(".language-echarts,.language-mindmap").forEach(function(e) {
+                        e.style.height = e.offsetWidth * 0.5 + 'px';
+                    });
                 });
             } catch (error) {
                 console.log(error);
@@ -50,12 +58,13 @@
                 };
                 var keys = Object.keys(renders);
                 for (var i = 0; i < keys.length; i++) {
+                    var render = renders[keys[i]];
                     try {
                         if (keys[i] === "mermaidRender") {
                             var isDark = document.documentElement.classList.contains('dark');
-                            renders[keys[i]](document, undefined, isDark ? "dark" : undefined);
+                            authorContent.forEach(function (container) { render(container, undefined, isDark ? "dark" : undefined); });
                         } else {
-                            renders[keys[i]](document);
+                            authorContent.forEach(function (container) { render(container); });
                         }
                     } catch (error) {
                         console.log(keys[i], error);
@@ -71,7 +80,28 @@
     {{ $code := index .Theme "folio.customcode" }}{{ if $code }}{{ printf "%s" $code | unsafe }}{{ end }}
 {{if eq .OgType "article"}}{{template "site/share_dialog" .}}{{end}}
 {{if .Data.article}}{{template "site/image_dialog" .}}{{end}}
-<script defer src="/static/site/folio/js/reading.js?v=2.2.7"></script>
+<script defer src="/static/site/folio/js/reading.js?v=localized-response"></script>
+<script>
+// A form marked data-submit-once (a private message, a reply) goes once:
+// clicked twice, it went out twice. Its buttons are disabled once it is on
+// its way (its own checks, run before, may stop it), after its data is
+// taken; the page shown again from the history enables them.
+document.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (event.defaultPrevented || !form.matches || !form.matches('[data-submit-once]')) return;
+    if (form.dataset.sending) { event.preventDefault(); return; }
+    form.dataset.sending = '1';
+    setTimeout(function () {
+        form.querySelectorAll('button').forEach(function (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); });
+    }, 0);
+});
+window.addEventListener('pageshow', function () {
+    document.querySelectorAll('form[data-sending]').forEach(function (form) {
+        delete form.dataset.sending;
+        form.querySelectorAll('button[aria-busy]').forEach(function (button) { button.disabled = false; button.removeAttribute('aria-busy'); });
+    });
+});
+</script>
 </body>
 
 </html>

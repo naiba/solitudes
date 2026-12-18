@@ -1,0 +1,358 @@
+package router
+
+import (
+	"html/template"
+	"sort"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/naiba/solitudes/internal/model"
+)
+
+// Bounds of a discussion shown on a followed post's page.
+const (
+	maxDiscussionEntries = 500
+	maxDiscussionIndent  = 4
+)
+
+// discussionEntry is one reply in a followed post's discussion: a reply
+// fetched from the fediverse, a member's reply, or an answer to a member.
+type discussionEntry struct {
+	Anchor     string
+	Depth      int
+	AuthorName string
+	AuthorURL  string
+	Handle     string
+	Avatar     string
+	AvatarSeed string
+	External   bool
+	Member     bool
+	Title      string
+	HTML       template.HTML
+	Summary    string
+	Sensitive  bool
+	// Private marks a followers-only or direct post, or a member's private
+	// reply: only its recipients see it.
+	Private     bool
+	Attachments []remoteAttachmentView
+	Deleted     bool
+	PublishedAt time.Time
+	// Link is the reply's own page: on its server, or its reply page here.
+	Link string
+	// ParentName names whom a reply answers when it is shown less indented
+	// than its depth.
+	ParentName string
+	// ReplyPost and ReplyTo are what an answer to this entry is sent to.
+	ReplyPost string
+	ReplyTo   string
+	// ReactPost is set for fediverse posts, which can be liked and boosted.
+	ReactPost string
+	// NoBoost hides the boost of a private post.
+	NoBoost bool
+	Liked   bool
+	Boosted bool
+	// MessageTo is the account a private message to this entry's author
+	// goes to; set for authors of other servers.
+	MessageTo string
+}
+
+type discussionNode struct {
+	key, parent string
+	entry       discussionEntry
+}
+
+// loadDiscussion lists the replies of a followed post as a thread, each
+// after the one it answers. Replies whose parent is unknown here (not
+// fetched, or deleted) are shown as answers to the post.
+func loadDiscussion(db *gorm.DB, root *model.RemotePost, viewerID string) ([]discussionEntry, error) {
+	return discussionWindow(db, root, viewerID, "", "")
+}
+
+// Take two bounded windows, then fetch the other half of each selected
+// public pair. Neither a presentation limit nor a focus link can authorize
+// a hidden branch. Matching only the object would merge different authors.
+func discussionRows(db *gorm.DB, rootID, viewerID, postID, commentID string) ([]model.RemotePost, []*model.Comment, error) {
+	selection := `WITH RECURSIVE allowed AS (
+ SELECT p.id,p.object_id,p.author_id,p.visibility,p.published_at FROM remote_posts p
+ WHERE p.thread_root_id=? AND p.id NOT IN (` + hiddenDiscussionPosts("?") + `) AND ` + privatePostCondition("p") + `
+ ), recent_posts AS (
+ SELECT id FROM allowed ORDER BY (id::text=?) DESC,published_at DESC,id DESC LIMIT ?
+ ), parents AS (SELECT id FROM allowed UNION ALL SELECT ?::uuid), visible AS (
+ SELECT id FROM comments WHERE remote_post_id IN (SELECT id FROM parents) AND reply_to IS NULL
+ AND NOT (is_spam OR held_while_closed) AND ` + privateCommentCondition("") + `
+ UNION SELECT c.id FROM comments c JOIN visible v ON c.reply_to=v.id
+ WHERE c.remote_post_id IN (SELECT id FROM parents) AND NOT (c.is_spam OR c.held_while_closed) AND ` + privateCommentCondition("c") + `
+ ), recent_comments AS (
+ SELECT id FROM comments WHERE id IN (SELECT id FROM visible) AND (account_id IS NOT NULL OR remote_id IS NOT NULL)
+ AND (remote_post_id=? OR remote_post_id IN (SELECT id FROM recent_posts))
+ ORDER BY (id::text=?) DESC,created_at DESC,id DESC LIMIT ?
+ ), pairs AS (
+ SELECT c.id AS comment_id,p.id AS post_id FROM comments c JOIN allowed p ON p.object_id=c.remote_id AND p.author_id=c.remote_author_url
+ WHERE NOT c.private AND p.visibility IN ('public','unlisted') AND c.id IN (SELECT id FROM visible)
+ AND (c.id IN (SELECT id FROM recent_comments) OR p.id IN (SELECT id FROM recent_posts))
+ ) SELECT id,true AS post FROM recent_posts UNION SELECT post_id,true FROM pairs
+ UNION SELECT id,false FROM recent_comments UNION SELECT comment_id,false FROM pairs`
+	var selected []struct {
+		ID   string
+		Post bool
+	}
+	if err := db.Raw(selection, rootID, rootID, viewerID, postID, maxDiscussionEntries, rootID, viewerID, viewerID, rootID, commentID, maxDiscussionEntries).Scan(&selected).Error; err != nil {
+		return nil, nil, err
+	}
+	var postIDs, commentIDs []string
+	for _, row := range selected {
+		if row.Post {
+			postIDs = append(postIDs, row.ID)
+		} else {
+			commentIDs = append(commentIDs, row.ID)
+		}
+	}
+	var posts []model.RemotePost
+	var comments []*model.Comment
+	if len(postIDs) > 0 {
+		if err := db.Where("id IN ? AND thread_root_id=?", postIDs, rootID).Where(privatePostCondition("remote_posts"), viewerID).Order("published_at DESC,id DESC").Find(&posts).Error; err != nil {
+			return nil, nil, err
+		}
+	}
+	if len(commentIDs) > 0 {
+		if err := db.Where("id IN ? AND NOT (is_spam OR held_while_closed)", commentIDs).Where(privateCommentCondition(""), viewerID).Order("created_at DESC,id DESC").Find(&comments).Error; err != nil {
+			return nil, nil, err
+		}
+	}
+	return posts, comments, nil
+}
+
+func discussionWindow(db *gorm.DB, root *model.RemotePost, viewerID, postID, commentID string) ([]discussionEntry, error) {
+	posts, comments, err := discussionRows(db, root.ID, viewerID, postID, commentID)
+	if err != nil {
+		return nil, err
+	}
+	postIDs := []string{root.ID}
+	live := map[string]bool{root.ID: root.DeletedAt == nil}
+	objectByPost := map[string]string{root.ID: root.ObjectID}
+	for _, post := range posts {
+		postIDs = append(postIDs, post.ID)
+		live[post.ID] = post.DeletedAt == nil
+		objectByPost[post.ID] = post.ObjectID
+	}
+	if err := loadCommentAccounts(comments); err != nil {
+		return nil, err
+	}
+	reactions, err := accountReactions(db, viewerID, postIDs)
+	if err != nil {
+		return nil, err
+	}
+	commentKey := func(comment *model.Comment) string {
+		if comment.RemoteID != nil {
+			return *comment.RemoteID
+		}
+		return publishedCommentID(comment, nil)
+	}
+	// Answers to members name their authors by fediverse handle, as the
+	// fetched replies do.
+	actors := map[string]*model.RemoteActor{}
+	var actorIDs []string
+	for _, comment := range comments {
+		if comment.RemoteID != nil && comment.RemoteAuthorURL != "" {
+			actorIDs = append(actorIDs, comment.RemoteAuthorURL)
+		}
+	}
+	if len(actorIDs) > 0 {
+		var known []model.RemoteActor
+		if err := db.Where("id IN ?", actorIDs).Find(&known).Error; err != nil {
+			return nil, err
+		}
+		for i := range known {
+			actors[known[i].ID] = &known[i]
+		}
+	}
+	keyByComment := map[string]string{}
+	local := map[string]*model.Comment{}
+	for _, comment := range comments {
+		keyByComment[comment.ID] = commentKey(comment)
+		if comment.RemoteID == nil {
+			local[comment.ID] = comment
+		}
+	}
+	// Moderation applies even if the comment was excluded by the visibility
+	// filter or page limit. Keep the post IDs above for their child replies.
+	var copies []string
+	for _, post := range posts {
+		copies = append(copies, post.ObjectID)
+	}
+	var answeredIDs []string
+	if len(copies) > 0 {
+		if err := db.Table("comments AS c").Joins("JOIN remote_posts copy ON copy.object_id=c.remote_id AND copy.author_id=c.remote_author_url JOIN remote_posts parent ON parent.id=c.remote_post_id").Where("c.remote_id IN ? AND NOT c.private AND copy.visibility IN ('public','unlisted') AND COALESCE(parent.thread_root_id,parent.id)=?", copies, root.ID).Pluck("remote_id", &answeredIDs).Error; err != nil {
+			return nil, err
+		}
+	}
+	answered := map[string]bool{}
+	for _, id := range answeredIDs {
+		answered[id] = true
+	}
+	var nodes []discussionNode
+	type remoteIdentity struct{ object, author string }
+	merged := map[remoteIdentity]discussionEntry{}
+	for _, post := range posts {
+		view := newRemotePostView(post)
+		entry := discussionEntry{Anchor: "d-" + post.ID, AuthorName: post.AuthorName, AuthorURL: externalLink(post.AuthorURL),
+			Handle: post.AuthorHandle, Avatar: view.Avatar, AvatarSeed: post.AuthorID, External: true, Title: post.Title, HTML: view.HTML,
+			Summary: view.Post.Summary, Sensitive: post.Sensitive, Private: post.IsPrivate(), Attachments: view.Attachments, Deleted: post.DeletedAt != nil, PublishedAt: post.PublishedAt,
+			Link: externalLink(post.URL)}
+		if !entry.Deleted {
+			entry.ReplyPost = post.ID
+			if post.AuthorID != "" {
+				entry.ReactPost, entry.NoBoost = post.ID, post.IsPrivate()
+				entry.Liked, entry.Boosted = reactions[post.ID][model.ReactionLike], reactions[post.ID][model.ReactionAnnounce]
+				entry.MessageTo = post.AuthorID
+			}
+		}
+		if answered[post.ObjectID] {
+			if !entry.Deleted {
+				merged[remoteIdentity{post.ObjectID, post.AuthorID}] = entry
+			}
+			continue
+		}
+		// An answer can still name a previous publication of a visible
+		// member reply. Never attach malformed or future generations.
+		parent := post.InReplyTo
+		if rest, ok := strings.CutPrefix(parent, commentObjectID("")); ok {
+			id, generation, valid := splitObjectGeneration(rest)
+			if cm := local[id]; valid && cm != nil && generation <= cm.FederationGeneration {
+				parent = keyByComment[id]
+			}
+		}
+		nodes = append(nodes, discussionNode{key: post.ObjectID, parent: parent, entry: entry})
+	}
+	for _, comment := range comments {
+		entry := discussionEntry{Anchor: "d-" + comment.ID, AuthorName: comment.PublicName(), HTML: commentHTML(comment.Content, comment.Markdown),
+			PublishedAt: comment.CreatedAt, Private: comment.Private}
+		// History survives withdrawal. Only a live post can host a new reply.
+		if live[*comment.RemotePostID] {
+			entry.ReplyPost, entry.ReplyTo = *comment.RemotePostID, comment.ID
+		}
+		if comment.RemoteID != nil {
+			entry.External, entry.AuthorURL, entry.Avatar, entry.AvatarSeed = true, externalLink(comment.Website), proxiedImageURL(comment.RemoteAvatar), comment.RemoteAuthorURL
+			entry.MessageTo = comment.RemoteAuthorURL
+			entry.Link = externalLink(comment.RemoteURL)
+			// Keep one moderated body and the controls for its public post copy.
+			if post, ok := merged[remoteIdentity{*comment.RemoteID, comment.RemoteAuthorURL}]; ok && !comment.Private {
+				if entry.ReplyPost == "" {
+					entry.ReplyPost = post.ReplyPost
+				}
+				// Article and Page titles live only on the post copy.
+				entry.Title = post.Title
+				entry.ReactPost, entry.Liked, entry.Boosted = post.ReactPost, post.Liked, post.Boosted
+				entry.Attachments, entry.Sensitive, entry.Summary = post.Attachments, post.Sensitive, post.Summary
+			}
+			if actor := actors[comment.RemoteAuthorURL]; actor != nil {
+				entry.Handle = remoteHandle(actor)
+				if entry.Avatar == "" {
+					entry.Avatar = proxiedImageURL(actor.Icon)
+				}
+			}
+		} else {
+			entry.Member, entry.AvatarSeed = true, derefOrEmpty(comment.AccountID)
+			// The reply route resolves its own root. Walking ancestors for
+			// every row cost up to 64 additional queries per comment.
+			if !comment.Private {
+				entry.Link = "/replies/" + comment.ID
+			}
+			if comment.Account != nil {
+				entry.AuthorURL, entry.Handle = profilePath(comment.Account), fediverseHandle(comment.Account)
+			}
+		}
+		parent := objectByPost[*comment.RemotePostID]
+		if comment.ReplyTo != nil {
+			if key, ok := keyByComment[*comment.ReplyTo]; ok {
+				parent = key
+			}
+		}
+		nodes = append(nodes, discussionNode{key: commentKey(comment), parent: parent, entry: entry})
+	}
+	return threadDiscussion(root.ObjectID, root.AuthorName, nodes), nil
+}
+
+func derefOrEmpty(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
+// threadDiscussion orders the entries depth first, each answer after what it
+// answers, siblings by time.
+func threadDiscussion(rootKey, rootName string, nodes []discussionNode) []discussionEntry {
+	known := map[string]bool{rootKey: true}
+	names := map[string]string{rootKey: rootName}
+	for _, node := range nodes {
+		known[node.key] = true
+		names[node.key] = node.entry.AuthorName
+	}
+	children := map[string][]int{}
+	for i, node := range nodes {
+		parent := node.parent
+		if !known[parent] || parent == node.key {
+			parent = rootKey
+		}
+		nodes[i].parent = parent
+		children[parent] = append(children[parent], i)
+	}
+	for _, list := range children {
+		sort.SliceStable(list, func(a, b int) bool { return nodes[list[a]].entry.PublishedAt.Before(nodes[list[b]].entry.PublishedAt) })
+	}
+	var ordered []discussionEntry
+	visited := map[string]bool{rootKey: true}
+	var walk func(key string, depth int)
+	walk = func(key string, depth int) {
+		for _, index := range children[key] {
+			node := nodes[index]
+			if visited[node.key] {
+				continue
+			}
+			visited[node.key] = true
+			entry := node.entry
+			entry.Depth = min(depth, maxDiscussionIndent)
+			if depth > maxDiscussionIndent {
+				entry.ParentName = names[node.parent]
+			}
+			ordered = append(ordered, entry)
+			walk(node.key, depth+1)
+		}
+	}
+	walk(rootKey, 1)
+	return ordered
+}
+
+// A discussion can switch between inbox comments and fetched posts more
+// than once. Follow both kinds of edge, within this discussion only.
+// A retained copy of the same author and object carries its own local replies. UNION
+// also cuts cycles in remote data. A missing parent is not evidence of spam.
+func discussionBranch(seed string) string {
+	return `WITH RECURSIVE branch(id,post,ref,author,discussion) AS (
+ SELECT c.id,false,c.remote_id,c.remote_author_url,coalesce(discussion_post.thread_root_id,discussion_post.id) FROM comments c JOIN remote_posts discussion_post ON discussion_post.id=c.remote_post_id WHERE ` + seed + `
+ UNION SELECT child.*,b.discussion FROM branch b CROSS JOIN LATERAL (
+ SELECT c.id,false,c.remote_id,c.remote_author_url FROM comments c WHERE
+ ((NOT b.post AND c.reply_to=b.id) OR (b.post AND c.remote_post_id=b.id AND c.reply_to IS NULL))
+ AND NOT (c.is_spam OR c.private OR c.held_while_closed)
+ UNION ALL SELECT p.id,true,p.object_id,p.author_id FROM remote_posts p WHERE p.thread_root_id=b.discussion
+ AND (p.in_reply_to=b.ref OR (NOT b.post AND p.object_id=b.ref AND p.author_id=b.author AND p.kind='fediverse')) AND p.visibility IN ('public','unlisted')
+ ) child) `
+}
+
+func hiddenDiscussionPosts(root string) string {
+	return discussionBranch("(c.is_spam OR c.held_while_closed) AND coalesce(discussion_post.thread_root_id,discussion_post.id)="+root) + "SELECT id FROM branch WHERE post"
+}
+
+// Profiles and individual objects must both follow mixed comment/post branches.
+func hiddenPostBranch(id string) string {
+	return "EXISTS(SELECT 1 FROM remote_posts target WHERE target.id=" + id + " AND target.thread_root_id IS NOT NULL AND target.id IN (" + hiddenDiscussionPosts("target.thread_root_id") + "))"
+}
+
+func postBranchVisible(db *gorm.DB, id string) (bool, error) {
+	var hidden bool
+	err := db.Raw("SELECT "+hiddenPostBranch("?"), id).Row().Scan(&hidden)
+	return !hidden, err
+}

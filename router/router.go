@@ -2,12 +2,13 @@ package router
 
 import (
 	"crypto/md5"
-	"encoding/base64"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	ut "github.com/go-playground/universal-translator"
 	"html/template"
 	"io"
 	"log"
@@ -17,7 +18,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -41,6 +44,7 @@ import (
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/content"
+	"github.com/naiba/solitudes/pkg/egress"
 	"github.com/naiba/solitudes/pkg/translator"
 )
 
@@ -54,6 +58,9 @@ func init() {
 	luteEngine.SetSub(true)
 	luteEngine.SetSup(true)
 	luteEngine.SetAutoSpace(true)
+	// Lute's own AutoSpace is quadratic in the length of a text node; the
+	// same spacing in linear time (see renderAutoSpacedText).
+	luteEngine.Md2HTMLRendererFuncs[ast.NodeText] = renderAutoSpacedText
 
 	// 图片渲染：注入 loading="lazy" 属性
 	luteEngine.Md2HTMLRendererFuncs[ast.NodeImage] = func(n *ast.Node, entering bool) (string, ast.WalkStatus) {
@@ -112,9 +119,11 @@ func init() {
 				return "", ast.WalkContinue
 			}
 			destStr := string(dest.Tokens)
-			if isExternalLink(destStr) && !isVideoLink(destStr) {
-				encodedURL := base64.URLEncoding.EncodeToString([]byte(destStr))
-				attrs := [][]string{{"href", "/r/go?url=" + encodedURL}, {"target", "_blank"}, {"rel", "noopener noreferrer"}}
+			// External links in rendered Markdown are direct: a Webmention
+			// receiver verifies that the source page links to the target, and
+			// a /r/go link made every sent Webmention fail that check.
+			if isExternalLink(destStr) {
+				attrs := [][]string{{"href", luteUtil.BytesToStr(luteHtml.EscapeHTML(dest.Tokens))}, {"target", "_blank"}, {"rel", "noopener noreferrer"}}
 				if title := n.ChildByType(ast.NodeLinkTitle); nil != title && nil != title.Tokens {
 					attrs = append(attrs, []string{"title", luteUtil.BytesToStr(luteHtml.EscapeHTML(title.Tokens))})
 				}
@@ -274,64 +283,14 @@ func isAdminPath(path string) bool {
 	return strings.HasPrefix(path, "/admin/")
 }
 
-var videoHostPatterns = []string{
-	"youtube.com",
-	"youtu.be",
-	"bilibili.com",
-	"v.youku.com",
-	"v.qq.com",
-	"coub.com",
-	"facebook.com/*/videos/",
-	"dailymotion.com",
-	"ted.com/talks/",
-}
-
-func isVideoLink(urlStr string) bool {
-	parsed, err := url.Parse(urlStr)
-	if err != nil || parsed.Host == "" {
-		return false
-	}
-	// 只看主机名和路径：按整串子串匹配的话，https://evil.example/#youtube.com
-	// 这样把视频站域名放在查询串或片段里的链接也会被当成视频，绕开 /r/go 跳转页。
-	host := strings.ToLower(parsed.Hostname())
-	path := strings.ToLower(parsed.EscapedPath())
-	for _, pattern := range videoHostPatterns {
-		patternHost, patternPath, _ := strings.Cut(pattern, "/")
-		if host != patternHost && !strings.HasSuffix(host, "."+patternHost) {
-			continue
-		}
-		if videoPathMatches(path, "/"+patternPath) {
-			return true
-		}
-	}
-	return false
-}
-
-// videoPathMatches 判断路径是否以模式开头；模式里的 * 匹配一段不含 / 的路径。
-func videoPathMatches(path, pattern string) bool {
-	literal, afterWildcard, hasWildcard := strings.Cut(pattern, "*")
-	if !strings.HasPrefix(path, literal) {
-		return false
-	}
-	if !hasWildcard {
-		return true
-	}
-	rest := path[len(literal):]
-	segmentEnd := strings.Index(rest, "/")
-	if segmentEnd <= 0 {
-		return false
-	}
-	return videoPathMatches(rest[segmentEnd:], afterWildcard)
-}
-
 func isExternalLink(urlStr string) bool {
 	if strings.HasPrefix(urlStr, "http://") || strings.HasPrefix(urlStr, "https://") {
 		parsed, err := url.Parse(urlStr)
 		if err != nil {
 			return false
 		}
-		if solitudes.System != nil && solitudes.System.Config.Site.Domain != "" {
-			siteHost := solitudes.System.Config.Site.Domain
+		if solitudes.System != nil && solitudes.System.Config().Site.Domain != "" {
+			siteHost := solitudes.System.Config().Site.Domain
 			linkHost := parsed.Host
 			if idx := strings.Index(linkHost, ":"); idx != -1 {
 				linkHost = linkHost[:idx]
@@ -406,34 +365,64 @@ func mdFirstImage(content string) string {
 
 // DynamicEngine wraps the actual html engine to allow hot-reloading
 type DynamicEngine struct {
+	// mu guards engine and the translation catalogs published with it. A
+	// theme switch replaced them while requests rendered; it also replaced
+	// them one after the other, and a request could render one theme's
+	// templates with the other theme's wording. A request takes both
+	// together when it starts (see trans).
+	mu     sync.RWMutex
 	engine *html.Engine
 }
 
+func (d *DynamicEngine) current() *html.Engine {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.engine
+}
+
+// snapshot returns the engine and the catalogs published together.
+func (d *DynamicEngine) snapshot() (engine *html.Engine, site, admin *ut.UniversalTranslator) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	site, admin = translator.Catalogs()
+	return d.engine, site, admin
+}
+
+// publish makes an engine and its catalogs the ones requests use.
+func (d *DynamicEngine) publish(engine *html.Engine, site, admin *ut.UniversalTranslator) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.engine = engine
+	translator.Publish(site, admin)
+}
+
 func (d *DynamicEngine) Load() error {
-	if d.engine == nil {
+	engine := d.current()
+	if engine == nil {
 		return nil
 	}
-	return d.engine.Load()
+	return engine.Load()
 }
 
 func (d *DynamicEngine) Render(out io.Writer, template string, binding interface{}, layout ...string) error {
-	if d.engine == nil {
+	engine := d.current()
+	if engine == nil {
 		return fmt.Errorf("template engine not initialized")
 	}
-	return d.engine.Render(out, template, binding, layout...)
+	return engine.Render(out, template, binding, layout...)
 }
 
 var globalDynamicEngine = &DynamicEngine{}
 
 // LoadTemplates initializes or reloads the template engine with current theme configurations
 func LoadTemplates() error {
-	siteTheme := solitudes.System.Config.Site.Theme
-	adminTheme := solitudes.System.Config.Admin.Theme
+	siteTheme := solitudes.System.Config().Site.Theme
+	adminTheme := solitudes.System.Config().Admin.Theme
 	siteTemplateRoot := ThemeTemplateRoot("site", siteTheme)
 	adminTemplateRoot := ThemeTemplateRoot("admin", adminTheme)
 
-	// 重载翻译
-	translator.Reload(siteTheme, adminTheme)
+	// Built now, published with the templates below.
+	siteCatalog, adminCatalog := translator.Build(siteTheme, adminTheme)
 
 	// 使用 afero 创建带前缀的合并文件系统
 	// site/* -> siteTemplateRoot/*, admin/* -> adminTemplateRoot/*
@@ -470,12 +459,12 @@ func LoadTemplates() error {
 		return fmt.Errorf("failed to load templates: %w", err)
 	}
 
-	if solitudes.System.Config.Debug {
+	if solitudes.System.Config().Debug {
 		newEngine.Reload(true)
 		newEngine.Debug(true)
 	}
 
-	globalDynamicEngine.engine = newEngine
+	globalDynamicEngine.publish(newEngine, siteCatalog, adminCatalog)
 	log.Printf("Templates loaded from site=%s, admin=%s", siteTemplateRoot, adminTemplateRoot)
 	return nil
 }
@@ -506,7 +495,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 	app := chi.NewRouter()
 	app.Use(requestLifecycle(globalDynamicEngine, applicationError), prepareRoutePath, middleware.GetHead)
 	app.Use(before(canonicalURLRedirect), securityHeaders, auditMiddleware)
-	if solitudes.System.Config.Debug {
+	if solitudes.System.Config().Debug {
 		app.Use(requestAccessLog)
 	}
 	// Protocol authentication is independent of browser sessions and CSRF checks.
@@ -516,6 +505,26 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 			app.Handle(path+"/*", serveEndpoint(oidcHTTPHandler(activeOIDCProvider)))
 		}
 	}
+	// Other sites post Webmentions here without a browser session or a
+	// same-origin header, so the endpoint stays outside the CSRF-guarded group.
+	app.Post(webmentionPath, serveEndpoint(requireWebmention, receiveWebmention))
+	// ActivityPub: other servers sign their requests, there is no session.
+	// The two discovery documents sit under /.well-known next to the OIDC
+	// provider's; chi prefers these literal routes to its wildcard.
+	// Switched off in the settings, every one of them answers 404.
+	app.Get("/.well-known/webfinger", serveEndpoint(requireActivityPub, webfinger))
+	app.Get("/.well-known/nodeinfo", serveEndpoint(requireActivityPub, nodeinfoDiscovery))
+	app.Get("/nodeinfo/2.1", serveEndpoint(requireActivityPub, nodeinfo))
+	app.Get("/ap/actor", serveEndpoint(requireActivityPub, instanceActor))
+	app.Get("/ap/actor/{collection}", serveEndpoint(requireActivityPub, instanceActorCollection))
+	app.Get("/ap/users/{id}", serveEndpoint(requireActivityPub, fediverseActor))
+	app.Get("/ap/users/{id}/{collection}", serveEndpoint(requireActivityPub, fediverseCollection))
+	app.Post("/ap/users/{id}/inbox", serveEndpoint(requireActivityPub, fediverseInbox))
+	app.Post("/inbox", serveEndpoint(requireActivityPub, fediverseInbox))
+	app.Get("/ap/articles/{id}", serveEndpoint(requireActivityPub, fediverseArticle))
+	app.Get("/ap/articles/{id}/{generation}", serveEndpoint(requireActivityPub, fediverseArticle))
+	app.Get("/ap/comments/{id}", serveEndpoint(requireActivityPub, fediverseComment))
+	app.Get("/ap/comments/{id}/{generation}", serveEndpoint(requireActivityPub, fediverseComment))
 	app.Group(func(site chi.Router) {
 		site.Use(before(trans), before(auth), before(csrfGuard))
 		site.Get("/", serveEndpoint(index))
@@ -529,11 +538,30 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Get("/books/{page}", serveEndpoint(book))
 		site.Get("/search", serveEndpoint(search))
 		site.Get("/readers", serveEndpoint(readerCircle))
+		// Following other sites: a member's reading page, what they follow,
+		// one post with its reply form, and the public page of a reply.
+		site.Get("/following", serveEndpoint(requireAccount, followingTimeline))
+		site.Get("/following/sources", serveEndpoint(requireAccount, followingSourcesPage))
+		site.Get("/following/private", serveEndpoint(requireAccount, followingPrivatePage))
+		site.Post("/following/private/{id}/remove", serveEndpoint(requireAccount, removePrivateMessage))
+		site.Post("/following/private/new", serveEndpoint(requireAccount, sendPrivateMessage))
+		site.Get("/following/private/recipients", serveEndpoint(requireAccount, messageRecipientSuggestions))
+		site.Get("/following/private/c/{key}", serveEndpoint(requireAccount, privateConversationPage))
+		site.Post("/following/private/c/{key}/reply", serveEndpoint(requireAccount, replyInConversation))
+		site.Post("/following/sources", serveEndpoint(requireAccount, followSourceHandler))
+		site.Post("/following/sources/{id}/remove", serveEndpoint(requireAccount, unfollowSourceHandler))
+		site.Get("/following/posts/{id}", serveEndpoint(requireAccount, followedPostPage))
+		site.Post("/following/posts/{id}/reply", serveEndpoint(requireAccount, replyToFollowedPost))
+		site.Post("/following/posts/{id}/react", serveEndpoint(requireAccount, reactToFollowedPost))
+		site.Get("/replies/{id}", serveEndpoint(replyPage))
+		site.Post("/replies/{id}/delete", serveEndpoint(requireAccount, deleteReplyHandler))
 		site.Get("/users/{id}", serveEndpoint(publicUserProfile))
+		site.Get("/@{username}", serveEndpoint(profileByUsername))
 		site.Get("/tags/{tag}", serveEndpoint(tags))
 		site.Get("/tags/{tag}/{page}", serveEndpoint(tags))
 		site.Get("/tags", serveEndpoint(tagsCloud))
 		site.Get("/r/go", serveEndpoint(goRedirect))
+		site.Get(imageProxyPath, serveEndpoint(serveProxiedImage))
 		site.Get("/robots.txt", serveEndpoint(robotsHandler))
 		site.Get("/sitemap.xml", serveEndpoint(sitemapHandler))
 		site.Get("/llms.txt", serveEndpoint(llmsDirectory))
@@ -541,8 +569,8 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Post("/logout", serveEndpoint(requireAccount, logoutHandler))
 		site.Get("/captcha", serveEndpoint(generateCaptcha))
 		site.Post("/api/comment", serveEndpoint(commentHandler))
+		site.Post("/api/comment/preview", serveEndpoint(commentPreview))
 		site.Post("/api/count", serveEndpoint(count))
-		site.Get("/api/commenter-info", serveEndpoint(commenterInfoHandler))
 		site.Get("/r/{token}", serveEndpoint(trackEmailReadRedirect))
 		site.Get("/static/i/{token}", serveEndpoint(trackEmailRead))
 		site.Get("/static/{kind}/{theme}/*", serveEndpoint(themeStaticHandler))
@@ -586,6 +614,9 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 			admin.Get("/users/{id}", serveEndpoint(requireAdmin, adminUserDetail))
 			admin.Get("/audit", serveEndpoint(requireAdmin, auditPage))
 			admin.Post("/users/{id}/nickname", serveEndpoint(requireAdmin, updateUserNickname))
+			admin.Post("/users/{id}/profile", serveEndpoint(requireAdmin, adminUpdateUserProfile))
+			admin.Post("/users/{id}/clear-profile", serveEndpoint(requireAdmin, adminClearUserProfile))
+			admin.Post("/users/{id}/pending-email", serveEndpoint(requireAdmin, adminPendingEmail))
 			admin.Post("/users/{id}/disable", serveEndpoint(requireAdmin, disableUser))
 			admin.Post("/users/{id}/role", serveEndpoint(requireAdmin, setUserRole))
 			admin.Get("/auth/providers", serveEndpoint(requireAdmin, loginProvidersPage))
@@ -603,16 +634,46 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 			admin.Post("/upload", serveEndpoint(upload))
 			admin.Post("/fetch", serveEndpoint(requireAdmin, fetch))
 			admin.Get("/comments", serveEndpoint(requireAdmin, comments))
+			admin.Get("/webmentions", serveEndpoint(requireAdmin, webmentionsPage))
+			admin.Get("/webmentions/outgoing", serveEndpoint(requireAdmin, outgoingWebmentionsPage))
+			admin.Post("/webmentions/outgoing/{id}/resend", serveEndpoint(requireAdmin, resendOutgoingWebmention))
+			admin.Delete("/webmentions/outgoing/{id}", serveEndpoint(requireAdmin, deleteOutgoingWebmention))
+			admin.Get("/fediverse", serveEndpoint(requireAdmin, func(writer http.ResponseWriter, httpRequest *http.Request) error {
+				return redirectResponse(writer, httpRequest, "/admin/fediverse/followers", http.StatusFound)
+			}))
+			admin.Get("/fediverse/followers", serveEndpoint(requireAdmin, fediverseFollowersPage))
+			admin.Post("/fediverse/followers/remove", serveEndpoint(requireAdmin, removeFediverseFollower))
+			admin.Get("/fediverse/deliveries", serveEndpoint(requireAdmin, fediverseDeliveriesPage))
+			admin.Post("/fediverse/deliveries/failed/retry", serveEndpoint(requireAdmin, retryDeliveries))
+			admin.Delete("/fediverse/deliveries/failed", serveEndpoint(requireAdmin, discardDeliveries))
+			admin.Post("/fediverse/deliveries/{id}/retry", serveEndpoint(requireAdmin, retryDeliveries))
+			admin.Delete("/fediverse/deliveries/{id}", serveEndpoint(requireAdmin, discardDeliveries))
+			admin.Get("/fediverse/blocks", serveEndpoint(requireAdmin, fediverseBlocksPage))
+			admin.Post("/fediverse/blocks", serveEndpoint(requireAdmin, createFediverseBlock))
+			admin.Delete("/fediverse/blocks/{id}", serveEndpoint(requireAdmin, deleteFediverseBlock))
+			admin.Get("/fediverse/following", serveEndpoint(requireAdmin, fediverseFollowingPage))
+			admin.Post("/fediverse/following/{id}/remove", serveEndpoint(requireAdmin, removeMemberFollowHandler))
+			admin.Get("/fediverse/posts", serveEndpoint(requireAdmin, remotePostsPage))
+			admin.Post("/fediverse/posts/purge", serveEndpoint(requireAdmin, purgeRemotePosts))
+			admin.Post("/fediverse/posts/{id}/delete", serveEndpoint(requireAdmin, deleteRemotePostHandler))
+			admin.Post("/users/{id}/following/clear", serveEndpoint(requireAdmin, clearMemberFollows))
+			admin.Post("/webmentions/{id}/{action}", serveEndpoint(requireAdmin, moderateWebmention))
+			admin.Delete("/webmentions/{id}", serveEndpoint(requireAdmin, deleteWebmention))
 			admin.Delete("/comments", serveEndpoint(requireAdmin, deleteComment))
 			admin.Post("/report-spam", serveEndpoint(requireAdmin, reportSpam))
 			admin.Post("/restore-spam", serveEndpoint(requireAdmin, restoreSpam))
 			admin.Get("/articles", serveEndpoint(manageArticle))
 			admin.Delete("/articles", serveEndpoint(deleteArticle))
 			admin.Get("/media", serveEndpoint(requireAdmin, media))
+			admin.Get("/image-cache", serveEndpoint(requireAdmin, imageCachePage))
+			admin.Get("/image-cache/{name}/raw", serveEndpoint(requireAdmin, imageCachePreview))
+			admin.Post("/image-cache/{name}/{action}", serveEndpoint(requireAdmin, moderateImageCache))
 			admin.Delete("/media", serveEndpoint(requireAdmin, mediaHandler))
 			admin.Get("/settings", serveEndpoint(requireAdmin, settings))
 			admin.Post("/settings", serveEndpoint(requireAdmin, settingsHandler))
+			admin.Post("/settings/egress-test", serveEndpoint(requireAdmin, testEgressProxy))
 			admin.Get("/redirects", serveEndpoint(requireAdmin, redirectManagement))
+			admin.Post("/batch/{kind}", serveEndpoint(batchHandler))
 			admin.Post("/redirects", serveEndpoint(requireAdmin, saveRedirect))
 			admin.Delete("/redirects", serveEndpoint(requireAdmin, deleteRedirects))
 			admin.Get("/tags", serveEndpoint(requireAdmin, tagsManagePage))
@@ -682,6 +743,15 @@ func applicationError(writer http.ResponseWriter, httpRequest *http.Request, e e
 
 // Serve web service
 func Serve() {
+	moveArticlesOffSystemPaths()
+	syncFederationStates()
+	go runWebmentionWorker()
+	go runOutgoingWebmentionWorker()
+	go runImageCacheMaintenance()
+	go runRemoteContentMaintenance()
+	go runDeliveryWorker()
+	go runFeedPoller()
+	go runThreadFetcher()
 	if err := (&http.Server{Addr: ":8080", Handler: newApp(), ReadHeaderTimeout: 10 * time.Second}).ListenAndServe(); err != nil {
 		log.Printf("web server stopped: %v", err)
 	}
@@ -715,7 +785,7 @@ func serveUploadOrThemeFile(writer http.ResponseWriter, httpRequest *http.Reques
 	if err := sendRootFile(writer, httpRequest, "data/upload", filepath.Base(uploadPath)); err == nil {
 		return nil
 	}
-	return sendRootFile(writer, httpRequest, ThemeStaticRoot("site", solitudes.System.Config.Site.Theme), themePath)
+	return sendRootFile(writer, httpRequest, ThemeStaticRoot("site", solitudes.System.Config().Site.Theme), themePath)
 }
 
 func sendRootFile(writer http.ResponseWriter, httpRequest *http.Request, rootPath, relativePath string) error {
@@ -783,7 +853,7 @@ func page404(writer http.ResponseWriter, httpRequest *http.Request) error {
 }
 
 func robotsHandler(writer http.ResponseWriter, httpRequest *http.Request) error {
-	domain := solitudes.System.Config.Site.Domain
+	domain := solitudes.System.Config().Site.Domain
 	robotsTxt := fmt.Sprintf(`User-agent: *
 Allow: /
 Disallow: /admin/
@@ -800,34 +870,38 @@ Sitemap: https://%s/sitemap.xml
 }
 
 func sitemapHandler(writer http.ResponseWriter, httpRequest *http.Request) error {
-	type sitemapURL struct {
-		Location   string `xml:"loc"`
-		LastMod    string `xml:"lastmod,omitempty"`
-		ChangeFreq string `xml:"changefreq"`
-		Priority   string `xml:"priority"`
-	}
-	sitemap := struct {
-		XMLName xml.Name     `xml:"http://www.sitemaps.org/schemas/sitemap/0.9 urlset"`
-		URLs    []sitemapURL `xml:"url"`
-	}{}
-	baseURL := "https://" + solitudes.System.Config.Site.Domain
-	sitemap.URLs = append(sitemap.URLs, sitemapURL{Location: baseURL + "/", ChangeFreq: "daily", Priority: "1.0"})
-	var articles []model.Article
-	if err := solitudes.System.DB.Select("slug", "updated_at", "created_at").Where("visibility = ?", model.VisibilityPublic).Order("created_at DESC").Find(&articles).Error; err != nil {
+	var sitemap []sitemapURL
+	baseURL := "https://" + solitudes.System.Config().Site.Domain
+	sitemap = append(sitemap, sitemapURL{Location: baseURL + "/", ChangeFreq: "daily", Priority: "1.0"})
+	// Only the three columns the sitemap prints, read row by row: scanned
+	// into whole articles, every public article cost a full Article value
+	// and its AfterFind hook, about 60 MB of allocations per sitemap at
+	// 10,000 articles.
+	rows, err := solitudes.System.DB.Model(&model.Article{}).Select("slug", "updated_at", "created_at").Where("visibility = ?", model.VisibilityPublic).Order("created_at DESC").Rows()
+	if err != nil {
 		return fmt.Errorf("failed to fetch articles for sitemap: %w", err)
 	}
-	for _, article := range articles {
-		modified := article.UpdatedAt
-		if modified.IsZero() {
-			modified = article.CreatedAt
+	defer rows.Close()
+	for rows.Next() {
+		var slug string
+		var updated, created sql.NullTime
+		if err := rows.Scan(&slug, &updated, &created); err != nil {
+			return fmt.Errorf("failed to fetch articles for sitemap: %w", err)
 		}
-		entry := sitemapURL{Location: baseURL + "/" + url.PathEscape(article.Slug), ChangeFreq: "monthly", Priority: "0.8"}
+		modified := updated.Time
+		if modified.IsZero() {
+			modified = created.Time
+		}
+		entry := sitemapURL{Location: baseURL + "/" + url.PathEscape(slug), ChangeFreq: "monthly", Priority: "0.8"}
 		if !modified.IsZero() {
 			entry.LastMod = modified.Format("2006-01-02")
 		}
-		sitemap.URLs = append(sitemap.URLs, entry)
+		sitemap = append(sitemap, entry)
 	}
-	sitemap.URLs = append(sitemap.URLs,
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("failed to fetch articles for sitemap: %w", err)
+	}
+	sitemap = append(sitemap,
 		sitemapURL{Location: baseURL + "/posts/", ChangeFreq: "daily", Priority: "0.6"},
 		sitemapURL{Location: baseURL + "/books/", ChangeFreq: "weekly", Priority: "0.6"},
 		sitemapURL{Location: baseURL + "/tags/", ChangeFreq: "weekly", Priority: "0.5"},
@@ -837,27 +911,72 @@ func sitemapHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 		return fmt.Errorf("count public reader circle members: %w", err)
 	}
 	if listedReaders > 0 {
-		sitemap.URLs = append(sitemap.URLs, sitemapURL{Location: baseURL + "/readers/", ChangeFreq: "daily", Priority: "0.5"})
+		sitemap = append(sitemap, sitemapURL{Location: baseURL + "/readers/", ChangeFreq: "daily", Priority: "0.5"})
 	}
 	var tags []string
 	if err := solitudes.System.DB.Raw(`SELECT DISTINCT t FROM articles, unnest(articles.tags) AS t WHERE visibility = 'public' AND t IS NOT NULL AND t <> '' ORDER BY t`).Scan(&tags).Error; err != nil {
 		return fmt.Errorf("failed to fetch tags for sitemap: %w", err)
 	}
 	for _, tag := range tags {
-		sitemap.URLs = append(sitemap.URLs, sitemapURL{Location: baseURL + "/tags/" + url.PathEscape(tag) + "/", ChangeFreq: "weekly", Priority: "0.5"})
-	}
-	body, err := xml.MarshalIndent(sitemap, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode sitemap: %w", err)
+		sitemap = append(sitemap, sitemapURL{Location: baseURL + "/tags/" + url.PathEscape(tag) + "/", ChangeFreq: "weekly", Priority: "0.5"})
 	}
 	writer.Header().Set("Content-Type", "application/xml; charset=utf-8")
-	return writeText(writer, http.StatusOK, xml.Header+string(body))
+	return writeText(writer, http.StatusOK, encodeSitemap(sitemap))
+}
+
+// sitemapURL is one <url> of the sitemap.
+type sitemapURL struct {
+	Location   string `xml:"loc"`
+	LastMod    string `xml:"lastmod,omitempty"`
+	ChangeFreq string `xml:"changefreq"`
+	Priority   string `xml:"priority"`
+}
+
+// encodeSitemap writes the sitemap as xml.MarshalIndent with two spaces
+// did, without its reflection: encoding/xml took over a third of a
+// sitemap request with 10,000 articles. TestSitemapEncodingMatchesXMLMarshal
+// keeps the two the same.
+func encodeSitemap(urls []sitemapURL) string {
+	var out strings.Builder
+	out.Grow(len(xml.Header) + 80 + len(urls)*160)
+	out.WriteString(xml.Header)
+	out.WriteString(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`)
+	element := func(name, value string) {
+		out.WriteString("\n    <" + name + ">")
+		_ = xml.EscapeText(&out, []byte(value))
+		out.WriteString("</" + name + ">")
+	}
+	for _, entry := range urls {
+		out.WriteString("\n  <url>")
+		element("loc", entry.Location)
+		if entry.LastMod != "" {
+			element("lastmod", entry.LastMod)
+		}
+		element("changefreq", entry.ChangeFreq)
+		element("priority", entry.Priority)
+		out.WriteString("\n  </url>")
+	}
+	if len(urls) > 0 {
+		out.WriteString("\n")
+	}
+	out.WriteString("</urlset>")
+	return out.String()
 }
 
 func setFuncMap(engine *html.Engine) {
 	funcMap := template.FuncMap{
 		// Account surfaces must share the comment avatar seed; nicknames can change.
+		"derefString": func(value *string) string {
+			if value == nil {
+				return ""
+			}
+			return *value
+		},
 		"generatedAvatarURL": func(seed string) string {
+			// Remote actor URLs in private views must stay on this site.
+			if u, err := url.Parse(seed); err == nil && u.Host != "" {
+				return "/logo.png"
+			}
 			return "https://api.dicebear.com/9.x/lorelei/svg?seed=" + url.QueryEscape(seed)
 		},
 		"md5": func(origin string) string {
@@ -871,8 +990,16 @@ func setFuncMap(engine *html.Engine) {
 		"uint2str": func(i uint) string {
 			return fmt.Sprintf("%d", i)
 		},
-		"int2str": func(i int) string {
-			return fmt.Sprintf("%d", i)
+		// Counts from the database are int64 (gorm's Count); accepting only
+		// int made the user review page fail with a template error.
+		"int2str": func(value any) (string, error) {
+			switch number := value.(type) {
+			case int:
+				return strconv.Itoa(number), nil
+			case int64:
+				return strconv.FormatInt(number, 10), nil
+			}
+			return "", fmt.Errorf("int2str: %T is not an integer", value)
 		},
 		"json": func(x interface{}) string {
 			b, _ := json.Marshal(x)
@@ -892,6 +1019,8 @@ func setFuncMap(engine *html.Engine) {
 			return t.Format(time.RFC3339)
 		},
 		"md":                 mdRender,
+		"profilePath":        profilePathOf,
+		"profileLinkLabel":   profileLinkLabel,
 		"articleMarkdown":    articleMarkdown,
 		"articleMarkdownURL": articleMarkdownURL,
 		"randomIndices":      randomIndices,
@@ -961,8 +1090,30 @@ func setFuncMap(engine *html.Engine) {
 			// json.Marshal returns "quoted string", strip outer quotes
 			return string(b[1 : len(b)-1])
 		},
-		"externalLink": externalLink,
-		"profileBio":   profileBio,
+		"externalLink":     externalLink,
+		"submissionToken":  submissionToken,
+		"profileBio":       profileBio,
+		"bioSummary":       bioSummary,
+		"commentHTML":      commentHTML,
+		"commentText":      commentText,
+		"egressConfigured": egress.Configured,
+		"byteSize":         byteSize,
+		"maxUploadMB":      func() int { return model.MaxUploadMB },
+		"splitList":        func(list string) []string { return strings.Split(list, ",") },
+		"maxRemoteImageMB": func() int { return model.MaxRemoteImageMB },
+		"minImageCacheMB":  func() int { return model.MinImageCacheMB },
+		"maxImageCacheMB":  func() int { return model.MaxImageCacheMB },
+		"imageSizeLimit":   func() string { return byteSize(remoteImageLimitBytes()) },
+		"proxiedImage":     proxiedImageURL,
+		// The following tab has already counted unread messages, including zero.
+		"privateUnread": func(account *model.Account, count any) int64 {
+			if n, ok := count.(int64); ok {
+				return n
+			}
+			return privateUnreadCount(account)
+		},
+		"remotePostLabel": remotePostLabel,
+		"remotePostHost":  remotePostHost,
 	}
 	for name, fn := range funcMap {
 		engine.AddFunc(name, fn)
@@ -1051,8 +1202,8 @@ func guestRequired(writer http.ResponseWriter, httpRequest *http.Request) error 
 
 func injectSiteData(writer http.ResponseWriter, httpRequest *http.Request, data viewData) viewData {
 	var title, keywords, desc string
-	siteName := solitudes.System.Config.Site.SpaceName
-	siteDesc := solitudes.System.Config.Site.SpaceDesc
+	siteName := solitudes.System.Config().Site.SpaceName
+	siteDesc := solitudes.System.Config().Site.SpaceDesc
 
 	if k, ok := data["title"]; ok && k.(string) != "" {
 		title = data["title"].(string) + " - " + siteName
@@ -1067,7 +1218,7 @@ func injectSiteData(writer http.ResponseWriter, httpRequest *http.Request, data 
 	if k, ok := data["keywords"]; ok && k.(string) != "" {
 		keywords = data["keywords"].(string)
 	} else {
-		keywords = solitudes.System.Config.Site.SpaceKeywords
+		keywords = solitudes.System.Config().Site.SpaceKeywords
 	}
 
 	if k, ok := data["desc"]; ok && k.(string) != "" {
@@ -1087,8 +1238,8 @@ func injectSiteData(writer http.ResponseWriter, httpRequest *http.Request, data 
 	}
 
 	var soli = make(map[string]interface{})
-	soli["Conf"] = solitudes.System.Config
-	soli["Theme"] = solitudes.System.Config.Site.ThemeConfig
+	soli["Conf"] = solitudes.System.Config()
+	soli["Theme"] = solitudes.System.Config().Site.ThemeConfig
 	soli["Title"] = title
 	soli["Keywords"] = keywords
 	buildVersion := solitudes.BuildVersion
@@ -1115,7 +1266,17 @@ func injectSiteData(writer http.ResponseWriter, httpRequest *http.Request, data 
 }
 
 func trans(writer http.ResponseWriter, httpRequest *http.Request) error {
-	t, _ := translator.Trans.FindTranslator(getAcceptLanguages(requestHeader(httpRequest, "Accept-Language"))...)
+	// The request keeps the templates and wording of one theme to the end,
+	// even if the theme is switched meanwhile.
+	engine, siteCatalog, adminCatalog := globalDynamicEngine.snapshot()
+	if state := stateFor(httpRequest); engine != nil && state.views == viewRenderer(globalDynamicEngine) {
+		state.views = engine
+	}
+	catalog := siteCatalog
+	if isAdminPath(requestPath(httpRequest)) && adminCatalog != nil {
+		catalog = adminCatalog
+	}
+	t, _ := catalog.FindTranslator(getAcceptLanguages(requestHeader(httpRequest, "Accept-Language"))...)
 	requestValue(httpRequest, solitudes.CtxTranslator, &translator.Translator{Trans: t, Translator: t.(locales.Translator)})
 	return nil
 }

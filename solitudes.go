@@ -3,17 +3,21 @@ package solitudes
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"fmt"
 	"log"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/blevesearch/bleve/v2"
+	"github.com/blevesearch/bleve/v2/mapping"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/patrickmn/go-cache"
 	"github.com/robfig/cron/v3"
 	"github.com/yanyiwu/gojieba"
 	"go.uber.org/dig"
-	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 	"gopkg.in/yaml.v3"
 	"gorm.io/driver/postgres"
@@ -24,6 +28,7 @@ import (
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/internal/theme"
 	_ "github.com/naiba/solitudes/pkg/blevejieba"
+	"github.com/naiba/solitudes/pkg/egress"
 )
 
 // Constants
@@ -38,11 +43,28 @@ const (
 
 // SysVariable 全局变量
 type SysVariable struct {
-	Config    *model.Config
+	// config is read through Config and replaced as a whole by SetConfig.
+	// Saving settings wrote the running configuration over in place while
+	// other requests read it, so a reader could see a half-written value.
+	config    atomic.Pointer[model.Config]
 	DB        *gorm.DB
 	Cache     *cache.Cache
 	Search    bleve.Index
 	SafeCache *singleflight.Group
+}
+
+// Config returns the running configuration. Treat it as read-only: to
+// change a setting, change a copy and publish it with SetConfig.
+func (s *SysVariable) Config() *model.Config { return s.config.Load() }
+
+// SetConfig publishes a new pointer. Existing references keep their value.
+// Each Config call loads the latest pointer, even within the same request.
+func (s *SysVariable) SetConfig(config *model.Config) { s.config.Store(config) }
+
+// WithConfig sets the configuration of a new SysVariable and returns it.
+func (s *SysVariable) WithConfig(config *model.Config) *SysVariable {
+	s.SetConfig(config)
+	return s
 }
 
 const fullTextSearchIndexPath = "data/bleve"
@@ -134,20 +156,9 @@ func newBleveSearch() (bleve.Index, error) {
 	_, err := os.Stat(fullTextSearchIndexPath)
 	var index bleve.Index
 	if err != nil {
-		mapping := bleve.NewIndexMapping()
-		mapping.DefaultAnalyzer = "jieba"
-		if err := mapping.AddCustomTokenizer("jieba", map[string]interface{}{
-			"type":         "jieba",
-			"useHmm":       true,
-			"tokenizeMode": float64(gojieba.SearchMode),
-		}); err != nil {
-			return nil, fmt.Errorf("failed to add custom tokenizer: %w", err)
-		}
-		if err := mapping.AddCustomAnalyzer("jieba", map[string]interface{}{
-			"type":      "jieba",
-			"tokenizer": "jieba",
-		}); err != nil {
-			return nil, fmt.Errorf("failed to add custom analyzer: %w", err)
+		mapping, err := newSearchIndexMapping()
+		if err != nil {
+			return nil, err
 		}
 		index, err = bleve.New(fullTextSearchIndexPath, mapping)
 		if err != nil {
@@ -164,8 +175,65 @@ func newBleveSearch() (bleve.Index, error) {
 	return index, nil
 }
 
+// newSearchIndexMapping analyzes every field with the jieba analyzer, which
+// segments Chinese and keeps Latin words whole.
+func newSearchIndexMapping() (*mapping.IndexMappingImpl, error) {
+	indexMapping := bleve.NewIndexMapping()
+	indexMapping.DefaultAnalyzer = "jieba"
+	if err := indexMapping.AddCustomTokenizer("jieba", map[string]interface{}{
+		"type":         "jieba",
+		"useHmm":       true,
+		"tokenizeMode": float64(gojieba.SearchMode),
+	}); err != nil {
+		return nil, fmt.Errorf("failed to add custom tokenizer: %w", err)
+	}
+	if err := indexMapping.AddCustomAnalyzer("jieba", map[string]interface{}{
+		"type":      "jieba",
+		"tokenizer": "jieba",
+	}); err != nil {
+		return nil, fmt.Errorf("failed to add custom analyzer: %w", err)
+	}
+	return indexMapping, nil
+}
+
 func newCache() *cache.Cache {
 	return cache.New(5*time.Minute, 10*time.Minute)
+}
+
+// openDatabaseConnections opens the database with PostgreSQL's JIT
+// compilation off, unless the DSN sets jit itself. The site runs short
+// queries; JIT starts on the planner's cost estimate, which is high for
+// recursive queries such as the reader circle's, and spent 20 to 400 ms
+// compiling queries that then ran in a few milliseconds.
+//
+// JIT is set on each connection once it is open. Sent as a startup
+// parameter, it was refused by PgBouncer and other poolers ("unsupported
+// startup parameter: jit"), and the site could not connect.
+func openDatabaseConnections(dsn string) (*sql.DB, error) {
+	config, jit, err := databaseConnectionConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	return stdlib.OpenDB(*config, stdlib.OptionAfterConnect(func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, "SELECT set_config('jit', $1, false)", jit)
+		return err
+	})), nil
+}
+
+// databaseConnectionConfig reads the DSN and returns, apart from the
+// startup parameters, the JIT setting the connections use: off, unless
+// the DSN sets it.
+func databaseConnectionConfig(dsn string) (*pgx.ConnConfig, string, error) {
+	config, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, "", err
+	}
+	jit, set := config.RuntimeParams["jit"]
+	if !set {
+		jit = "off"
+	}
+	delete(config.RuntimeParams, "jit")
+	return config, jit, nil
 }
 
 func newDatabase(conf *model.Config) (*gorm.DB, error) {
@@ -173,10 +241,17 @@ func newDatabase(conf *model.Config) (*gorm.DB, error) {
 		return nil, err
 	}
 	// The default GORM logger logs every missing record with query values; see databaselog.New.
-	db, err := gorm.Open(postgres.Open(conf.Database), &gorm.Config{Logger: databaselog.New(os.Stdout, conf.Debug)})
+	connections, err := openDatabaseConnections(conf.Database)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
+	db, err := gorm.Open(postgres.New(postgres.Config{Conn: connections}), &gorm.Config{Logger: databaselog.New(os.Stdout, conf.Debug)})
+	if err != nil {
+		return nil, fmt.Errorf("failed to open database: %w", err)
+	}
+	// Text from other sites is stored as valid UTF-8 without NUL, wherever
+	// it is written from (see model.KeepTextValid).
+	model.KeepTextValid(db)
 	if conf.Debug {
 		db = db.Debug()
 	}
@@ -243,13 +318,12 @@ func newConfig() (*model.Config, error) {
 
 func newSystem(c *model.Config, d *gorm.DB, h *cache.Cache,
 	s bleve.Index) *SysVariable {
-	return &SysVariable{
-		Config:    c,
+	return (&SysVariable{
 		DB:        d,
 		Cache:     h,
 		Search:    s,
 		SafeCache: new(singleflight.Group),
-	}
+	}).WithConfig(c)
 }
 
 func migrate() error {
@@ -268,8 +342,15 @@ func initializeDatabase(db *gorm.DB) error {
 	if err := db.Exec("CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\";").Error; err != nil {
 		return fmt.Errorf("failed to create uuid-ossp extension: %w", err)
 	}
-	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCConsent{}, &model.DatabaseMigration{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.Article{}, &model.ArticleHistory{}, &model.RedirectRule{}, &model.Comment{}, &model.FeedVisit{}); err != nil {
+	// RemotePost comes before Comment: comments of reply pages refer to it.
+	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCConsent{}, &model.DatabaseMigration{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.Article{}, &model.ArticleHistory{}, &model.RedirectRule{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.Comment{}, &model.FeedVisit{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
+		&model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{}, &model.OutgoingCharge{}, &model.FormSubmission{}); err != nil {
 		return fmt.Errorf("failed to auto migrate models: %w", err)
+	}
+	// Articles closed before closing times were recorded count as closed
+	// from now: what they already show stays, later responses are held.
+	if err := db.Exec("UPDATE articles SET comments_closed_at = now() WHERE disable_comment AND comments_closed_at IS NULL").Error; err != nil {
+		return fmt.Errorf("record when comments were closed: %w", err)
 	}
 	if err := model.MigrateDatabasePolicy(db); err != nil {
 		return err
@@ -277,18 +358,28 @@ func initializeDatabase(db *gorm.DB) error {
 	if err := model.MigrateOIDCConsent(db); err != nil {
 		return fmt.Errorf("migrate persistent OIDC consent: %w", err)
 	}
+	// Articles whose slug became a system path are moved when the server
+	// starts (router.Serve), where other sites can be told.
 	return nil
 }
 
 func maintainDatabase() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	count, err := model.MaintainDatabase(ctx, System.DB, time.Now().UTC(), System.Config.AuditRetentionDays)
+	count, err := model.MaintainDatabase(ctx, System.DB, time.Now().UTC(), System.Config().AuditRetentionDays)
 	if err != nil {
 		log.Printf("Database maintenance failed after removing %d expired records: %v", count, err)
 		return
 	}
 	log.Printf("Database maintenance removed %d expired records", count)
+	pruned, err := model.PruneFederationRecords(ctx, System.DB, time.Now().UTC())
+	if err != nil {
+		log.Printf("Federation record cleanup failed: %v", err)
+		return
+	}
+	log.Printf("Federation record cleanup removed %d finished records", pruned)
+	// Followed content and cached remote accounts are cleaned by the
+	// router (runRemoteContentMaintenance), which forgets their pictures.
 }
 
 func provide() error {
@@ -323,35 +414,79 @@ func BuildArticleIndex() {
 	if err != nil {
 		panic(err)
 	}
-	var as []model.Article
-	var hs []model.ArticleHistory
-	var g errgroup.Group
-	g.Go(func() error {
-		return System.DB.Find(&as).Error
-	})
-	g.Go(func() error {
-		return System.DB.Preload("Article").Find(&hs).Error
-	})
-	if err := g.Wait(); err != nil {
-		log.Printf("Failed to fetch data for indexing: %v\n", err)
-		return
-	}
-	for i := range as {
-		if err := indexArticleVersion(System.Search, &as[i], as[i].Version, as[i].Content); err != nil {
-			log.Printf("Failed to index article %s: %v\n", as[i].ID, err)
-		}
-	}
-	for i := range hs {
-		if hs[i].Article.ID == "" {
-			log.Printf("Failed to index article history %s.%d: article not found\n", hs[i].ArticleID, hs[i].Version)
-			continue
-		}
-		if err := indexArticleVersion(System.Search, &hs[i].Article, hs[i].Version, hs[i].Content); err != nil {
-			log.Printf("Failed to index article history %s.%d: %v\n", hs[i].ArticleID, hs[i].Version, err)
-		}
+	if err := indexAllArticles(System.Search, System.DB); err != nil {
+		log.Printf("Failed to rebuild the search index: %v\n", err)
 	}
 	num, err := System.Search.DocCount()
 	log.Printf("Doc indexed %d %+v\n", num, err)
+}
+
+// articleIndexBatchSize is how many documents go to the index in one batch,
+// and how many rows are read at a time.
+const articleIndexBatchSize = 200
+
+// indexAllArticles indexes every article and every revision, a batch at a
+// time. One document per batch, as before, made the index write and merge
+// a segment for each: 10,000 articles took over six minutes. All rows were
+// also read at once, revisions each with a copy of their article.
+func indexAllArticles(index bleve.Index, db *gorm.DB) error {
+	batch := index.NewBatch()
+	add := func(article *model.Article, version uint, content string) error {
+		indexID := fmt.Sprintf("%s.%d", article.ID, version)
+		if err := batch.Index(indexID, newArticleSearchDocument(article, version, content)); err != nil {
+			log.Printf("Failed to index article %s: %v\n", indexID, err)
+			return nil
+		}
+		if batch.Size() < articleIndexBatchSize {
+			return nil
+		}
+		if err := index.Batch(batch); err != nil {
+			return err
+		}
+		batch.Reset()
+		return nil
+	}
+	var articles []model.Article
+	if err := db.FindInBatches(&articles, articleIndexBatchSize, func(*gorm.DB, int) error {
+		for i := range articles {
+			if err := add(&articles[i], articles[i].Version, articles[i].Content); err != nil {
+				return err
+			}
+		}
+		return nil
+	}).Error; err != nil {
+		return err
+	}
+	// Revisions have no single-column key to page by: (article_id, version)
+	// is.
+	afterArticle, afterVersion := "", uint(0)
+	for {
+		var histories []model.ArticleHistory
+		query := db.Preload("Article").Order("article_id, version").Limit(articleIndexBatchSize)
+		if afterArticle != "" {
+			query = query.Where("(article_id, version) > (?, ?)", afterArticle, afterVersion)
+		}
+		if err := query.Find(&histories).Error; err != nil {
+			return err
+		}
+		for i := range histories {
+			if histories[i].Article.ID == "" {
+				log.Printf("Failed to index article history %s.%d: article not found\n", histories[i].ArticleID, histories[i].Version)
+				continue
+			}
+			if err := add(&histories[i].Article, histories[i].Version, histories[i].Content); err != nil {
+				return err
+			}
+		}
+		if len(histories) < articleIndexBatchSize {
+			break
+		}
+		afterArticle, afterVersion = histories[len(histories)-1].ArticleID, histories[len(histories)-1].Version
+	}
+	if batch.Size() > 0 {
+		return index.Batch(batch)
+	}
+	return nil
 }
 
 func Init() {
@@ -359,6 +494,11 @@ func Init() {
 	Injector = dig.New()
 	if err := provide(); err != nil {
 		log.Fatalf("Initialization failed (DI): %v", err)
+	}
+	if err := egress.Configure(System.Config().Egress.Proxy); err != nil {
+		log.Printf("Outgoing proxy is invalid, no request to other servers will be made: %v", err)
+	} else if !egress.Configured() {
+		log.Println("No outgoing proxy is configured: the site will not contact other servers until one is set")
 	}
 	if System.DB != nil {
 		if err := migrate(); err != nil {

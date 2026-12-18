@@ -1,0 +1,69 @@
+{{define "admin/webmention_tabs"}}
+<div class="page-header">
+    <h1 class="page-title">{{.Tr.T "manage_webmentions"}}</h1>
+    <p class="page-subtitle">{{.Tr.T "webmentions_subtitle"}}</p>
+</div>
+<nav class="admin-section-tabs" aria-label="{{.Tr.T "manage_webmentions"}}">
+    <a href="/admin/webmentions"{{if eq .Path "/admin/webmentions"}} aria-current="page"{{end}}>{{.Tr.T "received_webmentions"}}</a>
+    <a href="/admin/webmentions/outgoing"{{if eq .Path "/admin/webmentions/outgoing"}} aria-current="page"{{end}} data-testid="admin-outgoing-webmentions-tab">{{.Tr.T "outgoing_webmentions"}}</a>
+</nav>
+{{end}}
+
+{{define "admin/webmentions_outgoing"}}
+{{template "admin/header" .}}
+{{/* Notifications this site sent to the sites its articles link to, with
+     each target's answer. Resending starts again from the first attempt. */}}
+<div class="admin-container" data-testid="admin-outgoing-webmentions">
+    {{template "admin/webmention_tabs" .}}
+    {{if not .Data.enabled}}<p class="admin-notice">{{.Tr.T "webmention_disabled_notice"}} <a href="/admin/settings">{{.Tr.T "site_settings"}}</a></p>{{end}}
+    <nav class="comment-filter-bar" aria-label="{{.Tr.T "status"}}">
+        <a href="?status=all" class="comment-filter-link{{if eq .Data.status "all"}} active{{end}}">{{.Tr.T "all"}} <span>{{.Data.total}}</span></a>
+        <a href="?status=sent" class="comment-filter-link{{if eq .Data.status "sent"}} active{{end}}">{{.Tr.T "outgoing_sent"}} <span>{{index .Data.counts "sent"}}</span></a>
+        <a href="?status=pending" class="comment-filter-link{{if eq .Data.status "pending"}} active{{end}}">{{.Tr.T "outgoing_pending"}} <span>{{index .Data.counts "pending"}}</span></a>
+        <a href="?status=no_endpoint" class="comment-filter-link{{if eq .Data.status "no_endpoint"}} active{{end}}">{{.Tr.T "outgoing_no_endpoint"}} <span>{{index .Data.counts "no_endpoint"}}</span></a>
+        <a href="?status=failed" class="comment-filter-link{{if eq .Data.status "failed"}} active{{end}}">{{.Tr.T "outgoing_failed"}} <span>{{index .Data.counts "failed"}}</span></a>
+    </nav>
+    <div class="wf-card">
+        {{if .Data.rows}}
+        {{template "admin/batch_bar" (dict "tr" .Tr "kind" "outgoing-webmentions" "actions" "resend,delete")}}
+        <div class="table-scroll">
+            <table class="wf-table mobile-card-table outgoing-table">
+                <thead><tr><th class="admin-batch-col" aria-label="{{.Tr.T "batch_select"}}"></th><th>{{.Tr.T "outgoing_target"}}</th><th>{{.Tr.T "article"}}</th><th>{{.Tr.T "status"}}</th><th>{{.Tr.T "delivery_last_result"}}</th><th>{{.Tr.T "manage"}}</th></tr></thead>
+                <tbody>
+                    {{range .Data.rows}}
+                    <tr{{if eq .Status "failed"}} class="spam-row"{{end}} data-testid="admin-outgoing-webmention">
+                        <td class="admin-batch-cell">{{template "admin/batch_check" (dict "id" .ID "tr" $.Tr "label" .Target)}}</td>
+                        <td data-label="{{$.Tr.T "outgoing_target"}}"><a href="{{externalLink .Target}}" target="_blank" rel="nofollow noopener noreferrer" class="text-blue-600 hover:underline break-all">{{.Target}}</a>
+                            {{if .Endpoint}}<div class="text-gray-500 text-xs break-all">{{$.Tr.T "outgoing_endpoint"}}: {{.Endpoint}}</div>{{end}}</td>
+                        <td data-label="{{$.Tr.T "article"}}">{{if .ArticleSlug}}<a target="_blank" rel="noopener noreferrer" href="//{{$.Conf.Site.Domain}}/{{pathEscape .ArticleSlug}}" class="text-blue-600 hover:underline text-sm">{{.ArticleTitle}}</a>{{else}}<span class="text-gray-500 text-xs break-all">{{.Source}}</span>{{end}}</td>
+                        <td data-label="{{$.Tr.T "status"}}">
+                            {{if eq .Status "sent"}}<span class="comment-status-badge visible"><i class="fa-solid fa-circle-check"></i> {{$.Tr.T "outgoing_sent"}}</span>{{if .SentAt}}<div class="text-gray-500 text-xs">{{tf .SentAt "2006-01-02 15:04"}}</div>{{end}}
+                            {{else if eq .Status "pending"}}<span class="comment-status-badge"><i class="fa-regular fa-clock"></i> {{$.Tr.T "outgoing_pending"}}</span><div class="text-gray-500 text-xs">{{$.Tr.T "delivery_next_attempt"}} {{tf .NextAttemptAt "01-02 15:04"}}</div>
+                            {{else if eq .Status "no_endpoint"}}<span class="comment-status-badge"><i class="fa-solid fa-minus"></i> {{$.Tr.T "outgoing_no_endpoint"}}</span>
+                            {{else}}<span class="comment-status-badge spam"><i class="fa-solid fa-circle-xmark"></i> {{$.Tr.T "outgoing_failed"}}</span>{{end}}
+                            <div class="text-gray-500 text-xs">{{$.Tr.T "delivery_attempts" (int2str .Attempts)}}</div>
+                        </td>
+                        <td data-label="{{$.Tr.T "delivery_last_result"}}"><div class="fediverse-error">{{if .Error}}{{.Error}}{{else}}—{{end}}</div></td>
+                        <td data-label="{{$.Tr.T "manage"}}" class="actions-cell"><div class="flex gap-2">
+                            <button type="button" class="admin-button compact" onclick="outgoingAction('/admin/webmentions/outgoing/{{.ID}}/resend', 'POST')" data-testid="admin-resend-webmention"><i class="fa-solid fa-rotate-right"></i> {{$.Tr.T "outgoing_resend"}}</button>
+                            <button type="button" class="admin-button compact danger" onclick="outgoingAction('/admin/webmentions/outgoing/{{.ID}}', 'DELETE', '{{$.Tr.T "outgoing_delete_confirm"}}')"><i class="fa-solid fa-trash"></i> {{$.Tr.T "delete"}}</button>
+                        </div></td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{template "admin/pagination" (dict "nav" .Data.navigation "tr" .Tr)}}
+        {{else}}
+        <div class="admin-empty-state"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i><p>{{.Tr.T "outgoing_empty"}}</p></div>
+        {{end}}
+    </div>
+</div>
+<script>
+    function outgoingAction(url, type, question) {
+        if (question && !confirm(question)) return
+        ajaxRequest({ url: url, type: type, success: () => window.location.reload() })
+    }
+</script>
+{{template "admin/footer" .}}
+{{end}}

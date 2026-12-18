@@ -30,7 +30,7 @@ func newThemeStaticTestApp(t *testing.T) *testHTTPRouter {
 	cfg.Site.Theme = "cactus"
 	cfg.Site.ThemeConfig = map[string]interface{}{}
 	cfg.Admin.Theme = "default"
-	solitudes.System = &solitudes.SysVariable{Config: cfg}
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(cfg)
 	translator.Init()
 
 	app := newTestRouter(testHTTPOptions{Views: themeStaticTestViews{}})

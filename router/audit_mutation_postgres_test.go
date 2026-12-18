@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -131,11 +133,12 @@ func TestPostgresAuditTokenRevocationRecordsOnlyDeletion(t *testing.T) {
 func TestPostgresAuditVerificationDeliveryAndLinkStart(t *testing.T) {
 	db, admin, _ := auditTestDB(t)
 	port, messages := startMailCatcher(t)
-	solitudes.System.Config.Email.Host = "127.0.0.1"
-	solitudes.System.Config.Email.Port = port
-	solitudes.System.Config.Email.User = "test@localhost"
-	solitudes.System.Config.Auth.GitHub.ClientID = "test-client"
-	solitudes.System.Config.Auth.GitHub.ClientSecret = "test-secret"
+	configureAccountTestProxy(t, solitudes.System.Config(), "http://proxy.example:8080")
+	solitudes.System.Config().Email.Host = "127.0.0.1"
+	solitudes.System.Config().Email.Port = port
+	solitudes.System.Config().Email.User = "test@localhost"
+	solitudes.System.Config().Auth.GitHub.ClientID = "test-client"
+	solitudes.System.Config().Auth.GitHub.ClientSecret = "test-secret"
 	if err := db.AutoMigrate(&model.OAuthAttempt{}); err != nil {
 		t.Fatal(err)
 	}

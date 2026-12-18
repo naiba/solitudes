@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -20,7 +22,7 @@ func TestPostgresFeedsCreditEachAuthorWithoutPublishingAdminEmail(t *testing.T) 
 	config := &model.Config{}
 	config.Site.Domain = "localhost:8080"
 	config.Site.SpaceName = "A many-author publication"
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: config}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(config)
 	now := time.Now()
 	admin := model.Account{Nickname: "Publisher Alice", Email: "alice@example.test", Role: model.RoleAdmin, EmailVerifiedAt: &now}
 	editor := model.Account{Nickname: "Editor Bob", Email: "bob@example.test", Role: model.RoleEditor, EmailVerifiedAt: &now}

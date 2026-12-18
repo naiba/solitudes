@@ -13,20 +13,42 @@ const (
 func (r Role) CanPublish() bool { return r == RoleAdmin || r == RoleEditor }
 func (r Role) IsAdmin() bool    { return r == RoleAdmin }
 
+// MaxBioRunes bounds the profile introduction (Account.Bio).
+const MaxBioRunes = 5000
+
 // Account is the sole persisted login identity and credential source.
 type Account struct {
 	ID       string `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()" json:"id"`
 	Email    string `gorm:"uniqueIndex;not null" json:"email"`
 	Nickname string `gorm:"not null" json:"nickname"`
-	Bio      string `gorm:"type:text" json:"bio,omitempty"`
+	// Bio is the profile introduction ("个人简介"), Markdown. The profile page
+	// shows it whole; author cards and the reader circle show its first
+	// paragraph; other servers get it rendered as HTML.
+	Bio string `gorm:"type:text" json:"bio,omitempty"`
+	// Username is the stable public handle: /@username and @username@domain
+	// in the fediverse. Optional for accounts created before it existed.
+	Username *string `gorm:"uniqueIndex;default:NULL" json:"username,omitempty"`
+	// Links are the owner's other profiles, one URL per line, published with
+	// rel="me" so other sites can verify the identity.
+	Links string `gorm:"type:text" json:"-"`
+	// FederationPausedAt is set while an author who had a fediverse
+	// account cannot publish any more (their role was lowered, or the account
+	// was disabled): the account is shown as suspended to other servers, and
+	// comes back with its followers when the author may publish again.
+	FederationPausedAt *time.Time `json:"-"`
 	// Accounts participate in the reader circle unless they opt out.
 	DirectoryHidden bool       `gorm:"not null;default:false" json:"-"`
 	PasswordHash    string     `json:"-"`
 	Role            Role       `gorm:"not null;default:user" json:"role"`
 	EmailVerifiedAt *time.Time `json:"email_verified_at,omitempty"`
-	DisabledAt      *time.Time `json:"-"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"-"`
+	// PendingEmail is a new address waiting for its owner to confirm it
+	// (see EmailAction.Email). Email, its verification and signing in stay
+	// as they are until then: changed at once, the account was unverified,
+	// and its owner locked out, until the new address was confirmed.
+	PendingEmail string     `gorm:"not null;default:'';index:idx_accounts_pending_email,where:pending_email <> ''" json:"-"`
+	DisabledAt   *time.Time `json:"-"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"-"`
 }
 
 type LoginSession struct {
@@ -38,10 +60,14 @@ type LoginSession struct {
 }
 
 type EmailAction struct {
-	ID        string    `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
-	AccountID string    `gorm:"type:uuid;not null;index"`
-	TokenHash string    `gorm:"size:64;uniqueIndex;not null"`
-	Purpose   string    `gorm:"not null"`
+	ID        string `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
+	AccountID string `gorm:"type:uuid;not null;index"`
+	TokenHash string `gorm:"size:64;uniqueIndex;not null"`
+	Purpose   string `gorm:"not null"`
+	// Email is the address a verify_email link confirms: the account's own,
+	// or its pending one (Account.PendingEmail). A link confirms nothing
+	// else, so a link sent to an earlier address cannot confirm a new one.
+	Email     string    `gorm:"not null;default:''"`
 	ExpiresAt time.Time `gorm:"not null;index"`
 	UsedAt    *time.Time
 	CreatedAt time.Time

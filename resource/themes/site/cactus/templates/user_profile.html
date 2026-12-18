@@ -3,28 +3,35 @@
 {{template "site/header" .}}
 {{template "site/menu" .}}
 <main id="main-content" class="public-profile" data-testid="public-profile">
-  <div class="public-profile-toolbar">
-    <a href="/readers/" class="public-profile-back" data-testid="profile-reader-circle">{{.Tr.T "reader_circle"}}</a>
-    {{if and .Account (eq .Account.ID .Data.profile.ID)}}<a class="public-profile-edit" href="/account" data-testid="profile-edit-link">{{.Tr.T "edit_profile"}}</a>{{end}}
-  </div>
-  <header class="public-profile-header">
-    <img class="public-profile-avatar" src="{{generatedAvatarURL .Data.profile.ID}}" alt="" width="48" height="48" data-testid="profile-avatar">
-    <div class="public-profile-intro">
-      <p class="public-profile-eyebrow">{{.Tr.T "public_profile"}}</p>
-      <div class="public-profile-name"><h1 class="page-title">{{.Data.profile.Nickname}}</h1><span class="comment-role role-{{.Data.profile.Role}}">{{if eq .Data.profile.Role "admin"}}{{.Tr.T "role_admin"}}{{else if eq .Data.profile.Role "editor"}}{{.Tr.T "role_editor"}}{{else}}{{.Tr.T "role_user"}}{{end}}</span></div>
-      <p class="public-profile-joined">{{.Tr.T "joined_at"}} <time datetime="{{iso8601 .Data.profile.CreatedAt}}">{{tf .Data.profile.CreatedAt (.Tr.T "date_format")}}</time></p>
+  {{template "site/delivery_owner_notice" (dict "problems" .Data.delivery_problems "tr" .Tr)}}
+  {{/* A personal page: who, then what they say about themselves, then where
+       else to find them. The former "Reader circle" back link and "Public
+       profile" kicker were page furniture with nothing to say. */}}
+  <header class="public-profile-header h-card">
+    <img class="public-profile-avatar u-photo" src="{{generatedAvatarURL .Data.profile.ID}}" alt="" width="112" height="112" data-testid="profile-avatar">
+    <div class="public-profile-identity">
+      <h1 class="page-title p-name">{{.Data.profile.Nickname}}</h1>
+      <p class="public-profile-meta">{{if ne .Data.profile.Role "user"}}<span class="comment-role role-{{.Data.profile.Role}}">{{if eq .Data.profile.Role "admin"}}{{.Tr.T "role_admin"}}{{else if eq .Data.profile.Role "editor"}}{{.Tr.T "role_editor"}}{{end}}</span>{{end}}<span>{{.Tr.T "joined_at"}} <time datetime="{{iso8601 .Data.profile.CreatedAt}}">{{tf .Data.profile.CreatedAt (.Tr.T "date_format")}}</time></span><a href="/readers/" data-testid="profile-reader-circle">{{.Tr.T "reader_circle"}}</a>{{if and .Account (eq .Account.ID .Data.profile.ID)}}<a href="/account" data-testid="profile-edit-link">{{.Tr.T "edit_profile"}}</a>{{end}}</p>
     </div>
-    {{if .Data.profile.Bio}}<p class="public-profile-bio" data-testid="public-profile-bio">{{profileBio .Data.profile.Bio}}</p>{{end}}
   </header>
+  {{if .Data.profile.Bio}}<div class="public-profile-introduction p-note" data-testid="public-profile-bio">{{.Data.introduction_html}}</div>{{end}}
+  {{if .Data.profile_links}}<section class="public-profile-elsewhere" aria-labelledby="profile-elsewhere-title"><h2 id="profile-elsewhere-title">{{.Tr.T "profile_elsewhere"}}</h2>
+    <ul class="public-profile-links" data-testid="public-profile-links">{{range .Data.profile_links}}<li><a href="{{.}}" class="u-url" rel="me nofollow noopener" target="_blank">{{profileLinkLabel .}}</a></li>{{end}}</ul>
+  </section>{{end}}
+  {{/* Written by the site, not by the person: set apart from their bio. */}}
+  {{if .Data.fediverse_handle}}<section class="public-profile-follow" aria-labelledby="profile-follow-title"><h2 id="profile-follow-title"><i class="fa-solid fa-globe" aria-hidden="true"></i> {{.Tr.T "follow_on_fediverse"}}</h2>
+    <p>{{.Tr.T "follow_on_fediverse_hint" .Data.profile.Nickname}}</p>
+    <p class="public-profile-handle"><code data-testid="public-profile-handle">{{.Data.fediverse_handle}}</code><button type="button" data-copy-text="{{.Data.fediverse_handle}}" aria-live="polite" data-copy-failed-label="{{.Tr.T "copy_handle_manually"}}" data-copied-label="{{.Tr.T "copied"}}">{{.Tr.T "copy"}}</button></p>
+  </section>{{end}}
   {{/* Two plain lists set like the archive: a date and a line each. */}}
   <div class="public-profile-activity">
   <section id="profile-articles" aria-labelledby="profile-articles-title"><h2 id="profile-articles-title">{{.Tr.T "recent_articles"}}</h2>
     {{if .Data.articles}}<ul class="post-list public-profile-list">{{range .Data.articles}}<li class="post-item"><div class="post-title-row"><a href="/{{pathEscape .Slug}}" data-testid="public-profile-article">{{noteTitle .Title ($.Tr.T "date_format")}}</a></div><time class="post-date" datetime="{{iso8601 .CreatedAt}}" title="{{tf .CreatedAt ($.Tr.T "date_format")}}">{{tf .CreatedAt "2006-01-02"}}</time></li>{{end}}</ul>{{else}}<p class="public-profile-empty">{{.Tr.T "no_public_articles"}}</p>{{end}}
-    <nav class="list-pagination public-profile-pagination" aria-label="{{.Tr.T "recent_articles"}}">{{if .Data.articles_previous}}<a data-testid="pagination-previous" href="?articles_page={{add .Data.articles_page -1}}&amp;comments_page={{.Data.comments_page}}">{{.Tr.T "previous_page"}}</a>{{end}}{{if .Data.articles_more}}<a data-testid="pagination-next" href="?articles_page={{add .Data.articles_page 1}}&amp;comments_page={{.Data.comments_page}}">{{.Tr.T "next_page"}}</a>{{end}}</nav>
+    {{template "site/pagination" (dict "nav" .Data.articles_navigation "tr" .Tr "class" "list-pagination public-profile-pagination" "label" (.Tr.T "recent_articles"))}}
   </section>
   <section id="profile-comments" aria-labelledby="profile-comments-title"><h2 id="profile-comments-title">{{.Tr.T "recent_comments"}}</h2>
-    {{if .Data.comments}}<ul class="post-list public-profile-list public-profile-replies">{{range .Data.comments}}<li class="post-item"><div class="post-title-row"><p data-testid="public-profile-comment">{{.Content}}</p><span class="public-profile-reply-source">{{$.Tr.T "comment_on"}} <a href="/{{pathEscape .Article.Slug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="public-profile-comment-article">{{noteTitle .Article.Title ($.Tr.T "date_format")}}</a></span></div><time class="post-date" datetime="{{iso8601 .CreatedAt}}" title="{{tf .CreatedAt ($.Tr.T "date_format")}}">{{tf .CreatedAt "2006-01-02"}}</time></li>{{end}}</ul>{{else}}<p class="public-profile-empty">{{.Tr.T "no_public_comments"}}</p>{{end}}
-    <nav class="list-pagination public-profile-pagination" aria-label="{{.Tr.T "recent_comments"}}">{{if .Data.comments_previous}}<a data-testid="pagination-previous" href="?articles_page={{.Data.articles_page}}&amp;comments_page={{add .Data.comments_page -1}}">{{.Tr.T "previous_page"}}</a>{{end}}{{if .Data.comments_more}}<a data-testid="pagination-next" href="?articles_page={{.Data.articles_page}}&amp;comments_page={{add .Data.comments_page 1}}">{{.Tr.T "next_page"}}</a>{{end}}</nav>
+    {{if .Data.comments}}<ul class="post-list public-profile-list public-profile-replies">{{range .Data.comments}}<li class="post-item"><div class="post-title-row"><p data-testid="public-profile-comment">{{clip (commentText .Content .Markdown) 300}}</p><span class="public-profile-reply-source">{{if .Article}}{{$.Tr.T "comment_on"}} <a href="/{{pathEscape .Article.Slug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="public-profile-comment-article">{{noteTitle .Article.Title ($.Tr.T "date_format")}}</a>{{else if .RemotePost}}{{$.Tr.T "replied_to"}} <a href="/replies/{{.ID}}" data-testid="public-profile-reply-link">{{.RemotePost.AuthorName}}</a>{{end}}</span></div><time class="post-date" datetime="{{iso8601 .CreatedAt}}" title="{{tf .CreatedAt ($.Tr.T "date_format")}}">{{tf .CreatedAt "2006-01-02"}}</time></li>{{end}}</ul>{{else}}<p class="public-profile-empty">{{.Tr.T "no_public_comments"}}</p>{{end}}
+    {{template "site/pagination" (dict "nav" .Data.comments_navigation "tr" .Tr "class" "list-pagination public-profile-pagination" "label" (.Tr.T "recent_comments"))}}
   </section>
   </div>
 </main>

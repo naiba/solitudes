@@ -15,8 +15,8 @@
          changes the layout. Keep it before the theme styles in source order. */}}
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css"></noscript>
-    <link rel="stylesheet" href="/static/site/folio/css/style.css?v=2.2.7">
-    <link rel="stylesheet" href="/static/site/folio/css/editorial.css?v=2.2.7">
+    <link rel="stylesheet" href="/static/site/folio/css/style.css?v=2.3.0">
+    <link rel="stylesheet" href="/static/site/folio/css/editorial.css?v=2.3.0">
     <link rel="preconnect" href="https://fonts.googleapis.cn" crossorigin>
     <link rel="preconnect" href="https://fonts.gstatic.cn" crossorigin>
     {{/* Web fonts must not block first paint: a CSS @import held rendering until
@@ -54,7 +54,7 @@
     {{if eq .OgType "article"}}
     <meta property="article:published_time" content="{{iso8601 .Data.article.CreatedAt}}">
     <meta property="article:modified_time" content="{{iso8601 .Data.article.UpdatedAt}}">
-    {{if .Data.article.Author.ID}}<meta property="article:author" content="https://{{.Conf.Site.Domain}}/users/{{.Data.article.Author.ID}}">{{end}}
+    {{if .Data.article.Author.ID}}<meta property="article:author" content="https://{{.Conf.Site.Domain}}{{profilePath .Data.article.Author}}">{{end}}
     {{range .Data.article.Tags}}<meta property="article:tag" content="{{.}}">
     {{end}}{{end}}
     <meta name="twitter:card" content="summary_large_image">
@@ -64,8 +64,19 @@
     {{else}}<meta name="twitter:image" content="https://{{.Conf.Site.Domain}}/logo.png">{{end}}
     <!-- Dark mode: apply saved theme preference before paint to avoid flash -->
     <script>
+        // The visitor's choice, kept for the session when storage is
+        // blocked (privacy settings, some private windows): read or written
+        // unguarded, it threw there, the saved palette was never applied
+        // and the theme button did nothing.
+        var solitudesThemeChoice = (function () {
+            try { return localStorage.getItem('solitudes_theme') || 'auto'; } catch (_) { return 'auto'; }
+        })();
+        function storeSolitudesThemeChoice(value) {
+            solitudesThemeChoice = value;
+            try { localStorage.setItem('solitudes_theme', value); } catch (_) { /* Session-only when storage is blocked. */ }
+        }
         (function(){
-            var t = localStorage.getItem('solitudes_theme') || 'auto';
+            var t = solitudesThemeChoice;
             if (t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
                 document.documentElement.classList.add('dark');
             }
@@ -75,9 +86,9 @@
             }
         })();
         window.toggleTheme = function() {
-            var current = localStorage.getItem('solitudes_theme') || 'auto';
+            var current = solitudesThemeChoice;
             var next = current === 'auto' ? 'dark' : (current === 'dark' ? 'light' : 'auto');
-            localStorage.setItem('solitudes_theme', next);
+            storeSolitudesThemeChoice(next);
             if (next === 'dark' || (next === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
                 document.documentElement.classList.add('dark');
             } else {
@@ -92,7 +103,7 @@
             window.updateThemeIcons();
         };
         window.updateThemeIcons = function() {
-            var current = localStorage.getItem('solitudes_theme') || 'auto';
+            var current = solitudesThemeChoice;
             var icons = document.querySelectorAll('.theme-icon');
             icons.forEach(function(el) {
                 el.querySelector('.icon-auto').style.display = current === 'auto' ? 'inline' : 'none';
@@ -112,11 +123,14 @@
             });
         };
     </script>
-    <link rel="stylesheet" href="/static/site/folio/css/reading.css?v=2.2.7">
-    <link rel="stylesheet" href="/static/site/folio/css/layout.css?v=2.2.7">
-    <link rel="stylesheet" href="/static/site/folio/css/community.css?v=2.2.7">
-    <link rel="stylesheet" href="/static/site/folio/css/signature.css?v=2.2.7">
-    {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/folio/css/compare.css?v=2.2.7">{{end}}
+    <link rel="stylesheet" href="/static/site/folio/css/reading.css?v=2.3.0">
+    <link rel="stylesheet" href="/static/site/folio/css/layout.css?v=comments-closed">
+    <link rel="stylesheet" href="/static/site/folio/css/community.css?v=private-conversation-rules">
+    <link rel="stylesheet" href="/static/site/folio/css/signature.css?v=2.3.0">
+    {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/folio/css/compare.css?v=2.3.0">{{end}}
+    {{/* Other sites discover where to send replies (W3C Webmention). The
+         article handler also sends this as an HTTP Link header. */}}
+    {{if .Data.webmention_endpoint}}<link rel="webmention" href="{{.Data.webmention_endpoint}}">{{end}}
 </head>
 
 <body class="folio-page">
@@ -125,7 +139,9 @@
     {{if ne .Path "/"}}
     {{if not .Noindex}}
     {{/* Only known current pages qualify: a home-only BreadcrumbList is invalid. */}}
-    {{$profilePage := and .Data.profile (eq .Path (printf "/users/%s" .Data.profile.ID))}}
+    {{/* Compare with profilePath: a check against /users/ID missed every
+         page opened at /@username, which then had no breadcrumb. */}}
+    {{$profilePage := and .Data.profile (eq .Path (profilePath .Data.profile))}}
     {{if .Data.article}}
     {{/* html/template escapes JSON strings; manual escaping would double-encode names. */}}
 <script type="application/ld+json">
@@ -212,7 +228,7 @@
           "@type": "ListItem",
           "position": 2,
           "name": "{{.Data.profile.Nickname}}",
-          "item": "https://{{.Conf.Site.Domain}}/users/{{.Data.profile.ID}}"
+          "item": "https://{{.Conf.Site.Domain}}{{profilePath .Data.profile}}"
         }{{end}}
       ]
     }
@@ -224,6 +240,8 @@
     <!-- Site header / navigation -->
     {{/* On the front page the masthead right below carries the title; printing
          it twice within a hundred pixels read as a mistake. */}}
+    {{/* Counted once for the page: the desktop and the mobile menus both show it, and each counted it again. */}}
+    {{$privateUnread := 0}}{{if and .Account .Account.Role.CanPublish}}{{$privateUnread = privateUnread .Account .Data.private_unread}}{{end}}
     <header class="folio-header{{if eq .Path "/"}} folio-header-home{{end}}">
         <div class="folio-container">
             <div class="folio-header-inner">
@@ -234,6 +252,7 @@
                         <li><a href="{{.link}}" {{if .black}}target="_blank" rel="noopener noreferrer"{{end}} {{if and .icon (not .name)}}aria-label="{{.link}}" title="{{.link}}"{{end}}{{if or (eq .link $.Path) (eq (printf "%s/" .link) $.Path)}} aria-current="page"{{end}}>{{if .icon}}<i class="{{.icon}}"></i> {{end}}{{.name}}</a></li>
                         {{end}}
                         <li><a href="/readers/" data-testid="site-reader-circle-nav"{{if eq .Path "/readers/"}} aria-current="page"{{end}}>{{.Tr.T "reader_circle"}}</a></li>
+                        {{if and .Account .Account.Role.CanPublish}}<li><a href="/following" data-testid="site-following-nav"{{if hasPrefix .Path "/following"}} aria-current="page"{{end}}>{{.Tr.T "following_nav"}}{{with $privateUnread}} <span class="following-unread" data-testid="site-private-unread" aria-label="{{$.Tr.T "following_unread" (printf "%d" .)}}">{{.}}</span>{{end}}</a></li>{{end}}
                         <li><a href="{{if .Account}}/account{{else}}/login{{end}}" data-testid="site-account-nav"{{if or (eq .Path "/account") (eq .Path "/login")}} aria-current="page"{{end}}>{{if .Account}}{{.Tr.T "my_account"}}{{else}}{{.Tr.T "sign_in"}}{{end}}</a></li>
                         {{/* The front page has the search field in its nameplate and the search page is the search. */}}
                         {{if and (ne .Path "/") (ne .Path "/search/")}}<li><a class="nav-search" href="/search/" aria-label="{{.Tr.T "search"}}" title="{{.Tr.T "search"}}" data-testid="site-search-nav"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></a></li>{{end}}
@@ -269,6 +288,7 @@
                 <li><a href="{{.link}}" {{if .black}}target="_blank" rel="noopener noreferrer"{{end}}>{{if .icon}}<i class="{{.icon}}"></i> {{end}}{{.name}}</a></li>
                 {{end}}
                 <li><a href="/readers/" data-testid="site-reader-circle-nav-mobile">{{.Tr.T "reader_circle"}}</a></li>
+                {{if and .Account .Account.Role.CanPublish}}<li><a href="/following" data-testid="site-following-nav-mobile">{{.Tr.T "following_nav"}}{{with $privateUnread}} <span class="following-unread" data-testid="site-private-unread-mobile" aria-label="{{$.Tr.T "following_unread" (printf "%d" .)}}">{{.}}</span>{{end}}</a></li>{{end}}
                 <li><a href="{{if .Account}}/account{{else}}/login{{end}}" data-testid="site-account-nav-mobile">{{if .Account}}{{.Tr.T "my_account"}}{{else}}{{.Tr.T "sign_in"}}{{end}}</a></li>
                 <li><a href="/search/" data-testid="site-search-nav-mobile">{{.Tr.T "search"}}</a></li>
                 <li>

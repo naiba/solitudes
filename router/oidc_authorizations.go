@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -15,8 +16,10 @@ import (
 	"github.com/naiba/solitudes/internal/model"
 )
 
-// Consent, issuance, revocation, disable and deletion take this lock first.
-// A cached client/request cannot issue credentials after its revocation wins.
+// Consent, issuance, revocation, disable and deletion take this lock before
+// the client's requests and grants, and after the accounts they write (see
+// lockOIDCAccounts and the lock order in prepared_state.go). A cached
+// client/request cannot issue credentials after its revocation wins.
 func lockOIDCClient(tx *gorm.DB, id string, activeOnly bool) (*model.OIDCClient, error) {
 	var client model.OIDCClient
 	query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id)
@@ -27,6 +30,31 @@ func lockOIDCClient(tx *gorm.DB, id string, activeOnly bool) (*model.OIDCClient,
 		return nil, err
 	}
 	return &client, nil
+}
+
+// lockOIDCAccounts locks, before the client, the accounts an OIDC
+// transaction will write a reference to: the browser's signed-in account
+// and the given ids. FOR KEY SHARE is the lock the foreign keys take
+// anyway, and it waits for a ban (moderateAccount locks the account FOR
+// UPDATE). Taken after the client, a consent waited for the account a ban
+// held while the ban waited to delete the request the consent held, and
+// PostgreSQL aborted one of them (40P01).
+func lockOIDCAccounts(tx *gorm.DB, browser oidcBrowserIdentity, ids ...string) error {
+	if browser.sessionHash != "" {
+		var session model.LoginSession
+		err := tx.Select("account_id").Where("token_hash = ?", browser.sessionHash).Take(&session).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		ids = append(ids, session.AccountID)
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return id == "" })
+	if len(ids) == 0 {
+		return nil
+	}
+	slices.Sort(ids)
+	var locked []model.Account
+	return tx.Clauses(clause.Locking{Strength: "KEY SHARE"}).Select("id").Where("id IN ?", slices.Compact(ids)).Order("id").Find(&locked).Error
 }
 
 func deleteOIDCCredentials(tx *gorm.DB, clientID, accountID string) error {
@@ -51,15 +79,19 @@ type oidcAuthorization struct {
 	HomepageURL string
 	OwnerID     string
 	OwnerName   string
-	Scopes      string
-	ScopeList   []string `gorm:"-"`
+	// OwnerPath is the owner's public page (see profilePath).
+	OwnerPath       string `gorm:"-"`
+	OwnerUsername   *string
+	OwnerDisabledAt *time.Time
+	Scopes          string
+	ScopeList       []string `gorm:"-"`
 }
 
 func authorizedApplicationsQuery(db *gorm.DB, accountID string) *gorm.DB {
 	// Consent outlives credentials: expiry, cleanup and logout must not hide
 	// applications or narrow the cumulative permissions the user can revoke.
 	return db.Table("o_id_c_consents AS consent").
-		Select("consent.client_id, consent.scopes, c.name, c.description, c.homepage_url, c.owner_id, a.nickname AS owner_name").
+		Select("consent.client_id, consent.scopes, c.name, c.description, c.homepage_url, c.owner_id, a.nickname AS owner_name, a.username AS owner_username, a.disabled_at AS owner_disabled_at").
 		Joins("JOIN o_id_c_clients c ON c.id = consent.client_id AND c.disabled_at IS NULL").
 		Joins("LEFT JOIN accounts a ON a.id = c.owner_id").
 		Where("consent.account_id = ?", accountID).Order("c.name ASC, c.id ASC")
@@ -76,11 +108,17 @@ func authorizedApplicationsPage(writer http.ResponseWriter, httpRequest *http.Re
 	if err != nil {
 		return err
 	}
-	more := len(applications) > 20
-	if more {
+	if len(applications) > 20 {
 		applications = applications[:20]
 	}
+	var total int64
+	if err := solitudes.System.DB.WithContext(httpRequest.Context()).Table("(?) AS authorized", authorizedApplicationsQuery(solitudes.System.DB, currentAccount(writer, httpRequest).ID)).Count(&total).Error; err != nil {
+		return err
+	}
 	for i := range applications {
+		if applications[i].OwnerID != "" {
+			applications[i].OwnerPath = profilePath(&model.Account{ID: applications[i].OwnerID, Username: applications[i].OwnerUsername, DisabledAt: applications[i].OwnerDisabledAt})
+		}
 		unique := make(map[string]bool)
 		for _, scope := range strings.Fields(applications[i].Scopes) {
 			if !unique[scope] {
@@ -96,7 +134,7 @@ func authorizedApplicationsPage(writer http.ResponseWriter, httpRequest *http.Re
 	writer.Header().Set("Cache-Control", "private, no-store")
 	return renderPage(writer, httpRequest, http.StatusOK, "site/account_authorizations", injectSiteData(writer, httpRequest, viewData{
 		"title": "Authorized applications", "noindex": true, "authorizations": applications,
-		"revoked": queryValue(httpRequest, "revoked") == "1", "navigation": pageNavigationFor(writer, httpRequest, "page", page, more, "authorizations"),
+		"revoked": queryValue(httpRequest, "revoked") == "1", "navigation": countedNavigation(writer, httpRequest, "page", page, total, 20, "authorizations"),
 	}))
 }
 
@@ -176,12 +214,14 @@ func deleteOIDCClient(writer http.ResponseWriter, httpRequest *http.Request) err
 }
 
 func lockOIDCTokenRequest(ctx context.Context, tx *gorm.DB, request interface{ GetSubject() string }, clientID string) error {
-	if _, err := lockOIDCClient(tx.WithContext(ctx), clientID, true); err != nil {
+	// A cached authorization or refresh request must not mint tokens after a ban.
+	// The account is locked before the client (see lockOIDCAccounts): FOR KEY
+	// SHARE still waits for a ban, which locks the account FOR UPDATE.
+	var account model.Account
+	if err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "KEY SHARE"}).Where("id = ? AND disabled_at IS NULL AND email_verified_at IS NOT NULL", request.GetSubject()).Take(&account).Error; err != nil {
 		return err
 	}
-	// A cached authorization or refresh request must not mint tokens after a ban.
-	var account model.Account
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND disabled_at IS NULL AND email_verified_at IS NOT NULL", request.GetSubject()).Take(&account).Error; err != nil {
+	if _, err := lockOIDCClient(tx.WithContext(ctx), clientID, true); err != nil {
 		return err
 	}
 	if auth, ok := request.(*oidcAuthRequest); ok {

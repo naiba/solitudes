@@ -39,6 +39,13 @@ jobs:
         run: go test -p 2 ./...
       - name: Go tests, including PostgreSQL authorization and OIDC integration
         run: go test -p 2 -tags postgres_test ./...
+      # Federates with a real GoToSocial server over HTTPS; see e2e/fediverse/README.md.
+      - name: Fediverse interoperability with GoToSocial
+        run: |
+          echo '127.0.0.1 blog.test gts.test' | sudo tee -a /etc/hosts
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+          export GOTOSOCIAL_BIN="$(e2e/fediverse/install-gotosocial.sh)"
+          go test -tags 'fediverse_interop postgres_test' ./router -run TestFediverseInteropWithGoToSocial -count=1 -v -timeout 10m
       - uses: oven-sh/setup-bun@v2
       - name: Install browser test dependencies
         working-directory: e2e
@@ -47,9 +54,9 @@ jobs:
           bunx playwright install --with-deps chromium
       - name: Typecheck browser tests
         run: e2e/node_modules/.bin/tsc --noEmit -p e2e/tsconfig.json
-      - name: Article image viewer and redirect management interactions
+      - name: Article image viewer, redirect management and leaving-site page interactions
         working-directory: e2e
-        run: bunx playwright test article-images.spec.ts redirect-management.spec.ts
+        run: bunx playwright test recipient-picker.spec.ts article-images.spec.ts redirect-management.spec.ts site-redirect.spec.ts
       - name: Site-theme and default-admin Chromium browser matrix
         run: go test -p 2 -tags 'e2e postgres_test' ./router -run TestBrowserThemeMatrix -count=1 -v -timeout 20m
       - name: Upload browser failure diagnostics

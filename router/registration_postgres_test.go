@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -28,6 +30,7 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/notify"
 )
 
 func newPostgresIdentityTestDB(t testing.TB) *gorm.DB {
@@ -40,6 +43,7 @@ func newPostgresIdentityTestDB(t testing.TB) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
+	model.KeepTextValid(db)
 	sqlDB, err := db.DB()
 	if err != nil {
 		t.Fatal(err)
@@ -97,6 +101,11 @@ func startMailCatcher(t *testing.T) (int, <-chan string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The catcher is local: dial it directly instead of through the
+	// outgoing proxy the site uses for real mail servers.
+	previousDial := notify.DialSMTP
+	notify.DialSMTP = (&net.Dialer{}).DialContext
+	t.Cleanup(func() { notify.DialSMTP = previousDial })
 	messages := make(chan string, 32)
 	var workers sync.WaitGroup
 	workers.Add(1)
@@ -162,11 +171,11 @@ func TestPostgresRegistrationSMTPAndVerifiedLogin(t *testing.T) {
 	t.Cleanup(func() { solitudes.System = previous })
 	config := &model.Config{}
 	config.Site.Domain = "localhost:8080"
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: config}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(config)
 	port, messages := startMailCatcher(t)
-	solitudes.System.Config.Email.Host = "127.0.0.1"
-	solitudes.System.Config.Email.Port = port
-	solitudes.System.Config.Email.User = "test@localhost"
+	solitudes.System.Config().Email.Host = "127.0.0.1"
+	solitudes.System.Config().Email.Port = port
+	solitudes.System.Config().Email.User = "test@localhost"
 	t.Setenv("SOLITUDES_E2E", "1")
 	app := newTestRouter()
 	app.Use(auth, csrfGuard)
@@ -188,6 +197,19 @@ func TestPostgresRegistrationSMTPAndVerifiedLogin(t *testing.T) {
 	}
 	fields := url.Values{"email": {"reader@example.com"}, "nickname": {"Reader"},
 		"password": {"some-long-password"}, "captcha": {"test"}, "captchaId": {"test"}}
+	blocked := post("/register", fields)
+	blocked.Body.Close()
+	var total int64
+	if err := db.Model(&model.Account{}).Count(&total).Error; err != nil || total != 0 || blocked.StatusCode != 503 || emailSendingConfigured() {
+		t.Fatalf("no proxy %d, %d accounts %v", blocked.StatusCode, total, err)
+	}
+	invalidAccountTestProxy(t)
+	blocked = post("/register", fields)
+	blocked.Body.Close()
+	if err := db.Raw("SELECT (SELECT count(*) FROM accounts)+(SELECT count(*) FROM email_actions)").Row().Scan(&total); err != nil || total != 0 || blocked.StatusCode != 503 {
+		t.Fatal(total, blocked.StatusCode, err)
+	}
+	configureAccountTestProxy(t, config, "http://proxy.example:8080")
 	resp := post("/register", fields)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusAccepted {
@@ -227,6 +249,25 @@ func TestPostgresRegistrationSMTPAndVerifiedLogin(t *testing.T) {
 	if err := db.Take(&action, "purpose = ?", "verify_email").Error; err != nil || action.TokenHash == parsed.Query().Get("token") {
 		t.Fatalf("verification token persisted in plaintext: %v", err)
 	}
+	failInserts(t, db, "audit_events")
+	failed, err := testRequest(app, httptest.NewRequest(http.MethodGet, parsed.RequestURI(), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed.Body.Close()
+	if failed.StatusCode != 500 {
+		t.Errorf("audit failure: status %d", failed.StatusCode)
+	}
+	var rolledBack model.Account
+	if err := db.Take(&rolledBack, "id=?", action.AccountID).Error; err != nil || rolledBack.EmailVerifiedAt != nil {
+		t.Fatalf("verification leaked: %v %v", rolledBack.EmailVerifiedAt, err)
+	}
+	if err := db.Take(&action).Error; err != nil || action.UsedAt != nil {
+		t.Fatalf("token spent: %v %v", action.UsedAt, err)
+	}
+	if err := db.Callback().Create().Remove("test:fail-inserts-audit_events"); err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest(http.MethodGet, parsed.RequestURI(), nil)
 	resp, err = testRequest(app, req)
 	if err != nil {
@@ -253,11 +294,46 @@ func TestPostgresRegistrationSMTPAndVerifiedLogin(t *testing.T) {
 	if err := db.Take(&account, "email = ?", "reader@example.com").Error; err != nil || account.EmailVerifiedAt == nil || account.Role != model.RoleUser || account.DirectoryHidden {
 		t.Fatalf("registered account: %+v %v", account, err)
 	}
+
+	// An address another account waits to confirm is taken: registered
+	// by someone who knew it, the other account's confirmation was refused
+	// for good. And it does not sign that account in before it is
+	// confirmed.
+	hash, err := bcrypt.GenerateFromPassword([]byte("another-long-password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified := time.Now()
+	waiting := model.Account{Email: "waiting@example.com", PendingEmail: "pending@example.com", Nickname: "Waiting", PasswordHash: string(hash),
+		Role: model.RoleUser, EmailVerifiedAt: &verified}
+	if err := db.Create(&waiting).Error; err != nil {
+		t.Fatal(err)
+	}
+	taken := url.Values{"email": {"pending@example.com"}, "nickname": {"Squatter"}, "password": {"some-long-password"}, "captcha": {"test"}, "captchaId": {"test"}}
+	resp = post("/register", taken)
+	resp.Body.Close()
+	var squatters int64
+	if err := db.Model(&model.Account{}).Where("email = ?", "pending@example.com").Count(&squatters).Error; err != nil {
+		t.Errorf("query: %v", err)
+	}
+	if resp.StatusCode != http.StatusConflict || squatters != 0 {
+		t.Fatalf("registering an address another account waits to confirm: %d, %d accounts", resp.StatusCode, squatters)
+	}
+	resp = post("/login", url.Values{"email": {"pending@example.com"}, "password": {"another-long-password"}, "captcha": {"test"}, "captchaId": {"test"}})
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusFound || len(resp.Cookies()) != 0 {
+		t.Fatalf("signed in with an address not confirmed yet: %d", resp.StatusCode)
+	}
+	resp = post("/login", url.Values{"email": {"waiting@example.com"}, "password": {"another-long-password"}, "captcha": {"test"}, "captchaId": {"test"}})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("signing in with the confirmed address while another waits: %d", resp.StatusCode)
+	}
 }
 
 func TestPostgresEditorCannotAlterAnotherAuthorsArticle(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}); err != nil {
 		t.Fatal(err)
 	}
 	search, err := bleve.NewMemOnly(bleve.NewIndexMapping())
@@ -269,7 +345,7 @@ func TestPostgresEditorCannotAlterAnotherAuthorsArticle(t *testing.T) {
 	t.Cleanup(func() { solitudes.System = previous })
 	config := &model.Config{}
 	config.Site.Domain = "localhost:8080"
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: config, Search: search}
+	solitudes.System = (&solitudes.SysVariable{DB: db, Search: search}).WithConfig(config)
 	now := time.Now()
 	accounts := []model.Account{
 		{Email: "admin@example.com", Nickname: "Admin", Role: model.RoleAdmin, EmailVerifiedAt: &now},
@@ -440,7 +516,7 @@ func TestPostgresOIDCClientOwnersCannotDisableOtherApplications(t *testing.T) {
 	previous := solitudes.System
 	t.Cleanup(func() { solitudes.System = previous })
 	config := &model.Config{}
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: config}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(config)
 	now := time.Now()
 	accounts := []model.Account{
 		{Email: "app-owner@example.com", Nickname: "Owner", Role: model.RoleUser, EmailVerifiedAt: &now},
@@ -536,7 +612,7 @@ func TestPostgresOIDCProviderAuthorizationAndTokenRotation(t *testing.T) {
 	t.Cleanup(func() { solitudes.System = previous })
 	config := &model.Config{}
 	config.Site.Domain = "localhost:8080"
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: config}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(config)
 	now := time.Now()
 	account := model.Account{Email: "oidc-user@example.com", Nickname: "OIDC user", Role: model.RoleUser, EmailVerifiedAt: &now}
 	if err := db.Create(&account).Error; err != nil {
@@ -829,12 +905,12 @@ func TestPostgresOIDCProviderAuthorizationAndTokenRotation(t *testing.T) {
 
 func TestPostgresSiblingArticleQueriesDoNotShareConditions(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}); err != nil {
 		t.Fatal(err)
 	}
 	previous := solitudes.System
 	t.Cleanup(func() { solitudes.System = previous })
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: &model.Config{}}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(&model.Config{})
 	base := time.Now().Add(-time.Hour)
 	var posts [3]model.Article
 	for i := range posts {
@@ -852,12 +928,12 @@ func TestPostgresSiblingArticleQueriesDoNotShareConditions(t *testing.T) {
 
 func TestPostgresSiblingArticlesStayWithinTheirKind(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}); err != nil {
 		t.Fatal(err)
 	}
 	previous := solitudes.System
 	t.Cleanup(func() { solitudes.System = previous })
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: &model.Config{}}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(&model.Config{})
 	base := time.Now().Add(-time.Hour)
 	// In order of publication: an article, a note, an article, a note. Notes
 	// ("Topic") are titled with their timestamp and are not listed as articles.

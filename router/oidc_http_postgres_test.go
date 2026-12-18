@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -30,7 +32,7 @@ func TestPostgresOIDCHTTPStandardClient(t *testing.T) {
 	app := newTestRouter()
 	server := httptest.NewServer(app)
 	t.Cleanup(server.Close)
-	solitudes.System.Config.Site.Domain = strings.TrimPrefix(server.URL, "http://")
+	solitudes.System.Config().Site.Domain = strings.TrimPrefix(server.URL, "http://")
 	provider, err := newOIDCProvider()
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +166,7 @@ func TestPostgresOIDCHTTPRevocationTokenHintsAndIsolation(t *testing.T) {
 	app := newTestRouter()
 	server := httptest.NewServer(app)
 	t.Cleanup(server.Close)
-	solitudes.System.Config.Site.Domain = strings.TrimPrefix(server.URL, "http://")
+	solitudes.System.Config().Site.Domain = strings.TrimPrefix(server.URL, "http://")
 	provider, err := newOIDCProvider()
 	if err != nil {
 		t.Fatal(err)
@@ -337,6 +339,31 @@ func TestPostgresOIDCHTTPRevocationTokenHintsAndIsolation(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A deleted or unknown application must be refused as invalid_client (RFC 6749
+// section 5.2, HTTP 401). The client lookup once returned gorm's "record not
+// found", which the provider reported as a 500 server_error.
+func TestPostgresOIDCHTTPUnknownClientIsInvalidClient(t *testing.T) {
+	f := newConsentFixture(t)
+	server := httptest.NewServer(f.app)
+	defer server.Close()
+	form := url.Values{"grant_type": {"refresh_token"}, "client_id": {"00000000-0000-4000-8000-000000000000"}, "refresh_token": {"not-a-token"}}
+	response, err := server.Client().PostForm(server.URL+"/oauth/token", form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var body struct {
+		Error       string `json:"error"`
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusUnauthorized || body.Error != "invalid_client" || body.AccessToken != "" {
+		t.Fatalf("unknown client: status %d, error %q, access token issued %v", response.StatusCode, body.Error, body.AccessToken != "")
 	}
 }
 

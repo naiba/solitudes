@@ -7,6 +7,21 @@ import (
 	"gorm.io/gorm"
 )
 
+// Recipient IDs can exceed a GIN key. Index ordinary lists and keep
+// oversized lists in a separate partial index for exact fallback checks.
+const (
+	PrivateRecipientsSQL = "direct_to || ' ' || private_to"
+	PostRecipientsSQL    = "addressees"
+)
+
+// RecipientMatchSQL matches whole actor IDs and mirrors the partial indexes.
+// Use ANY for oversized lists so PostgreSQL cannot factor a shared array
+// predicate out of both branches and bypass the partial indexes.
+func RecipientMatchSQL(list, actor string) string {
+	match := "string_to_array(" + list + ",' ') @> ARRAY[(" + actor + ")]::text[]"
+	return "((octet_length(" + list + ")<=2400 AND " + match + ") OR (octet_length(" + list + ")>2400 AND (" + actor + ")=ANY(string_to_array(" + list + ",' '))))"
+}
+
 // MigrateDatabasePolicy is an explicit, repeatable PostgreSQL migration run
 // after AutoMigrate. Never deduplicate or discard
 // conflicting user data to make a constraint succeed: abort startup instead.
@@ -35,6 +50,7 @@ func MigrateDatabasePolicy(db *gorm.DB) error {
 			{"passkeys", "passkey_account", "FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE"},
 			{"passkey_ceremonies", "ceremony_account", "FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE"},
 			{"o_auth_attempts", "oauth_attempt_account", "FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE"},
+			{"form_submissions", "form_submission_account", "FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE"},
 			{"o_id_c_clients", "client_owner", "FOREIGN KEY (owner_id) REFERENCES accounts(id) ON DELETE RESTRICT"},
 			{"o_id_c_consents", "consent_account", "FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE"},
 			{"o_id_c_consents", "consent_client", "FOREIGN KEY (client_id) REFERENCES o_id_c_clients(id) ON DELETE CASCADE"},
@@ -56,10 +72,47 @@ func MigrateDatabasePolicy(db *gorm.DB) error {
 				}
 			}
 		}
+		if err := bindVerificationLinksToTheirAddress(tx); err != nil {
+			return err
+		}
+		if err := normalizeProfileLineBreaks(tx); err != nil {
+			return err
+		}
 		for _, ddl := range []string{
 			`CREATE INDEX IF NOT EXISTS idx_articles_author_page ON articles (author_id, created_at DESC, id DESC)`,
 			`CREATE INDEX IF NOT EXISTS idx_articles_page ON articles (created_at DESC, id DESC)`,
 			`CREATE INDEX IF NOT EXISTS idx_comments_thread_page ON comments (article_id, reply_to, created_at DESC, id DESC) WHERE is_spam = false`,
+			// Members' replies to other sites and private messages are few
+			// among the comments: counted for the comment review and each
+			// member's sending quota, they were found by reading every
+			// comment.
+			`CREATE INDEX IF NOT EXISTS idx_comments_conversations ON comments (account_id, created_at) WHERE remote_post_id IS NOT NULL OR direct_to <> ''`,
+			// The reading page checks every post its follows brought for
+			// being kept (not deleted) and for its audience, and the
+			// following list counts each source's kept posts: from this
+			// index, without reading the posts. (A hold is the recipient's,
+			// see RemotePostRecipient.HeldAsSpam.)
+			`CREATE INDEX IF NOT EXISTS idx_remote_posts_listed ON remote_posts (id) INCLUDE (visibility) WHERE deleted_at IS NULL`,
+			// A post arriving from the fediverse looks for its feed entry by
+			// address, and a feed entry for its fediverse copy: without an
+			// index every arriving post read the whole table. Hash, as an
+			// address is the sender's and has no length a btree entry fits.
+			`CREATE INDEX IF NOT EXISTS idx_remote_posts_url ON remote_posts USING hash (url)`,
+			// Removing content checks whether its pictures are still shown
+			// elsewhere before dropping their cached copies; these columns
+			// were read in full for every picture. Hash, as the addresses
+			// are other sites'; partial, as most rows have none.
+			`CREATE INDEX IF NOT EXISTS idx_comments_remote_avatar ON comments USING hash (remote_avatar) WHERE remote_avatar <> ''`,
+			`CREATE INDEX IF NOT EXISTS idx_remote_posts_author_icon ON remote_posts USING hash (author_icon) WHERE author_icon <> ''`,
+			`CREATE INDEX IF NOT EXISTS idx_webmentions_author_photo ON webmentions USING hash (author_photo) WHERE author_photo <> ''`,
+			// A deleted remote account is looked up by its address in the
+			// replies it left: the whole table was read on every deletion
+			// broadcast. (Its follows: see FediverseFollower.ActorID.)
+			`CREATE INDEX IF NOT EXISTS idx_comments_remote_author_url ON comments USING hash (remote_author_url) WHERE remote_author_url <> ''`,
+			`CREATE INDEX IF NOT EXISTS idx_comment_recipients ON comments USING gin (string_to_array(direct_to||' '||private_to,' ')) WHERE private AND octet_length(direct_to||' '||private_to)<=2400`,
+			`CREATE INDEX IF NOT EXISTS idx_long_comment_recipients ON comments (id) WHERE private AND octet_length(direct_to||' '||private_to)>2400`,
+			`CREATE INDEX IF NOT EXISTS idx_post_recipients ON remote_posts USING gin (string_to_array(addressees,' ')) WHERE addressees<>'' AND octet_length(addressees)<=2400`,
+			`CREATE INDEX IF NOT EXISTS idx_long_post_recipients ON remote_posts (id) WHERE addressees<>'' AND octet_length(addressees)>2400`,
 			`CREATE INDEX IF NOT EXISTS idx_accounts_page ON accounts (created_at DESC, id DESC)`,
 			`CREATE INDEX IF NOT EXISTS idx_clients_owner_page ON o_id_c_clients (owner_id, created_at DESC, id)`,
 			`CREATE INDEX IF NOT EXISTS idx_clients_page ON o_id_c_clients (created_at DESC, id)`,
@@ -74,8 +127,24 @@ func MigrateDatabasePolicy(db *gorm.DB) error {
 				return fmt.Errorf("database index migration: %w", err)
 			}
 		}
+		for _, name := range obsoleteIndexes {
+			if err := tx.Exec("DROP INDEX IF EXISTS " + name).Error; err != nil {
+				return fmt.Errorf("drop unused index %s: %w", name, err)
+			}
+		}
+		// article_histories.desc was never written nor read.
+		if tx.Migrator().HasColumn("article_histories", "desc") {
+			if err := tx.Exec(`ALTER TABLE article_histories DROP COLUMN "desc"`).Error; err != nil {
+				return fmt.Errorf("drop unused revision column: %w", err)
+			}
+		}
 		return nil
 	})
+}
+
+// obsoleteIndexes are dropped from databases created before they went.
+var obsoleteIndexes = []string{
+	"idx_email", "idx_nickname_email", "idx_feed_visits_ip",
 }
 
 func currentDatabaseSchema(db *gorm.DB) (string, error) {

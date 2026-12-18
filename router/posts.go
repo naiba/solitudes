@@ -16,6 +16,7 @@ import (
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/siteurl"
 	"github.com/naiba/solitudes/pkg/translator"
+	"gorm.io/gorm"
 )
 
 const maxTagLength = 255
@@ -84,7 +85,7 @@ func book(writer http.ResponseWriter, httpRequest *http.Request) error {
 	}
 	var articles []model.Article
 	pg, err := pagination.Paging(&pagination.Param{
-		DB:      readableArticles(solitudes.System.DB, currentAccount(writer, httpRequest), accessNoticeFor(writer, httpRequest)).Preload("Author").Where("is_book is true"),
+		DB:      bookArchive(readableArticles(solitudes.System.DB, currentAccount(writer, httpRequest), accessNoticeFor(writer, httpRequest)).Preload("Author")),
 		Page:    int(page),
 		Limit:   20,
 		OrderBy: []string{"created_at DESC, id DESC"},
@@ -165,7 +166,7 @@ func feedHandler(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return writeJSON(writer, http.StatusOK, map[string]interface{}{
 			"message":         "please spec a feed format",
 			"supportedFormat": []string{"json", "rss", "atom"},
-			"feedLink":        "https://" + solitudes.System.Config.Site.Domain + "/feed/:format",
+			"feedLink":        "https://" + solitudes.System.Config().Site.Domain + "/feed/:format",
 			"subscribers":     subscriberCount,
 		})
 	}
@@ -196,9 +197,9 @@ type feedOutput struct {
 
 func generateFeed(format string) (interface{}, error) {
 	feed := &feeds.Feed{
-		Title:       solitudes.System.Config.Site.SpaceName,
-		Link:        &feeds.Link{Href: "https://" + solitudes.System.Config.Site.Domain},
-		Description: solitudes.System.Config.Site.SpaceDesc,
+		Title:       solitudes.System.Config().Site.SpaceName,
+		Link:        &feeds.Link{Href: "https://" + solitudes.System.Config().Site.Domain},
+		Description: solitudes.System.Config().Site.SpaceDesc,
 		Updated:     time.Now(),
 	}
 	var articles []model.Article
@@ -211,11 +212,11 @@ func generateFeed(format string) (interface{}, error) {
 	case "atom":
 		// Atom requires a feed author when there are no entries. The site is
 		// the publisher; individual entries still name their actual authors.
-		feed.Author = &feeds.Author{Name: solitudes.System.Config.Site.SpaceName}
+		feed.Author = &feeds.Author{Name: solitudes.System.Config().Site.SpaceName}
 		atomFeed := (&feeds.Atom{Feed: feed}).AtomFeed()
 		for i := range articles {
 			if articles[i].Author.ID != "" && atomFeed.Entries[i].Author != nil {
-				atomFeed.Entries[i].Author.Uri = "https://" + solitudes.System.Config.Site.Domain + "/users/" + articles[i].Author.ID
+				atomFeed.Entries[i].Author.Uri = "https://" + solitudes.System.Config().Site.Domain + profilePath(&articles[i].Author)
 			}
 		}
 		body, err := feeds.ToXML(atomFeed)
@@ -235,7 +236,7 @@ func generateFeed(format string) (interface{}, error) {
 		jsonFeed := (&feeds.JSON{Feed: feed}).JSONFeed()
 		for i := range articles {
 			if articles[i].Author.ID != "" && len(jsonFeed.Items[i].Authors) != 0 {
-				profileURL := "https://" + solitudes.System.Config.Site.Domain + "/users/" + articles[i].Author.ID
+				profileURL := "https://" + solitudes.System.Config().Site.Domain + profilePath(&articles[i].Author)
 				jsonFeed.Items[i].Authors[0].Url = profileURL
 				jsonFeed.Items[i].Author.Url = profileURL
 			}
@@ -259,11 +260,11 @@ func publicFeedItems(articles []model.Article) []*feeds.Item {
 		maskPrivateArticleContent(&articles[i], false)
 		authorName := articles[i].Author.Nickname
 		if authorName == "" {
-			authorName = solitudes.System.Config.Site.SpaceName
+			authorName = solitudes.System.Config().Site.SpaceName
 		}
 		items = append(items, &feeds.Item{
 			Title:       articles[i].Title,
-			Link:        &feeds.Link{Href: "https://" + solitudes.System.Config.Site.Domain + siteurl.ArticlePath(articles[i].Slug)},
+			Link:        &feeds.Link{Href: "https://" + solitudes.System.Config().Site.Domain + siteurl.ArticlePath(articles[i].Slug)},
 			Author:      &feeds.Author{Name: authorName},
 			Description: mdExcerpt(articles[i].Content, 200),
 			Content:     luteEngine.MarkdownStr(articles[i].GetIndexID(), articles[i].Content),
@@ -333,4 +334,12 @@ func listArticleByYear(as []model.Article) [][]model.Article {
 		listed = append(listed, listItem)
 	}
 	return listed
+}
+
+// bookArchive narrows articles to books: the starting points of a series,
+// not their parts (a part is a book inside a book).
+func bookArchive(db *gorm.DB) *gorm.DB {
+	// A part is stored as is_book=true with book_refer pointing at its parent
+	// book. Filtering on is_book alone listed every part as a separate book.
+	return db.Where("is_book is true AND book_refer IS NULL")
 }

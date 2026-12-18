@@ -125,6 +125,9 @@ func completeOIDCConsent(writer http.ResponseWriter, httpRequest *http.Request, 
 	var request *oidcAuthRequest
 	var decision oidcConsentDecision
 	err := solitudes.System.DB.WithContext(httpRequest.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := lockOIDCAccounts(tx, oidcBrowser(writer, httpRequest)); err != nil {
+			return err
+		}
 		if _, err := lockOIDCClient(tx, original.ClientID, true); err != nil {
 			return err
 		}

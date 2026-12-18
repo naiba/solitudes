@@ -1770,6 +1770,7 @@ body.mobile-menu-open {
 .comment-role.role-editor { --role: #6d5aa8; }
 .comment-role.role-user { --role: var(--sage); }
 .comment-role.role-guest { --role: var(--muted); }
+.comment-role.role-fediverse { --role: var(--muted); }
 .comment-identity { font-size: .9rem; line-height: 1.6; }
 .comment-guest-prompt { display: flex; align-items: center; justify-content: space-between; gap: .8rem 1.2rem; flex-wrap: wrap; padding: .85rem 0; margin: .75rem 0 1.25rem; border-block: 1px solid var(--border); font-size: .9rem; line-height: 1.6; }
 .comment-guest-prompt p { flex: 1 1 260px; margin: 0; }

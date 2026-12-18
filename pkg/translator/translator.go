@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/go-playground/locales"
 	"github.com/go-playground/locales/en"
@@ -29,8 +30,14 @@ func (t *Translator) T(key interface{}, params ...string) string {
 	return s
 }
 
-// Trans translations
+// Trans is the catalog of site pages: the site theme's wording wins.
 var Trans *ut.UniversalTranslator
+
+// AdminTrans is the catalog of admin pages: the admin theme's wording wins.
+// Site and admin themes reuse key names with different meanings ("next" is
+// the next article on the site and the next page in the admin); a single
+// catalog let the site theme rewrite the admin.
+var AdminTrans *ut.UniversalTranslator
 
 type transEntry struct {
 	Locale string `json:"locale"`
@@ -38,28 +45,58 @@ type transEntry struct {
 	Trans  string `json:"trans"`
 }
 
+var localesList = []string{"en", "zh"}
+
+// Init loads the default catalogs.
 func Init() {
 	Reload("", "")
 }
 
-// Reload reloads all translations with overrides
-func Reload(siteTheme, adminTheme string) {
-	enLoc := en.New()
-	Trans = ut.New(enLoc, enLoc, zh.New())
+// catalogsMu guards Trans and AdminTrans once requests are served: a theme
+// switch replaced them while requests read them.
+var catalogsMu sync.RWMutex
 
-	// 用于存储合并后的翻译
-	// map[locale]map[key]trans
+// Reload builds both catalogs from the base, admin and site translations.
+func Reload(siteTheme, adminTheme string) {
+	Publish(Build(siteTheme, adminTheme))
+}
+
+// Build returns the site and admin catalogs of two themes without
+// publishing them.
+func Build(siteTheme, adminTheme string) (site, admin *ut.UniversalTranslator) {
+	if adminTheme == "" {
+		adminTheme = "default"
+	}
+	base := "resource/translation"
+	adminDir := fmt.Sprintf("resource/themes/admin/%s/translations", adminTheme)
+	siteDir := fmt.Sprintf("resource/themes/site/%s/translations", siteTheme)
+	return buildCatalog(base, adminDir, siteDir), buildCatalog(base, siteDir, adminDir)
+}
+
+// Publish makes site and admin the catalogs requests use.
+func Publish(site, admin *ut.UniversalTranslator) {
+	catalogsMu.Lock()
+	defer catalogsMu.Unlock()
+	Trans, AdminTrans = site, admin
+}
+
+// Catalogs returns the site and admin catalogs in use.
+func Catalogs() (site, admin *ut.UniversalTranslator) {
+	catalogsMu.RLock()
+	defer catalogsMu.RUnlock()
+	return Trans, AdminTrans
+}
+
+// buildCatalog merges translation directories in order; a later directory
+// wins for a key that more than one defines.
+func buildCatalog(dirs ...string) *ut.UniversalTranslator {
+	enLoc := en.New()
+	catalog := ut.New(enLoc, enLoc, zh.New())
 	merged := make(map[string]map[string]string)
-	localesList := []string{"en", "zh"}
 	for _, l := range localesList {
 		merged[l] = make(map[string]string)
 	}
-
-	// 辅助函数：从目录加载并合并
-	loadFromDir := func(dir string) {
-		if dir == "" {
-			return
-		}
+	for _, dir := range dirs {
 		for _, l := range localesList {
 			path := filepath.Join(dir, l+".json")
 			if _, err := os.Stat(path); err != nil {
@@ -86,32 +123,15 @@ func Reload(siteTheme, adminTheme string) {
 			}
 		}
 	}
-
-	// 1. 加载基础翻译
-	loadFromDir("resource/translation")
-
-	// 2. 加载管理后台翻译
-	if adminTheme == "" {
-		adminTheme = "default"
-	}
-	loadFromDir(fmt.Sprintf("resource/themes/admin/%s/translations", adminTheme))
-
-	// 3. 加载站点主题翻译
-	loadFromDir(fmt.Sprintf("resource/themes/site/%s/translations", siteTheme))
-
-	// 将合并后的翻译注入 UniversalTranslator
 	for locale, keys := range merged {
-		t, _ := Trans.GetTranslator(locale)
+		t, _ := catalog.GetTranslator(locale)
 		for key, trans := range keys {
-			// 对于包含 {0} 等占位符的翻译，universal-translator 需要特殊处理
-			// 这里简单起见使用 Add，如果报错说明需要处理复数形式等，但 Solitudes 目前都是简单字符串
-			if err := t.Add(key, trans, true); err != nil {
-				// log.Printf("failed to add translation [%s] %s: %v", locale, key, err)
-			}
+			// Solitudes translations are plain strings with {0} placeholders.
+			_ = t.Add(key, trans, true)
 		}
 	}
-
-	if err := Trans.VerifyTranslations(); err != nil {
+	if err := catalog.VerifyTranslations(); err != nil {
 		log.Printf("failed to verify translations: %v", err)
 	}
+	return catalog
 }

@@ -28,7 +28,16 @@ func validateMediaFilename(name string) (string, error) {
 }
 
 func mediaHandler(writer http.ResponseWriter, httpRequest *http.Request) error {
-	cleanName, err := validateMediaFilename(queryValue(httpRequest, "name"))
+	name := queryValue(httpRequest, "name")
+	return deleteMediaFile(name, auditModeration(writer, httpRequest, "media.delete", name, ""))
+}
+
+// deleteMediaFile removes one uploaded file; the name cannot leave the
+// upload directory. record, its audit record, is written before the file
+// is removed: a file's removal cannot be undone with a transaction (see
+// moderationRecord).
+func deleteMediaFile(name string, record moderationRecord) error {
+	cleanName, err := validateMediaFilename(name)
 	if err != nil {
 		return newHTTPError(http.StatusBadRequest, err.Error())
 	}
@@ -37,7 +46,22 @@ func mediaHandler(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return err
 	}
 	defer root.Close()
-	return root.Remove(cleanName)
+	if _, err := root.Stat(cleanName); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return newHTTPError(http.StatusNotFound)
+		}
+		return err
+	}
+	if err := record.writeFirst(); err != nil {
+		return err
+	}
+	if err := root.Remove(cleanName); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return newHTTPError(http.StatusNotFound)
+		}
+		return err
+	}
+	return nil
 }
 
 type mediaInfo struct {
@@ -45,8 +69,6 @@ type mediaInfo struct {
 	Article    model.Article
 	UploadedAt time.Time
 }
-
-var errEnded = errors.New("file walk eneded")
 
 func media(writer http.ResponseWriter, httpRequest *http.Request) error {
 	page, err := listPage(queryValue(httpRequest, "page"))
@@ -70,19 +92,16 @@ func media(writer http.ResponseWriter, httpRequest *http.Request) error {
 		if fileIndex >= start && fileIndex < end {
 			files = append(files, info)
 		}
+		// Keep walking to count every file, so the page jump knows the last page.
 		fileIndex++
-		if fileIndex >= end {
-			return errEnded
-		}
 		return nil
 	})
 	// A fresh installation may not have an upload directory yet. Treat it as
 	// an empty library instead of making the entire media page a 500.
-	if err != nil && err != errEnded && !errors.Is(err, fs.ErrNotExist) {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	more := len(files) > 15
-	if more {
+	if len(files) > 15 {
 		files = files[:15]
 	}
 	var innerMedias []mediaInfo
@@ -103,7 +122,9 @@ func media(writer http.ResponseWriter, httpRequest *http.Request) error {
 		"title":      requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator).T("manage_media"),
 		"medias":     innerMedias,
 		"page":       page,
-		"navigation": pageNavigationFor(writer, httpRequest, "page", page, more, ""),
+		"navigation": countedNavigation(writer, httpRequest, "page", page, int64(fileIndex), 15, ""),
+		"view":       listView(httpRequest),
+		"view_links": viewSwitchLinks(httpRequest),
 	}))
 
 }

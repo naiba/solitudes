@@ -1,7 +1,9 @@
 /* Cactus keeps to plain dated lists and one accent colour, after
    hexo-theme-cactus. Its geometry is independent of Folio's mastheads,
    editorial columns and display titles. */
-.reader-circle, .public-profile, .account-settings {
+/* The Webmentions section on article pages uses these colours too; without
+   it there, avatar backings resolved to nothing and generated faces floated. */
+.reader-circle, .public-profile, .account-settings, .webmentions {
   --community-border: color-mix(in srgb, var(--color-text) 16%, transparent);
   --community-accent: var(--color-accent);
   --community-muted: color-mix(in srgb, var(--color-text) 72%, var(--color-bg));
@@ -34,12 +36,14 @@
    role columns both have a floor so the two member lists line up with each
    other: with a content-sized role column the list that held an
    "Administrator" started its bios further right than the one below it. */
-.reader-card { display:grid; grid-column:1 / -1; grid-template-columns:subgrid; align-items:baseline; min-width:0; padding:.1rem 0; overflow-wrap:anywhere; }
+.reader-card { display:grid; grid-column:1 / -1; grid-template-columns:subgrid; align-items:center; min-width:0; padding:.1rem 0; overflow-wrap:anywhere; }
 @supports not (grid-template-columns:subgrid) {
   .reader-cards { display:block; }
   .reader-card { grid-template-columns:minmax(0,14rem) 8.5rem minmax(0,1fr) auto; column-gap:1rem; }
 }
-.reader-card-name { max-width:16rem; overflow:hidden; font-size:.95rem; font-weight:600; line-height:32px; text-overflow:ellipsis; white-space:nowrap; }
+/* Keep the avatar and name in one grid cell so roles, bios and dates retain their columns. */
+.reader-identity { display:flex; align-items:center; gap:.4rem; min-width:0; max-width:16rem; }
+.reader-card-name { min-width:0; overflow:hidden; font-size:.95rem; font-weight:600; line-height:32px; text-overflow:ellipsis; white-space:nowrap; }
 .reader-card .comment-role { justify-self:start; }
 .reader-card p { grid-column:3; grid-row:1; margin:0; overflow:hidden; color:var(--community-muted); font-size:.85rem; line-height:1.5; text-overflow:ellipsis; white-space:nowrap; }
 .reader-card-since { grid-column:4; grid-row:1; color:var(--community-muted); font-size:.8rem; font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -64,6 +68,11 @@
 .public-profile-eyebrow, .public-profile-joined { margin:0; color:var(--community-muted); font-size:.8rem; line-height:1.6; }
 .public-profile-eyebrow::after { content:"\00b7"; margin-left:.75rem; }
 .public-profile-bio { grid-column:2; max-width:70ch; margin:.25rem 0 0; color:var(--color-text); font-size:.9rem; line-height:1.6; white-space:pre-wrap; }
+.public-profile-links { grid-column:2; display:flex; flex-wrap:wrap; gap:.25rem 1rem; margin:.5rem 0 0; padding:0; list-style:none; font-size:.85rem; }
+.public-profile-links a { overflow-wrap:anywhere; }
+.public-profile-handle span { color:var(--color-text-muted, inherit); }
+.public-profile-introduction { grid-column:2; max-width:70ch; margin-top:.75rem; font-size:.9rem; line-height:1.6; }
+.public-profile-introduction > * + * { margin-top:.75rem; }
 .public-profile-activity > section { min-width:0; padding-top:.75rem; border-top:1px solid var(--community-border); scroll-margin-top:2rem; }
 .public-profile-activity > section + section { margin-top:1.25rem; }
 .public-profile-activity h2 { margin:0 0 .6rem; font-size:1rem; font-weight:700; }
@@ -76,7 +85,8 @@
 .public-profile-reply-source a { color:inherit; }
 .public-profile-reply-source a:hover { color:var(--color-accent-text); }
 .public-profile-empty { margin:0; color:var(--community-muted); font-size:.8rem; }
-.public-profile-pagination { justify-content:space-between; }
+/* Page, neighbours and the jump read as one group under the list. */
+.public-profile-pagination { justify-content:flex-start; }
 .account-settings .account-summary { margin:.5rem 0 .75rem; font-size:.85rem; line-height:1.5; }
 .account-section-nav { display:flex; flex-wrap:wrap; gap:.25rem 1rem; border-bottom:1px solid var(--community-border); }
 .account-section-nav a { display:inline-flex; align-items:center; min-height:44px; font-size:.85rem; background-image:none; }
@@ -138,7 +148,7 @@
   /* Narrow screens: name and role share a line, the rest wraps under them. */
   .reader-cards { display:block; }
   .reader-card { grid-template-columns:minmax(0,1fr) auto; column-gap:1rem; row-gap:0; padding:.35rem 0; }
-  .reader-card-name { max-width:none; }
+  .reader-identity { max-width:none; }
   .reader-card .comment-role { justify-self:end; }
   .reader-card p { grid-column:1 / -1; grid-row:auto; white-space:normal; }
   .reader-card-since { grid-column:1 / -1; grid-row:auto; }
@@ -279,3 +289,307 @@
 #reply .comment-form-hint { margin:.5rem 0; color:var(--color-subtle); font-size:.8rem; line-height:1.5; }
 /* An author's name moves to the next line whole rather than breaking in two. */
 .post-title-row .post-author { display:inline-block; max-width:100%; }
+
+/* Webmentions: responses from other sites, set like the comment list. Likes,
+   reposts and bookmarks are a row of faces; replies are dated entries. */
+.webmentions { margin-top: 2rem; }
+.webmentions > h2 { margin: 2rem 0 1rem; font-size: 1.5rem; line-height: 1.4; font-weight: 700; color: var(--color-accent); }
+.webmentions .reaction-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-bottom: .75rem; }
+.webmentions .reaction-label { margin: 0; min-width: 6rem; color: var(--community-muted); font-size: .9rem; }
+.webmentions .facepile { display: flex; flex-wrap: wrap; gap: .3rem; margin: 0; padding: 0; list-style: none; }
+.webmentions .facepile a { display: block; border-radius: 6px; }
+.webmentions .facepile img { display: block; width: 32px; height: 32px; border-radius: 6px; background: var(--community-border); }
+.webmentions .response-list { margin: 1rem 0 0; padding: 0; list-style: none; }
+.webmentions .response + .response { margin-top: 1rem; }
+.webmentions .response-byline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .6rem; margin: 0; }
+.webmentions .response-author { display: inline-flex; align-items: center; gap: .4rem; font-weight: 700; color: var(--color-text); }
+/* The byline aligns on baselines, and an inline-flex box takes its baseline
+   from its first item, the avatar image, whose baseline is its bottom edge:
+   the name rose about 10px above the date. The name joins baseline
+   alignment, so the box takes the name's baseline instead. */
+.webmentions .response-author .p-name { align-self: baseline; }
+.webmentions .response-author img { width: 20px; height: 20px; border-radius: 4px; align-self: center; background: var(--community-border); }
+.webmentions .response-permalink, .webmentions .response-kind { color: var(--community-muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.webmentions .response-text { margin: .2rem 0 0; }
+.webmention-form { margin-top: 1.25rem; font-size: .9rem; }
+.webmention-form label { display: block; margin-bottom: .4rem; color: var(--community-muted); }
+.webmention-form-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.webmention-form-row input[type="url"] { flex: 1 1 14rem; min-height: 40px; padding: .35rem .6rem; border: 1px solid var(--color-control-border); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+.webmention-status { margin: .5rem 0 0; color: var(--community-muted); }
+.webmention-status:empty { display: none; }
+
+/* Profile: face and name, a line of facts, the bio; then the introduction,
+   other places and the fediverse follow, aligned with the name. The former
+   "Reader circle" back link and "Public profile" kicker said nothing. */
+.public-profile-identity { display:flex; flex-direction:column; gap:.15rem; min-width:0; }
+.public-profile-identity h1 { margin:0; }
+.public-profile-meta { display:flex; flex-wrap:wrap; align-items:center; gap:.1rem .9rem; margin:0; color:var(--community-muted); font-size:.8rem; line-height:1.6; }
+.public-profile-meta a { color:var(--color-accent-text); }
+.public-profile > .public-profile-introduction, .public-profile-elsewhere, .public-profile-follow { max-width:70ch; margin-left:3.85rem; }
+.public-profile > .public-profile-introduction { margin-top:0; margin-bottom:1rem; }
+.public-profile-elsewhere, .public-profile-follow { margin-bottom:1rem; font-size:.85rem; }
+.public-profile-elsewhere h2, .public-profile-follow h2 { margin:0 0 .35rem; font-size:.85rem; font-weight:700; }
+.public-profile-elsewhere .public-profile-links { margin:0; }
+.public-profile-follow p { margin:0; color:var(--community-muted); line-height:1.6; }
+.public-profile-follow .public-profile-handle { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .8rem; margin-top:.4rem; }
+.public-profile-handle code { padding:0; border:0; background:none; font-family:inherit; color:var(--color-text); }
+.public-profile-handle button { min-height:32px; padding:.1rem .7rem; border:1px solid var(--community-border); border-radius:2px; background:none; color:var(--color-text); font-size:.8rem; cursor:pointer; }
+/* The follow panel is the site's, not part of what the person wrote. Set in
+   plain text under the bio it read as more of the bio; a left accent rule (as
+   on topics and notices) and the handle in a field mark it as a site control. */
+.public-profile-follow { width:fit-content; max-width:min(70ch, 100%); padding:.45rem 0 .5rem .9rem; border-left:2px solid var(--color-accent); }
+.public-profile-follow h2 i { margin-right:.2rem; color:var(--color-accent-text); }
+.public-profile-follow .public-profile-handle { flex-wrap:nowrap; align-items:stretch; gap:0; margin-top:.5rem; }
+.public-profile-follow .public-profile-handle code { min-width:0; padding:.3rem .6rem; border:1px solid var(--color-control-border, var(--community-border)); border-right:0; border-radius:6px 0 0 6px; overflow-wrap:anywhere; }
+.public-profile-follow .public-profile-handle button { flex:none; border-color:var(--color-control-border, var(--community-border)); border-radius:0 6px 6px 0; }
+@media (max-width:540px) { .public-profile > .public-profile-introduction, .public-profile-elsewhere, .public-profile-follow { margin-left:0; } .public-profile-bio { grid-column:1 / -1; } }
+
+/* Markdown comments and their preview. The rendered blocks keep the
+   comment's quiet rhythm: small gaps, a ruled quote, tinted code. Some
+   themes set white-space on comment text; rendered HTML must not keep the
+   newlines between its tags. */
+/* Doubled class: theme rules such as ".comment-meta + .comment-meta"
+   (pre-line) outrank a single class and turned tag newlines into blank lines. */
+.comment-markdown.comment-markdown { white-space: normal; overflow-wrap: anywhere; }
+.comment-markdown > :first-child { margin-top: 0; }
+.comment-markdown > :last-child { margin-bottom: 0; }
+.comment-markdown :is(p, ul, ol, blockquote, pre) { margin: .5em 0; }
+/* Some themes remove list markers globally; comment lists keep theirs. */
+.comment-markdown ul { padding-left: 1.4em; list-style: disc; }
+.comment-markdown ol { padding-left: 1.4em; list-style: decimal; }
+/* Comment text links had no visible style in Cactus. */
+.comment-markdown a { color: var(--color-accent-text); text-decoration: underline; text-underline-offset: 2px; }
+.comment-markdown blockquote { padding-left: .8em; border-left: 3px solid color-mix(in srgb, var(--color-text) 25%, transparent); color: var(--color-subtle); }
+.comment-markdown code { padding: .05em .3em; border-radius: 3px; background: color-mix(in srgb, var(--color-text) 8%, transparent); font-size: .9em; }
+.comment-markdown pre { overflow-x: auto; padding: .6em .8em; border-radius: 4px; background: color-mix(in srgb, var(--color-text) 8%, transparent); }
+.comment-markdown pre code { padding: 0; background: none; }
+.comment-markdown-tools { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; margin: .375rem 0; }
+.comment-format-hint { margin: 0; color: var(--color-subtle); font-size: .8rem; line-height: 1.5; }
+.comment-preview-toggle { padding: 0; border: 0; background: none; color: var(--color-accent-text); font: inherit; font-size: .8rem; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+/* The comment form styles every button in #reply as its submit button;
+   the preview switch stays a text link next to the hint. */
+#reply .comment-preview-toggle { display: inline; width: auto; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--color-accent-text); font-weight: 400; }
+.comment-preview { margin: .5rem 0; padding: .6rem .8rem; border: 1px dashed color-mix(in srgb, var(--color-text) 25%, transparent); border-radius: 4px; }
+
+/* Images in comments and introductions come through the site's image
+   proxy; they never grow past the text column or a screen's height. */
+.comment-markdown img, .public-profile-introduction img { display: block; max-width: 100%; max-height: 24rem; height: auto; margin: .5em 0; border-radius: 4px; }
+
+/* Fediverse delivery problems, shown to the author only. */
+.delivery-notice { margin: 1rem 0; padding: .75rem 1rem; border-left: 3px solid #d97706; background: color-mix(in srgb, #d97706 10%, transparent); font-size: .9rem; line-height: 1.6; }
+.delivery-notice p { margin: .35rem 0; }
+.delivery-notice-hint { opacity: .8; font-size: .85rem; }
+.delivery-problem-list { margin: .25rem 0 .5rem; padding-left: 1.2rem; }
+.delivery-problem-list li { margin: .15rem 0; overflow-wrap: anywhere; }
+.delivery-host { font-weight: 600; }
+.delivery-meta { opacity: .75; font-size: .85em; font-variant-numeric: tabular-nums; }
+.delivery-field-warning { margin: .25rem 0 .75rem; padding-left: .6rem; border-left: 3px solid #d97706; font-size: .85rem; line-height: 1.5; }
+/* The reason a profile save failed (see showProfileDraft): in the text colour, as the hints around it are muted. */
+.account-settings .account-card p.profile-save-error { margin: 0 0 .75rem; padding-left: .6rem; border-left: 3px solid #dc2626; font-size: .9rem; line-height: 1.5; color: var(--color-text); }
+.delivery-owner-notice { margin-top: 0; }
+.delivery-notice > summary { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; cursor: pointer; list-style: none; }
+.delivery-notice-heading { flex: 1; min-width: 0; }
+.delivery-notice > summary::-webkit-details-marker { display: none; }
+.delivery-notice-title { font-size: 1rem; margin-right: .5rem; }
+.delivery-notice-count { opacity: .85; }
+.delivery-notice-title, .delivery-notice-part { white-space: nowrap; }
+.delivery-notice-toggle { font-size: .85rem; text-decoration: underline; text-underline-offset: .2em; white-space: nowrap; }
+.delivery-notice-toggle::after { content: ""; display: inline-block; width: .4em; height: .4em; margin-left: .4em; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-.2em) rotate(45deg); }
+.delivery-notice[open] .delivery-notice-toggle::after { transform: translateY(.05em) rotate(225deg); }
+.delivery-notice-close, .delivery-notice[open] .delivery-notice-open { display: none; }
+.delivery-notice[open] .delivery-notice-close { display: inline; }
+.delivery-notice-body { margin-top: .5rem; }
+.delivery-notice > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+
+/* Following and reply pages: a dated list in the manner of the archive.
+   Each post is a block under a dotted rule; actions are small text controls
+   in the accent colour, like the rest of Cactus. */
+.following-page, .reply-page {
+  --community-border: color-mix(in srgb, var(--color-text) 16%, transparent);
+  --community-muted: color-mix(in srgb, var(--color-text) 72%, var(--color-bg));
+  margin:0 auto 4rem; overflow-wrap:anywhere;
+}
+.following-heading { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.25rem 1rem; padding:.5rem 0; }
+.following-heading > .page-title { flex:1 1 auto; }
+.following-tabs { display:flex; gap:1rem; font-size:.9rem; }
+.following-tabs a { display:inline-flex; align-items:center; min-height:44px; color:var(--color-text); background-image:none; }
+.following-tabs a[aria-current="page"] { color:var(--color-accent-text); font-weight:700; text-decoration:underline; text-underline-offset:4px; }
+.following-notice { margin:.5rem 0; padding:.5rem .75rem; border-left:2px solid var(--color-accent); font-size:.85rem; }
+.following-notice-error { border-left-color:var(--color-link-hover); }
+.following-filter { margin:.25rem 0; font-size:.85rem; color:var(--community-muted); }
+.following-filter a { margin-left:.5rem; }
+.following-empty, .following-join { margin:1rem 0; font-size:.9rem; color:var(--community-muted); }
+.following-empty p, .following-join p { margin:.35rem 0; }
+.following-join { padding-top:.75rem; border-top:1px solid var(--community-border); color:var(--color-text); }
+.following-page .following-join > h2 { margin:0 0 .35rem; font-size:1rem; font-weight:700; }
+.following-timeline { margin:.5rem 0 0; padding:0; list-style:none; }
+.following-timeline > li { padding:1rem 0; border-bottom:1px dotted var(--community-border); scroll-margin-top:1rem; }
+/* The reply form below a conversation draws its own top rule. */
+.private-conversation-messages > li:last-child { border-bottom:0; }
+.remote-post-boost { margin:0 0 .35rem; font-size:.8rem; color:var(--community-muted); }
+.remote-post-boost a { color:inherit; }
+.remote-post-byline { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:.6rem; }
+.remote-post-avatar { width:2.25rem; height:2.25rem; border:1px solid var(--community-border); border-radius:2px; object-fit:cover; }
+.remote-post-who { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 .5rem; min-width:0; }
+.remote-post-author { font-size:.95rem; font-weight:700; color:var(--color-text); background-image:none; }
+.remote-post-handle { font-size:.8rem; color:var(--community-muted); }
+.remote-post-date { font-size:.8rem; font-variant-numeric:tabular-nums; color:var(--community-muted); white-space:nowrap; background-image:none; }
+.remote-post-title { margin:.6rem 0 0; font-size:1.05rem; font-weight:700; line-height:1.4; }
+.remote-post-title a { color:var(--color-text); }
+.remote-post-content, .remote-post-excerpt { margin:.5rem 0 0; font-size:.9rem; line-height:1.65; }
+.remote-post-content :is(h3,h4,h5,h6) { margin:.8em 0 .4em; font-size:.95rem; }
+.remote-post-warning { margin-top:.5rem; }
+.remote-post-warning summary { cursor:pointer; font-size:.85rem; color:var(--color-accent-text); }
+.remote-post-media { display:grid; gap:.4rem; margin-top:.75rem; }
+.remote-post-media-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.remote-post-media a { background-image:none; }
+.remote-post-media img { display:block; width:100%; max-height:22rem; object-fit:cover; border:1px solid var(--community-border); border-radius:2px; }
+.remote-post-video { font-size:.85rem; }
+.remote-post-actions { display:flex; flex-wrap:wrap; align-items:center; gap:0 1rem; margin-top:.5rem; font-size:.85rem; }
+.remote-post-actions form { margin:0; }
+.remote-post-actions :is(a,button) { display:inline-flex; align-items:center; min-height:44px; padding:0; border:0; background:none; color:var(--community-muted); font:inherit; cursor:pointer; background-image:none; }
+.remote-post-actions :is(a,button):hover { color:var(--color-accent-text); }
+.remote-post-actions button[aria-pressed="true"] { color:var(--color-accent-text); font-weight:700; }
+.following-add, .following-list, .following-reply, .reply-conversation { margin-top:1.25rem; padding-top:.75rem; border-top:1px solid var(--community-border); }
+.following-page section > h2, .reply-page section > h2 { margin:0 0 .6rem; font-size:1rem; font-weight:700; }
+.following-add-row { display:flex; gap:.5rem; }
+.following-add-row input { flex:1 1 auto; min-width:0; min-height:44px; border-radius:2px; padding:.55rem; }
+.following-add-row button, .following-reply-form > button { flex:none; min-height:44px; padding:.5rem 1rem; border:1px solid var(--color-accent); border-radius:2px; background:transparent; color:inherit; font:inherit; cursor:pointer; }
+.following-add-row button:hover, .following-reply-form > button:hover { background:var(--color-accent); color:var(--color-bg); }
+.following-hint { margin:.4rem 0 0; font-size:.8rem; line-height:1.5; color:var(--community-muted); }
+.following-count { font-size:.8rem; font-weight:400; color:var(--community-muted); }
+.following-sources { margin:0; padding:0; list-style:none; }
+.following-sources > li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:.4rem .8rem; padding:.6rem 0; border-bottom:1px dotted var(--community-border); }
+.following-source-who { display:flex; flex-direction:column; min-width:0; }
+.following-source-name { font-size:.95rem; font-weight:600; }
+.following-source-meta { font-size:.8rem; line-height:1.5; color:var(--community-muted); }
+.following-state { color:var(--color-text); }
+.following-state-problem { color:var(--color-link-hover); }
+.following-source-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:end; gap:0 1rem; font-size:.85rem; }
+.following-source-actions form { margin:0; }
+.following-source-actions button, .reply-delete button { min-height:44px; padding:0; border:0; background:none; color:var(--color-accent-text); font:inherit; cursor:pointer; }
+@media (max-width:34rem) { .following-sources > li { grid-template-columns:auto minmax(0,1fr); } .following-source-actions { grid-column:2; justify-content:start; } }
+.following-reply-form { display:grid; gap:.4rem; }
+.following-reply-form > button { justify-self:start; }
+.following-reply-form textarea { width:100%; min-height:7rem; padding:.55rem; border:1px solid var(--color-control-border); border-radius:2px; background:var(--color-footer-bg); color:var(--color-text); font:inherit; line-height:1.5; resize:vertical; }
+.following-post-page .remote-post { margin-top:.75rem; }
+/* Discussion of a followed post: an answer sits under what it answers,
+   indented one step per level (at most four), the step marked by a rule. */
+.following-discussion { margin-top:1.25rem; padding-top:.75rem; border-top:1px solid var(--community-border); }
+.discussion-pending { margin-bottom:.5rem; }
+.discussion-list { margin:0; padding:0; list-style:none; }
+.discussion-entry { padding:.7rem 0; border-bottom:1px dotted var(--community-border); scroll-margin-top:1rem; }
+.discussion-entry:not([data-depth="1"]) { padding-left:.7rem; box-shadow:inset 2px 0 var(--community-border); }
+.discussion-entry[data-depth="2"] { margin-left:1rem; }
+.discussion-entry[data-depth="3"] { margin-left:2rem; }
+.discussion-entry[data-depth="4"] { margin-left:3rem; }
+.discussion-entry:target { background:color-mix(in srgb, var(--color-accent) 8%, transparent); }
+.discussion-byline { display:grid; grid-template-columns:auto minmax(0, 1fr) auto; align-items:center; gap:.5rem; font-size:.85rem; }
+.discussion-avatar { width:1.75rem; height:1.75rem; border-radius:50%; object-fit:cover; }
+.discussion-who { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 .35rem; min-width:0; }
+.discussion-handle, .discussion-parent { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.discussion-author { font-weight:700; color:var(--color-text); }
+.discussion-handle, .discussion-parent, .discussion-date, .discussion-deleted { color:var(--community-muted); font-size:.8rem; }
+.discussion-date { white-space:nowrap; text-decoration:none; }
+.discussion-content { margin-top:.35rem; font-size:.9rem; }
+.discussion-deleted { margin:.35rem 0 0; }
+@media (max-width: 34rem) {
+  .discussion-entry[data-depth="2"] { margin-left:.5rem; }
+  .discussion-entry[data-depth="3"] { margin-left:1rem; }
+  .discussion-entry[data-depth="4"] { margin-left:1.5rem; }
+}
+.reply-byline { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .6rem; font-size:.85rem; color:var(--community-muted); }
+.reply-author { display:inline-flex; align-items:center; gap:.5rem; font-weight:700; color:var(--color-text); background-image:none; }
+.reply-avatar { width:2.25rem; height:2.25rem; border:1px solid var(--community-border); border-radius:2px; }
+.reply-conversation-item .reply-avatar { width:1.75rem; height:1.75rem; }
+.reply-date { margin-left:auto; font-variant-numeric:tabular-nums; color:var(--community-muted); background-image:none; }
+.reply-quote { margin:.9rem 0 0; padding:.1rem 0 .1rem .9rem; border-left:2px solid var(--color-accent); font-size:.85rem; line-height:1.55; color:var(--community-muted); }
+.reply-quote p { margin:.3rem 0; }
+.reply-quote-source { color:var(--color-text); font-weight:700; }
+.reply-quote-handle { font-weight:400; color:var(--community-muted); }
+.reply-content { margin-top:.9rem; font-size:1rem; line-height:1.7; }
+.reply-delete { margin-top:.5rem; }
+.reply-conversation ol { margin:0; padding:0; list-style:none; }
+.reply-conversation-item { padding:.8rem 0; border-bottom:1px dotted var(--community-border); scroll-margin-top:1rem; }
+.reply-conversation-item:target { background:color-mix(in srgb, var(--color-accent) 8%, transparent); }
+.reply-conversation-item .reply-content { margin-top:.4rem; font-size:.9rem; }
+.reply-item-actions { display:flex; gap:1rem; margin:.3rem 0 0; font-size:.85rem; }
+.reply-cancel { margin-left:.5rem; font-size:.85rem; font-weight:400; }
+.reply-sign-in { margin-top:1.25rem; font-size:.9rem; color:var(--community-muted); }
+:is(.following-page,.reply-page) :is(a,button,input,textarea):focus-visible { outline:2px solid var(--color-accent); outline-offset:3px; }
+/* Every page of the section spans the content column, like the reader
+   circle and the account page; sized by its content, the list of follows
+   came out narrower than the reading page beside it. */
+.following-page, .reply-page { box-sizing:border-box; width:100%; max-width:none; }
+.remote-post-excerpt a { color:var(--color-accent-text); }
+.following-source-actions a, .reply-quote a, .reply-item-actions a, .reply-sign-in a, .reply-cancel { color:var(--color-accent-text); }
+.reply-delete button { font-size:.85rem; color:var(--community-muted); }
+.reply-delete button:hover { color:var(--color-link-hover); }
+.following-join a, .following-empty a, .following-filter a { color:var(--color-accent-text); }
+/* Private messages: an unread count is a small figure in the accent
+   colour; a private post or reply is named in small muted words. */
+.following-unread { display:inline-flex; align-items:center; justify-content:center; min-width:1.3em; height:1.3em; margin-left:.3rem; padding:0 .3em; border-radius:999px; background:var(--color-accent); color:var(--color-bg); font-size:.7rem; font-weight:700; line-height:1; }
+.remote-post-audience, .discussion-private { font-size:.72rem; color:var(--community-muted); border:1px solid var(--community-border); border-radius:2px; padding:0 .3rem; white-space:nowrap; }
+.following-hint-private { color:var(--color-text); }
+.following-private-hint { margin-top:.75rem; }
+.private-context { margin:0 0 .4rem; font-size:.8rem; color:var(--community-muted); }
+.private-new { margin-right:.4rem; color:var(--color-accent-text); font-weight:700; }
+/* Writing a private message stays one line until opened: the messages are
+   the page. The toggle reads like the theme's other outlined buttons. */
+.private-compose { margin:1rem 0 .4rem; }
+.private-compose > summary { display:inline-flex; align-items:center; min-height:2.25rem; padding:.3rem .9rem; border:1px solid var(--color-accent); border-radius:2px; color:var(--color-accent-text); font-size:.9rem; cursor:pointer; list-style:none; }
+.private-compose > summary::-webkit-details-marker { display:none; }
+.private-compose > summary:hover { background:var(--color-accent); color:var(--color-bg); }
+.private-compose[open] > summary { margin-bottom:.8rem; }
+.private-compose-form > label { font-size:.85rem; font-weight:600; }
+.private-held { margin-left:.4rem; padding:0 .35rem; border:1px solid currentColor; border-radius:2px; color:var(--color-accent-text); font-weight:700; }
+/* Recipients of a private message: chips for those chosen, then a field
+   whose suggestions drop below it, over the rest of the form. */
+.recipient-picker { position: relative; }
+/* Messages are listed as conversations: who, the last thing said, how
+   many; one opens on its own page with all of it and a reply at its end. */
+.private-conversations { margin: 1rem 0 0; padding: 0; list-style: none; }
+.private-conversation { padding: .6rem 0; border-top: 1px solid var(--community-border, var(--color-border)); }
+.private-conversation:last-child { border-bottom: 1px solid var(--community-border, var(--color-border)); }
+.private-conversation-link { display: grid; gap: .2rem; padding: .2rem 0; color: inherit; text-decoration: none; background: none; }
+.private-conversation-link:hover .private-conversation-people { color: var(--color-accent-text); text-decoration: underline; }
+.private-conversation-top { display: flex; align-items: baseline; gap: .5rem; min-width: 0; }
+.private-conversation-people { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--color-text); }
+.private-conversation-top .private-new { flex: none; margin: 0; font-size: .85rem; }
+.private-conversation-date { flex: none; margin-left: auto; font-size: .85rem; color: var(--community-muted); }
+.private-conversation-last { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: .95rem; color: var(--color-text); overflow-wrap: anywhere; }
+.private-unread .private-conversation-last { font-weight: 600; }
+.private-conversation-meta { font-size: .85rem; color: var(--community-muted); }
+.private-conversation-meta > .private-held:first-child { margin-left: 0; }
+.private-conversation > .private-context { margin: .25rem 0 0; }
+.private-conversation-back { margin: .75rem 0 0; font-size: .85rem; }
+.private-conversation-title { margin: .5rem 0 0; font-size: 1.15rem; line-height: 1.4; }
+.private-conversation-messages { margin-top: 1rem; }
+/* With its script, the chips and the field are one box, as in a mail
+   client; the field takes the rest of the last line. */
+.recipient-picker.is-enhanced { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; min-height: 44px; padding: .25rem .35rem; border: 1px solid var(--color-control-border); border-radius: 2px; background: var(--color-footer-bg); cursor: text; }
+.recipient-picker.is-enhanced:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.recipient-picker.is-enhanced .recipient-chips { display: contents; }
+.recipient-picker.is-enhanced > input { flex: 1 1 9rem; width: auto; min-width: 9rem; min-height: 2rem; margin: 0; padding: 0 .25rem; border: 0; background: none; box-shadow: none; outline: none; }
+.recipient-picker.is-enhanced .recipient-suggestions { top: 100%; }
+.recipient-picker.is-enhanced .recipient-chip { min-height: 1.85rem; }
+.recipient-chips { display: flex; flex-wrap: wrap; gap: .375rem; margin: 0 0 .375rem; padding: 0; list-style: none; }
+.recipient-chip { display: inline-flex; align-items: center; gap: .3rem; max-width: 100%; min-height: 2rem; padding: .125rem .25rem .125rem .4rem; border: 1px solid var(--color-control-border); border-radius: 999px; background: var(--color-footer-bg); color: var(--color-text); font-size: .85rem; }
+.recipient-chip img { flex: none; border-radius: 50%; }
+.recipient-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recipient-chip button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.6rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--community-muted); font-size: 1rem; line-height: 1; cursor: pointer; }
+.recipient-chip button:hover { color: var(--color-text); background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
+.recipient-suggestions { position: absolute; z-index: 20; left: 0; right: 0; margin: .25rem 0 0; padding: .25rem 0; list-style: none; border: 1px solid var(--color-control-border); border-radius: 2px; background: var(--color-bg); box-shadow: 0 6px 18px rgba(0, 0, 0, .14); max-height: 18rem; overflow-y: auto; }
+.recipient-suggestions li { display: flex; align-items: center; gap: .5rem; min-height: 44px; padding: .3rem .6rem; cursor: pointer; }
+.recipient-suggestions li[aria-selected="true"], .recipient-suggestions li:hover { background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
+.recipient-suggestions img { flex: none; border-radius: 50%; }
+.recipient-option-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.recipient-option-who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text); font-size: .9rem; }
+.recipient-option-who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--community-muted); font-size: .85rem; }
+.private-mode { display: grid; gap: .3rem; margin: .25rem 0; padding: 0; border: 0; }
+.private-mode[hidden] { display: none; }
+.private-mode legend { margin-bottom: .2rem; padding: 0; font-size: .85rem; font-weight: 600; color: var(--color-text); }
+.private-mode label { display: flex; align-items: flex-start; gap: .45rem; font-size: .85rem; font-weight: 400; color: var(--color-text); cursor: pointer; }
+.private-mode input { flex: none; width: auto; min-height: 0; margin-top: .2rem; accent-color: var(--color-accent); }
+.private-failed { margin: 0; font-size: .85rem; font-weight: 600; color: var(--color-accent-text); }

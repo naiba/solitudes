@@ -3,7 +3,9 @@
 {{range .comments}}
 <div class="row comment-entry" id="comment-{{.ID}}" data-testid="comment-entry">
     <div class="gravatar">
-        {{if and .Email (not .AccountID)}}
+        {{if proxiedImage .RemoteAvatar}}
+        <img src="{{proxiedImage .RemoteAvatar}}" alt="{{.PublicName}}" loading="lazy" referrerpolicy="no-referrer">
+        {{else if and .Email (not .AccountID)}}
         <img src="https://gravatar.loli.net/avatar/{{.Email|md5}}.jpg?s=100&amp;d=mm&amp;r=g" alt="{{.PublicName}}" loading="lazy">
         {{else}}
         <img src="{{if .AccountID}}{{generatedAvatarURL .AccountID}}{{else}}{{generatedAvatarURL .Nickname}}{{end}}" alt="{{.PublicName}}" loading="lazy">
@@ -11,8 +13,8 @@
     </div>
     <div>
         <p class="comment-meta title{{if eq .PublicRole "admin"}} admin{{end}}">
-            {{if .Account}}<a href="/users/{{.Account.ID}}" data-testid="comment-author-link">{{.PublicName}}</a>{{else if .Website}}<a href="{{.Website | externalLink}}" target="_blank" rel="nofollow noopener">{{.PublicName}}</a>{{else}}<b>{{.PublicName}}</b>{{end}}
-            <span class="comment-role role-{{.PublicRole}}" data-testid="comment-role">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "user"}}{{$.tr.T "role_user"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>
+            {{if .Account}}<a href="{{profilePath .Account}}" data-testid="comment-author-link">{{.PublicName}}</a>{{else if .Website}}<a href="{{.Website | externalLink}}" target="_blank" rel="nofollow noopener">{{.PublicName}}</a>{{else}}<b>{{.PublicName}}</b>{{end}}
+            {{if ne .PublicRole "user"}}<span class="comment-role role-{{.PublicRole}}" data-testid="comment-role">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "fediverse"}}{{$.tr.T "role_fediverse"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>{{end}}
             <time datetime="{{iso8601 .CreatedAt}}" title="{{tf .CreatedAt ($.tr.T "date_format")}}">{{tf .CreatedAt "2006-01-02"}}</time>
             <a href="https://{{$.Conf.Site.Domain}}/{{pathEscape .Article.Slug}}/v{{.Version}}"><small>·v{{.Version}}</small></a>
             {{if ptrStrEq .EmailReadStatus "read"}}
@@ -21,15 +23,16 @@
             <i class="fa-solid fa-eye-slash" style="color: #999; font-size: 0.9em;" title="{{$.tr.T "email_unread"}}"></i>
             {{end}}
         </p>
-        <p class="comment-meta">{{.Content}}</p>
+        {{if .Markdown}}<div class="comment-meta comment-markdown" data-testid="comment-markdown">{{commentHTML .Content .Markdown}}</div>{{else}}<p class="comment-meta" data-testid="comment-plain">{{.Content}}</p>{{end}}
         <div class="comment-actions">
-        <button type="button" class="comment-reply-btn" data-testid="comment-reply" data-comment-id="{{.ID}}" data-comment-nickname="{{.PublicName}}" onclick="reply_to(this.dataset.commentId, this.dataset.commentNickname)">{{$.tr.T "reply"}}</button>
+        {{/* Closed comments keep the thread but offer no reply: the button once
+             stayed and led to a form that was not there. */}}{{if not $.closed}}<button type="button" class="comment-reply-btn" data-testid="comment-reply" data-comment-id="{{.ID}}" data-comment-nickname="{{.PublicName}}" onclick="reply_to(this.dataset.commentId, this.dataset.commentNickname)">{{$.tr.T "reply"}}</button>{{end}}
         {{if and .ReplyCount (ne .ID $.thread)}}<a href="/{{pathEscape .Article.Slug}}?thread={{.ID}}#comments" class="comment-thread-link" data-testid="comment-thread-link">{{$.tr.T "view_replies" (printf "%d" .ReplyCount)}}</a>{{end}}
         </div>
     </div>
 </div>
 <div class="child-node">
-    {{template "site/comments_entry" (dict "comments" .ChildComments "tr" $.tr "Conf" $.Conf "thread" $.thread)}}
+    {{template "site/comments_entry" (dict "comments" .ChildComments "tr" $.tr "Conf" $.Conf "thread" $.thread "closed" $.closed)}}
 </div>
 {{end}}
 {{end}}

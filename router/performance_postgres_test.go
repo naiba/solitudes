@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -29,16 +31,23 @@ func (p *performanceSQL) Trace(_ context.Context, start time.Time, _ func() (str
 	p.nanos.Add(time.Since(start).Nanoseconds())
 }
 
+// Both the query plans and the reading benchmark install the production
+// constraints. Create every referenced table even when no fixture uses it.
+func migrateReadingSchema(t testing.TB, db *gorm.DB) {
+	t.Helper()
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCConsent{}, &model.DatabaseMigration{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.FeedVisit{}, &model.FormSubmission{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.MigrateDatabasePolicy(db); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Run explicitly with -bench BenchmarkPostgresReading -benchmem. Fixtures live
 // only in a random test schema; no benchmark data enters the preview/public DB.
 func BenchmarkPostgresReading(b *testing.B) {
 	db := newPostgresIdentityTestDB(b)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCConsent{}, &model.DatabaseMigration{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.FeedVisit{}); err != nil {
-		b.Fatal(err)
-	}
-	if err := model.MigrateDatabasePolicy(db); err != nil {
-		b.Fatal(err)
-	}
+	migrateReadingSchema(b, db)
 	stamp := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 	owner := model.Account{Email: "perf@example.test", Nickname: "Performance author", Role: model.RoleAdmin, EmailVerifiedAt: &stamp}
 	if err := db.Create(&owner).Error; err != nil {
@@ -87,13 +96,13 @@ func BenchmarkPostgresReading(b *testing.B) {
 	b.Cleanup(func() {
 		solitudes.System, globalDynamicEngine.engine, translator.Trans = previous, engine, translations
 	})
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		b.Run(theme, func(b *testing.B) {
 			config := &model.Config{}
 			config.Site.Theme, config.Admin.Theme, config.Site.Domain = theme, "default", "localhost"
 			tracker := &performanceSQL{Interface: logger.Default.LogMode(logger.Silent)}
 			queryDB := db.Session(&gorm.Session{Logger: tracker})
-			solitudes.System = &solitudes.SysVariable{DB: queryDB, Config: config, Search: searchIndex}
+			solitudes.System = (&solitudes.SysVariable{DB: queryDB, Search: searchIndex}).WithConfig(config)
 			if err := LoadTemplates(); err != nil {
 				b.Fatal(err)
 			}

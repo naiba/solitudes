@@ -23,7 +23,12 @@
         }
 
         try {
-            var targetUrl = atob(encodedUrl.replace(/-/g, '+').replace(/_/g, '/'));
+            // externalLink encodes the address as UTF-8 bytes. atob gives one
+            // character per byte, which garbled any address with other than ASCII
+            // characters (a Chinese path went to the wrong page, a Chinese domain
+            // was refused as invalid): the bytes are decoded as UTF-8.
+            var bytes = Uint8Array.from(atob(encodedUrl.replace(/-/g, '+').replace(/_/g, '/')), function (character) { return character.charCodeAt(0); });
+            var targetUrl = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 
             var url = new URL(targetUrl);
             if (url.protocol !== 'http:' && url.protocol !== 'https:') {
@@ -31,8 +36,22 @@
             }
 
             var targetCode = document.createElement('code');
-            targetCode.textContent = targetUrl;
+            // Bidirectional controls reorder what follows them, and an
+            // address could read as another: they are shown as their code.
+            var shown = targetUrl.replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, function (character) { return encodeURIComponent(character); });
+            targetCode.textContent = shown;
             document.getElementById('target-url').replaceChildren(targetCode);
+            // The server it goes to is shown after the address when the
+            // address may read as another: a domain written in other than
+            // ASCII may imitate another (a Cyrillic letter for a Latin one),
+            // a user name before it ("https://trusted.example@evil.example")
+            // reads as the server, and reordered text misleads.
+            if (/(^|\.)xn--/i.test(url.hostname) || url.username || url.password || shown !== targetUrl) {
+                var hostCode = document.createElement('code');
+                hostCode.className = 'target-host';
+                hostCode.textContent = url.host;
+                document.getElementById('target-url').append(' (', hostCode, ')');
+            }
 
             var continueLink = document.getElementById('continue-link');
             continueLink.href = targetUrl;

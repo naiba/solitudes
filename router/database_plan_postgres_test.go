@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -6,8 +8,6 @@ import (
 	"testing"
 
 	"gorm.io/gorm"
-
-	"github.com/naiba/solitudes/internal/model"
 )
 
 type databaseQueryPlan struct {
@@ -21,12 +21,7 @@ type databaseQueryPlan struct {
 
 func TestPostgresDatabaseListQueryPlans(t *testing.T) {
 	db, _, _ := auditTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCAuthRequest{}, &model.FeedVisit{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := model.MigrateDatabasePolicy(db); err != nil {
-		t.Fatal(err)
-	}
+	migrateReadingSchema(t, db)
 	for _, sql := range []string{
 		`INSERT INTO accounts(email,nickname,role,created_at) SELECT 'plan-'||n||'@test','Plan '||n,'user',now()-n*interval '1 second' FROM generate_series(1,5000) n`,
 		`INSERT INTO o_id_c_clients(id,owner_id,name,redirect_uris_json,created_at) SELECT 'plan-'||row_number() OVER (ORDER BY email),id,nickname,'[]',created_at FROM accounts WHERE email LIKE 'plan-%'`,

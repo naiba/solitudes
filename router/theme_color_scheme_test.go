@@ -138,7 +138,7 @@ func renderSiteErrorPage(t *testing.T, theme string, themeConfig viewData) (*goq
 	t.Cleanup(func() { solitudes.System = previousSystem })
 	conf := &model.Config{}
 	conf.Site.Domain = "example.test"
-	solitudes.System = &solitudes.SysVariable{Config: conf}
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(conf)
 	translator.Reload(theme, "default")
 	catalog, _ := translator.Trans.GetTranslator("en")
 	tr := &translator.Translator{Translator: catalog, Trans: catalog}

@@ -39,19 +39,32 @@ type Article struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 
-	Slug           string            `form:"slug" validate:"required" gorm:"uniqueIndex;not null"`
-	Title          string            `form:"title" validate:"required"`
-	Content        string            `form:"content" validate:"required" gorm:"text"`
-	TemplateID     byte              `form:"template" validate:"required"`
-	IsBook         bool              `form:"is_book"`
-	RawTags        string            `form:"tags" gorm:"-"`
-	Tags           pq.StringArray    `gorm:"index:idx_articles_tags_gin,type:gin;type:varchar(255)[]" validate:"-" form:"-"`
+	Slug       string `form:"slug" validate:"required" gorm:"uniqueIndex;not null"`
+	Title      string `form:"title" validate:"required"`
+	Content    string `form:"content" validate:"required" gorm:"type:text"`
+	TemplateID byte   `form:"template" validate:"required"`
+	IsBook     bool   `form:"is_book"`
+	RawTags    string `form:"tags" gorm:"-"`
+	// Tags is declared with the name PostgreSQL reports for the type: as
+	// "varchar(255)[]" it never matched, and every start altered the column
+	// and rebuilt its GIN index under an exclusive lock on articles.
+	Tags           pq.StringArray    `gorm:"index:idx_articles_tags_gin,type:gin;type:character varying(255)[]" validate:"-" form:"-"`
 	ReadNum        uint              `gorm:"default:0;"`
 	CommentNum     uint              `gorm:"default:0;"`
 	Version        uint              `gorm:"default:1;"`
 	BookRefer      *string           `form:"book_refer" validate:"omitempty,uuid4" gorm:"type:uuid;index;default:NULL"`
 	Visibility     ArticleVisibility `form:"visibility" gorm:"type:varchar(16);not null;default:public;index"`
 	DisableComment bool              `form:"disable_comment"`
+	// FederationGeneration counts the times the article left the public.
+	// Leaving it, the article and its comments are deleted on other
+	// servers, and Mastodon keeps a tombstone for each deleted object id:
+	// published again under the same ids, they were dropped there. Past 0,
+	// the ids carry the generation (see articleObjectID).
+	FederationGeneration int `gorm:"not null;default:0" form:"-" json:"-"`
+	// CommentsClosedAt is when comments were last closed. Fediverse replies
+	// and Webmentions still arrive afterwards; those received later are held
+	// (HeldWhileClosed) and shown once comments open again.
+	CommentsClosedAt *time.Time `form:"-" json:"-"`
 
 	Comments         []*Comment        `gorm:"foreignKey:ArticleID"`
 	ArticleHistories []*ArticleHistory `gorm:"foreignKey:ArticleID"`
@@ -84,9 +97,15 @@ func (t *Article) BeforeSave(tx *gorm.DB) (err error) {
 	if !t.Visibility.Valid() {
 		return fmt.Errorf("invalid article visibility %q", t.Visibility)
 	}
+	t.ParseTags()
+	return nil
+}
+
+// ParseTags fills Tags from RawTags, as saving does. What is prepared from
+// an article before it is saved (its fediverse activities) needs it.
+func (t *Article) ParseTags() {
 	t.RawTags = strings.TrimSpace(t.RawTags)
 	t.parseRawTags()
-	return nil
 }
 
 func (t *Article) PreviousVersions() []uint {
@@ -146,4 +165,13 @@ func (t *Article) GenTOC() {
 		stack = append(stack, toc)
 		return ast.WalkSkipChildren
 	})
+}
+
+// CommentsClosedDate returns when comments were closed, or the zero time when
+// they are open or the date is unknown, so templates can print it directly.
+func (a Article) CommentsClosedDate() time.Time {
+	if !a.DisableComment || a.CommentsClosedAt == nil {
+		return time.Time{}
+	}
+	return *a.CommentsClosedAt
 }

@@ -17,7 +17,7 @@ func TestEditorPublishHandlerRejectsExecutableMarkdown(t *testing.T) {
 	db := newIdentityTestDB(t)
 	withIdentityDB(t, db)
 	account := testAccount(t, db, model.RoleEditor)
-	if err := db.Exec(`CREATE TABLE articles (id TEXT PRIMARY KEY, author_id TEXT, slug TEXT, title TEXT, content TEXT, template_id INTEGER, version INTEGER, created_at DATETIME, updated_at DATETIME, comment_num INTEGER, read_num INTEGER, visibility TEXT DEFAULT 'public', disable_comment BOOLEAN, tags TEXT)`).Error; err != nil {
+	if err := db.Exec(`CREATE TABLE articles (id TEXT PRIMARY KEY, author_id TEXT, slug TEXT, title TEXT, content TEXT, template_id INTEGER, version INTEGER, created_at DATETIME, updated_at DATETIME, comment_num INTEGER, read_num INTEGER, visibility TEXT DEFAULT 'public', disable_comment BOOLEAN, comments_closed_at DATETIME, tags TEXT)`).Error; err != nil {
 		t.Fatal(err)
 	}
 	articleID := "10000000-0000-4000-8000-000000000010"

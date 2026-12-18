@@ -31,7 +31,7 @@ func registerPage(writer http.ResponseWriter, httpRequest *http.Request) error {
 	writer.Header().Set("Cache-Control", "no-store")
 	return renderPage(writer, httpRequest, http.StatusOK, "site/register", injectSiteData(writer, httpRequest, viewData{
 		"title": requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator).T("create_account"), "noindex": true,
-		"registration_available": validSiteDomain() && solitudes.System.Config.Email.Host != "" && solitudes.System.Config.Email.User != "",
+		"registration_available": emailSendingConfigured(),
 		"return_to":              safeReturnPath(queryValue(httpRequest, "return_to")),
 	}))
 }
@@ -50,8 +50,8 @@ func registerHandler(writer http.ResponseWriter, httpRequest *http.Request) erro
 	if !validSiteDomain() {
 		return newHTTPError(http.StatusServiceUnavailable, "registration requires a public site domain")
 	}
-	if solitudes.System.Config.Email.Host == "" || solitudes.System.Config.Email.User == "" {
-		return newHTTPError(http.StatusServiceUnavailable, "registration requires SMTP configuration")
+	if !emailSendingConfigured() {
+		return newHTTPError(http.StatusServiceUnavailable, "registration requires SMTP and an outbound proxy")
 	}
 	var form registrationForm
 	if err := decodeRequestBody(httpRequest, &form); err != nil {
@@ -72,15 +72,27 @@ func registerHandler(writer http.ResponseWriter, httpRequest *http.Request) erro
 		return err
 	}
 	account := model.Account{ID: id, Email: form.Email, Nickname: form.Nickname, PasswordHash: string(hash), Role: model.RoleUser}
-	var already int64
-	if err := solitudes.System.DB.Model(&account).Where("email = ?", form.Email).Count(&already).Error; err != nil {
+	if err := solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
+		if err := lockEmailAddress(tx, form.Email); err != nil {
+			return err
+		}
+		var already int64
+		// An address another account waits to confirm is taken too: registered
+		// by someone who knew it, its owner got two identical mails, and the
+		// other account's confirmation was refused for good (the new account
+		// had the address).
+		if err := tx.Model(&model.Account{}).Where("email = ? OR pending_email = ?", form.Email, form.Email).Count(&already).Error; err != nil {
+			return err
+		}
+		if already != 0 {
+			return newHTTPError(http.StatusConflict, "email already registered")
+		}
+		if err := tx.Create(&account).Error; err != nil {
+			return fmt.Errorf("create account: %w", err)
+		}
+		return nil
+	}); err != nil {
 		return err
-	}
-	if already != 0 {
-		return newHTTPError(http.StatusConflict, "email already registered")
-	}
-	if err := solitudes.System.DB.Create(&account).Error; err != nil {
-		return fmt.Errorf("create account: %w", err)
 	}
 	if err := sendVerification(&account, safeReturnPath(formValue(httpRequest, "return_to"))); err != nil {
 		return newHTTPError(http.StatusServiceUnavailable, "account created but verification email could not be sent; try resending")
@@ -89,29 +101,46 @@ func registerHandler(writer http.ResponseWriter, httpRequest *http.Request) erro
 }
 
 func sendVerification(account *model.Account, returnTo string) error {
-	token, err := newSecret()
+	return sendVerificationWith(solitudes.System.DB, account, returnTo)
+}
+
+// sendVerificationWith records a confirmation link in db and mails it to
+// the account's address.
+func sendVerificationWith(db *gorm.DB, account *model.Account, returnTo string) error {
+	link, err := recordVerification(db, account, returnTo)
 	if err != nil {
 		return err
+	}
+	return notify.SendVerificationEmail(account.Email, link)
+}
+
+// recordVerification records a link confirming account.Email (its own
+// address, or the pending one, given as Email) in db and returns it. The
+// link confirms that address only (see verifyAccountEmail).
+func recordVerification(db *gorm.DB, account *model.Account, returnTo string) (string, error) {
+	token, err := newSecret()
+	if err != nil {
+		return "", err
 	}
 	id, err := uuid.GenerateUUID()
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := solitudes.System.DB.Create(&model.EmailAction{
-		ID: id, AccountID: account.ID, TokenHash: secretHash(token), Purpose: "verify_email",
+	if err := db.Create(&model.EmailAction{
+		ID: id, AccountID: account.ID, TokenHash: secretHash(token), Purpose: "verify_email", Email: account.Email,
 		ExpiresAt: time.Now().Add(time.Hour),
 	}).Error; err != nil {
-		return err
+		return "", err
 	}
 	link := publicBaseURL() + "/verify-email?token=" + token
 	if returnTo != "" {
 		link += "&return_to=" + url.QueryEscape(returnTo)
 	}
-	return notify.SendVerificationEmail(account.Email, link)
+	return link, nil
 }
 
 func resendVerification(writer http.ResponseWriter, httpRequest *http.Request) error {
-	if !validSiteDomain() || solitudes.System.Config.Email.Host == "" || solitudes.System.Config.Email.User == "" {
+	if !emailSendingConfigured() {
 		return newHTTPError(http.StatusServiceUnavailable, "email verification is not configured")
 	}
 	var form registrationForm
@@ -150,9 +179,14 @@ func resendVerification(writer http.ResponseWriter, httpRequest *http.Request) e
 func verifyEmailHandler(writer http.ResponseWriter, httpRequest *http.Request) error {
 	writer.Header().Set("Referrer-Policy", "no-referrer")
 	writer.Header().Set("Cache-Control", "no-store")
-	if err := verifyAccountEmail(queryValue(httpRequest, "token")); err != nil {
+	if err := verifyAccountEmail(httpRequest.Context(), queryValue(httpRequest, "token")); err != nil {
+		// Transaction and audit failures leave the token usable for retry.
+		if !errors.Is(err, errNoAccount) && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
 		return newHTTPError(http.StatusBadRequest, "invalid or expired verification link")
 	}
+	requestValue(httpRequest, "audit_recorded", true)
 	redirect := "/login?verified=1"
 	if target := safeReturnPath(queryValue(httpRequest, "return_to")); target != "" {
 		redirect += "&return_to=" + url.QueryEscape(target)

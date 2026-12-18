@@ -64,7 +64,6 @@ func TestCanonicalSystemURLRedirect(t *testing.T) {
 		{"/ADMIN/API/SEARCH-TAGS", "/admin/api/search-tags", "/admin/api/search-tags", ""},
 		{"/ADMIN/API/SEARCH-BOOKS", "/admin/api/search-books", "/admin/api/search-books", ""},
 		{"/ADMIN/THEME/PREVIEW/site/MyTheme", "/admin/theme/preview/site/MyTheme", "/admin/theme/preview/:kind/:name", "site|MyTheme"},
-		{"/API/COMMENTER-INFO", "/api/commenter-info", "/api/commenter-info", ""},
 		{"/MixedCaseArticle/", "/MixedCaseArticle", "/:slug/:version?", "MixedCaseArticle"},
 		{"/MixedCaseArticle/AbCd/", "/MixedCaseArticle/AbCd", "/:slug/:version?", "MixedCaseArticle|AbCd"},
 	} {

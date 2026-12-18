@@ -14,7 +14,7 @@
   "author": {
     "@type": "Person",
     "name": "{{.Data.article.Author.Nickname}}",
-    "url": "https://{{.Conf.Site.Domain}}/{{if .Data.article.Author.ID}}users/{{.Data.article.Author.ID}}{{end}}"
+    "url": "https://{{.Conf.Site.Domain}}{{if .Data.article.Author.ID}}{{profilePath .Data.article.Author}}{{else}}/{{end}}"
   },
   "publisher": {
     "@type": "Organization",
@@ -34,7 +34,7 @@
 {{end}}
 {{template "site/menu" .}}
 <main class="post standalone-page" id="main-content" data-testid="site-page" aria-label="{{.Data.article.Title}}" tabindex="-1">
-  <div class="content" data-reading-content id="article-body">
+  <div class="content" data-reading-content data-author-markdown id="article-body">
     {{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|unsafe}}
   </div>
   <p class="page-dates" data-testid="page-dates">
@@ -46,36 +46,32 @@
   </p>
 </main>
 
+{{template "site/webmentions" .}}
 {{if or (not .Data.article.DisableComment) (gt .Data.article.CommentNum 0)}}
 <span id="comments"></span><div id="reply-list">
     <h2>{{.Tr.T "comments"}}</h2>
 {{template "site/comment_navigation" .}}
-{{template "site/comments_entry" (dict "comments" .Data.article.Comments "tr" .Tr "Conf" $.Conf "thread" .Data.thread)}}
+{{template "site/comments_entry" (dict "comments" .Data.article.Comments "tr" .Tr "Conf" $.Conf "thread" .Data.thread "closed" .Data.article.DisableComment)}}
+{{if .Data.article.DisableComment}}<p class="comments-closed" data-testid="comments-closed">{{with .Data.article.CommentsClosedDate}}{{if not .IsZero}}{{$.Tr.T "comments_closed_on" (tf . ($.Tr.T "date_format"))}}{{else}}{{$.Tr.T "comments_closed"}}{{end}}{{end}}</p>{{end}}
 </div>
 {{template "site/pagination" (dict "nav" .Data.comment_navigation "tr" .Tr)}}
 {{if not .Data.article.DisableComment}}
 <div id="reply" data-testid="comment-form">
 {{/* Encode the inner path first; html/template escapes the complete return_to query value once. */}}
-{{if .Account}}<p class="comment-identity">{{.Tr.T "comment_as"}} <a href="/users/{{.Account.ID}}">{{.Account.Nickname}}</a> · {{.Tr.T "verified_member"}}</p>{{else}}<div class="comment-identity comment-guest-prompt"><p>{{.Tr.T "guest_comment_hint"}}</p><div class="comment-auth-actions"><a class="comment-auth-login" href="/login?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-sign-in">{{.Tr.T "sign_in"}}</a><a class="comment-auth-register" href="/register?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-register">{{.Tr.T "create_account"}}</a></div></div>{{end}}
+{{if .Account}}<p class="comment-identity">{{.Tr.T "comment_as"}} <a href="{{profilePath .Account}}">{{.Account.Nickname}}</a> · {{.Tr.T "verified_member"}}</p>{{else}}<div class="comment-identity comment-guest-prompt"><p>{{.Tr.T "sign_in_to_comment_hint"}}</p><div class="comment-auth-actions"><a class="comment-auth-login" href="/login?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-sign-in">{{.Tr.T "sign_in"}}</a><a class="comment-auth-register" href="/register?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-register">{{.Tr.T "create_account"}}</a></div></div>{{end}}
+    {{/* Guest commenting was removed: only signed-in accounts see the form. */}}
+    {{if .Account}}
     <label for="id_content" class="sr-only">{{.Tr.T "comment_content"}}</label>
     <p class="comment-form-hint" id="comment-reply-hint">{{.Tr.T "comment_reply_notification_hint"}}</p>
-    <textarea cols="40" rows="6" id="id_content" data-testid="comment-content" aria-describedby="comment-reply-hint"
+    <textarea cols="40" rows="6" id="id_content" data-testid="comment-content" aria-describedby="comment-reply-hint comment-format-hint"
         placeholder='{{.Tr.T "comment_content"}}'></textarea>
-    {{if .Account}}
+{{template "site/comment_markdown_tools" .}}
     <input type="hidden" maxlength="64" id="id_nickname">
-    {{else}}
-    <div class="row">
-        <label for="id_nickname" class="sr-only">{{.Tr.T "nickname"}}</label>
-        <input type="text" placeholder='{{.Tr.T "nickname"}}' maxlength="64" id="id_nickname" data-testid="comment-nickname" autocomplete="name">
-        <label for="id_email" class="sr-only">{{.Tr.T "email"}}</label>
-        <input type="email" placeholder='{{.Tr.T "email"}} ({{.Tr.T "not_required"}})' maxlength="254" id="id_email" data-testid="comment-email" autocomplete="email">
-        <label for="id_website" class="sr-only">{{.Tr.T "website"}}</label>
-        <input type="url" placeholder='{{.Tr.T "website"}} ({{.Tr.T "not_required"}})' maxlength="200" id="id_website" autocomplete="url">
-    </div>
-    {{end}}
-    <button type="button" onclick="comment(this)" data-testid="comment-submit" class="base-button">{{.Tr.T "submit"}}</button>
+    <span role="status" id="comment_form_status" data-testid="comment-pending"></span>
+        <button type="button" onclick="comment(this)" data-testid="comment-submit" class="base-button">{{.Tr.T "submit"}}</button>
     <input type="hidden" value="{{.Data.article.Slug}}" id="id_slug">
     <input type="hidden" id="id_reply_to" value="">
+    {{end}}
 </div>
 {{end}}
 {{end}}
@@ -87,14 +83,17 @@
     {{if .Account}}
     if (document.querySelector("#id_nickname")) document.querySelector("#id_nickname").value = '{{.Account.Nickname}}'
     {{else}}
-    document.querySelector("#id_nickname") && (document.querySelector("#id_nickname").value = localStorage.getItem("solitudes_cm_nickname") || '')
-    document.querySelector("#id_email") && (document.querySelector("#id_email").value = localStorage.getItem("solitudes_cm_email") || '')
-    document.querySelector("#id_website") && (document.querySelector("#id_website").value = localStorage.getItem("solitudes_cm_website") || '')
     {{end}}
   }
 
   function reply_to(cid, nickname) {
       const idContent = document.querySelector("#id_content");
+      if (!idContent) {
+          // Signed out: replying needs an account, so lead to the sign-in link.
+          const signIn = document.querySelector('.comment-auth-login');
+          if (signIn) { signIn.scrollIntoView({ block: 'center' }); signIn.focus(); }
+          return;
+      }
       idContent.value = '@' + nickname + ' ' + idContent.value;
       document.querySelector("#id_reply_to").value = cid
       idContent.focus();
@@ -104,25 +103,16 @@
       if (btn.disabled) {
           return
       }
-      btn.disabled = true
-      btn.textContent = '{{.Tr.T "submitting"}}'
-      if (!document.querySelector("#id_nickname").value || !document.querySelector("#id_content").value) {
-          btn.disabled = false
+      if (!document.querySelector("#id_nickname").value || !document.querySelector("#id_content").value.trim()) {
+          // Validation leaves the original submit label intact.
           alert('{{.Tr.T "comment_required_fields"}}')
           return
       }
+      document.querySelector('#comment_form_status').textContent = ''
+      btn.disabled = true
+      btn.textContent = '{{.Tr.T "submitting"}}'
       const cm_nickname = document.querySelector('#id_nickname') ? document.querySelector('#id_nickname').value : "";
-      const cm_email = document.querySelector('#id_email') ? document.querySelector('#id_email').value : "";
-      const cm_website = document.querySelector('#id_website') ? document.querySelector('#id_website').value : "";
-      {{if not .Account}}
-      localStorage.setItem("solitudes_cm_nickname", cm_nickname)
-      localStorage.setItem("solitudes_cm_email", cm_email)
-      localStorage.setItem("solitudes_cm_website", cm_website)
-      {{end}}
       var data = {
-          nickname: cm_nickname,
-          email: cm_email,
-          website: cm_website,
           content: document.querySelector('#id_content').value,
           version: parseInt('{{.Data.article.Version}}'),
           slug: document.querySelector('#id_slug').value,
@@ -140,6 +130,13 @@
       }).then(resp => {
           if (resp.status == 200) {
               return resp.json().then(function(result) {
+                        // A held comment has no visible thread to navigate to.
+                        if (result.pending) {
+                            document.querySelector('#id_content').value = '';
+                            document.querySelector('#id_content').dispatchEvent(new Event('input'));
+                            document.querySelector('#comment_form_status').textContent = '{{.Tr.T "comment_pending_review"}}';
+                            return;
+                        }
                         window.location.href = result.id
                             ? location.pathname + '?thread=' + encodeURIComponent(result.id) + '#comment-' + encodeURIComponent(result.id)
                             : location.pathname + '?comment_page=1#comments';

@@ -132,16 +132,16 @@ func requestLifecycle(views viewRenderer, errorHandler endpointErrorHandler) fun
 				r.Body = http.NoBody
 			}
 			// File uploads are the one endpoint that legitimately exceeds the
-			// general limit below, which made its own 50 MB limit unreachable.
+			// general limit below, which made its own upload limit unreachable.
 			// Their body is bounded but not read here: the handler rejects
 			// callers without publishing rights before touching it, and the
 			// multipart parser spools large parts to disk instead of memory.
 			if isUploadRequest(r) {
-				if r.ContentLength > maxUploadRequestSize {
+				if r.ContentLength > uploadRequestLimitBytes() {
 					respondError(writer, r, newHTTPError(http.StatusRequestEntityTooLarge))
 					return
 				}
-				r.Body = http.MaxBytesReader(writer, r.Body, maxUploadRequestSize)
+				r.Body = http.MaxBytesReader(writer, r.Body, uploadRequestLimitBytes())
 				defer func() {
 					if r.MultipartForm != nil {
 						_ = r.MultipartForm.RemoveAll()
@@ -266,10 +266,10 @@ func requestCookie(r *http.Request, key string) string {
 }
 
 func trustedProxy(r *http.Request) bool {
-	if solitudes.System == nil || solitudes.System.Config == nil {
+	if solitudes.System == nil || solitudes.System.Config() == nil {
 		return false
 	}
-	cfg := solitudes.System.Config
+	cfg := solitudes.System.Config()
 	// Preserve the existing explicit opt-out while supporting trusted CIDRs.
 	if !cfg.EnableTrustedProxyCheck {
 		return true
@@ -290,8 +290,8 @@ func trustedProxy(r *http.Request) bool {
 	return false
 }
 func requestIP(r *http.Request) string {
-	if trustedProxy(r) && solitudes.System.Config.ProxyHeader != "" {
-		if value := r.Header.Get(solitudes.System.Config.ProxyHeader); value != "" {
+	if trustedProxy(r) && solitudes.System.Config().ProxyHeader != "" {
+		if value := r.Header.Get(solitudes.System.Config().ProxyHeader); value != "" {
 			return strings.TrimSpace(strings.Split(value, ",")[0])
 		}
 	}
@@ -396,6 +396,10 @@ func saveUploadedFile(header *multipart.FileHeader, path string) error {
 }
 
 func renderPage(w http.ResponseWriter, r *http.Request, status int, name string, data any) error {
+	return renderPageBeforeWrite(w, r, status, name, data, nil)
+}
+
+func renderPageBeforeWrite(w http.ResponseWriter, r *http.Request, status int, name string, data any, beforeWrite func() error) error {
 	engine := stateFor(r).views
 	if engine == nil {
 		return errors.New("template engine not configured")
@@ -404,6 +408,13 @@ func renderPage(w http.ResponseWriter, r *http.Request, status int, name string,
 	// Render before committing headers: a template error must remain a real 500.
 	if err := engine.Render(&body, name, data); err != nil {
 		return err
+	}
+	// Failed templates must not acknowledge unread mail. Persist receipts
+	// before the status line so a database error can still fail the request.
+	if beforeWrite != nil && r.Method != http.MethodHead {
+		if err := beforeWrite(); err != nil {
+			return err
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	return writeBytes(w, status, body.Bytes())

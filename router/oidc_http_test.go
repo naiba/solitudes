@@ -17,7 +17,7 @@ func TestOIDCHTTPResponseHeaders(t *testing.T) {
 	t.Cleanup(func() { solitudes.System = previous })
 	config := &model.Config{}
 	config.Site.Domain = "localhost:8080"
-	solitudes.System = &solitudes.SysVariable{Config: config}
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(config)
 	for _, tc := range []struct {
 		name, contentType, body string
 		status                  int

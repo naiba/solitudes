@@ -1,0 +1,309 @@
+package egress_test
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/naiba/solitudes/pkg/egress"
+	"github.com/naiba/solitudes/pkg/egress/egresstest"
+)
+
+// Without a proxy nothing leaves: the site never falls back to a direct
+// connection, which would reveal the server's address.
+func TestNoProxyMeansNoOutgoingRequest(t *testing.T) {
+	egress.Configure("")
+	var contacted bool
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { contacted = true }))
+	defer server.Close()
+	for _, public := range []bool{true, false} {
+		_, err := egress.Client(5*time.Second, public).Get(server.URL)
+		if !errors.Is(err, egress.ErrNoProxy) {
+			t.Errorf("public=%t: err = %v, want ErrNoProxy", public, err)
+		}
+	}
+	if _, err := egress.Dial(context.Background(), "tcp", "example.com:25"); !errors.Is(err, egress.ErrNoProxy) {
+		t.Errorf("Dial: err = %v, want ErrNoProxy", err)
+	}
+	if contacted || egress.Configured() {
+		t.Fatal("a request left without a proxy")
+	}
+}
+
+func TestParseProxyAcceptsOnlyUsableProxies(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		"socks5://127.0.0.1:1080":             true,
+		"http://user:pass@proxy.example:8080": true,
+		"https://proxy.example:443":           true,
+		"socks5://127.0.0.1":                  false,
+		"ftp://proxy.example:21":              false,
+		"http://proxy.example:8080/path":      false,
+		"proxy.example:8080":                  false,
+		"http://proxy.example:70000":          false,
+	} {
+		if _, err := egress.ParseProxy(raw); (err == nil) != ok {
+			t.Errorf("ParseProxy(%q) err = %v, want ok=%t", raw, err, ok)
+		}
+	}
+}
+
+// Services the administrator configured are named to the proxy as they are,
+// with the proxy's credentials.
+func TestTrustedRequestsGoThroughTheProxyByName(t *testing.T) {
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") }))
+	defer service.Close()
+	proxy := egresstest.Use(t, nil, nil)
+	if err := egress.Configure(strings.Replace(proxy.URL, "http://", "http://user:secret@", 1)); err != nil {
+		t.Fatal(err)
+	}
+	response, err := egress.Client(5*time.Second, false).Get(service.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(response.Body)
+	response.Body.Close()
+	target := strings.TrimPrefix(service.URL, "http://")
+	if string(body) != "ok" || len(proxy.Targets()) != 1 || proxy.Targets()[0] != target {
+		t.Fatalf("body %q, proxy targets %v", body, proxy.Targets())
+	}
+	if got := proxy.Headers()[0].Get("Proxy-Authorization"); got != "Basic "+base64.StdEncoding.EncodeToString([]byte("user:secret")) {
+		t.Fatalf("proxy credentials %q", got)
+	}
+}
+
+// Addresses from readers and other sites are resolved through the proxy
+// and the proxy is asked for the checked address, never the name: a second
+// lookup at the proxy could otherwise answer with a private address.
+func TestPublicRequestsResolveThroughTheProxyAndRefusePrivateAddresses(t *testing.T) {
+	proxy := egresstest.Use(t, map[string][]string{
+		"public.example":   {"93.184.215.14"},
+		"internal.example": {"10.0.0.5"},
+		"mixed.example":    {"93.184.215.14", "127.0.0.1"},
+	}, func(string) bool { return false })
+	client := egress.Client(5*time.Second, true)
+	if _, err := client.Get("http://public.example/page"); err == nil || errors.Is(err, egress.ErrUnsafeAddress) {
+		t.Fatalf("a public address must reach the proxy (refused there in this test): %v", err)
+	}
+	if targets := proxy.Targets(); len(targets) != 1 || targets[0] != "93.184.215.14:80" {
+		t.Fatalf("proxy asked for %v, want the resolved public address", targets)
+	}
+	for _, raw := range []string{"http://internal.example/", "http://mixed.example/", "http://127.0.0.1/", "http://[::1]/", "http://169.254.169.254/latest"} {
+		if _, err := client.Get(raw); !errors.Is(err, egress.ErrUnsafeAddress) {
+			t.Errorf("%s: err = %v, want ErrUnsafeAddress", raw, err)
+		}
+	}
+	if len(proxy.Targets()) != 1 {
+		t.Fatalf("a private address reached the proxy: %v", proxy.Targets())
+	}
+}
+
+// Public requests go to the web ports only. A proxy on the site's own
+// host reached the host's other services through its public address (a
+// database or an admin page listening on every address), which the
+// firewall keeps from everyone else.
+func TestPublicRequestsGoToWebPortsOnly(t *testing.T) {
+	proxy := egresstest.Use(t, map[string][]string{"public.example": {"93.184.215.14"}}, func(string) bool { return false })
+	client := egress.Client(5*time.Second, true)
+	for _, raw := range []string{"http://public.example:5432/", "https://public.example:8443/", "http://93.184.215.14:6379/"} {
+		if _, err := client.Get(raw); !errors.Is(err, egress.ErrUnsafeAddress) {
+			t.Errorf("%s: err = %v, want ErrUnsafeAddress", raw, err)
+		}
+	}
+	if targets := proxy.Targets(); len(targets) != 0 {
+		t.Fatalf("another port reached the proxy: %v", targets)
+	}
+	for _, raw := range []string{"http://public.example/", "https://public.example:443/"} {
+		if _, err := client.Get(raw); errors.Is(err, egress.ErrUnsafeAddress) {
+			t.Errorf("%s was refused as unsafe", raw)
+		}
+	}
+	if targets := proxy.Targets(); strings.Join(targets, " ") != "93.184.215.14:80 93.184.215.14:443" {
+		t.Fatalf("proxy asked for %v", targets)
+	}
+}
+
+// A server with several addresses is reached if any of them answers: only
+// the first was tried, so one dead node stopped deliveries and images.
+// IPv4 goes first, as some proxies cannot reach IPv6.
+func TestPublicRequestsTryEveryCheckedAddress(t *testing.T) {
+	proxy := egresstest.Use(t, map[string][]string{
+		"several.example": {"2606:2800:220:1:248:1893:25c8:1946", "93.184.215.14", "93.184.215.15"},
+	}, func(string) bool { return false })
+	client := egress.Client(5*time.Second, true)
+	if _, err := client.Get("http://several.example/"); err == nil || errors.Is(err, egress.ErrUnsafeAddress) {
+		t.Fatalf("the proxy refuses every target in this test: %v", err)
+	}
+	want := []string{"93.184.215.14:80", "93.184.215.15:80", "[2606:2800:220:1:248:1893:25c8:1946]:80"}
+	if targets := proxy.Targets(); strings.Join(targets, " ") != strings.Join(want, " ") {
+		t.Fatalf("proxy asked for %v, want %v", targets, want)
+	}
+}
+
+// A failed AAAA query does not throw away the IPv4 addresses: a resolver
+// that could not answer for IPv6 made the whole name unreachable.
+func TestPublicRequestsKeepAddressesWhenOneRecordTypeFails(t *testing.T) {
+	proxy := egresstest.Use(t, map[string][]string{
+		"ipv4only.example": {"93.184.215.16", egresstest.FailAAAA},
+		"broken.example":   {egresstest.FailAAAA},
+	}, func(string) bool { return false })
+	client := egress.Client(5*time.Second, true)
+	if _, err := client.Get("http://ipv4only.example/"); err == nil {
+		t.Fatal("the proxy refuses every target in this test")
+	}
+	if targets := proxy.Targets(); len(targets) != 1 || targets[0] != "93.184.215.16:80" {
+		t.Fatalf("proxy asked for %v, want the IPv4 address", targets)
+	}
+	if _, err := client.Get("http://broken.example/"); err == nil {
+		t.Fatal("a name without any address must fail")
+	}
+	if len(proxy.Targets()) != 1 {
+		t.Fatalf("a name without addresses reached the proxy: %v", proxy.Targets())
+	}
+}
+
+// Lookups share one connection to the resolver: a new client per name
+// opened a new proxy tunnel and TLS session for every host, which made the
+// first delivery to each of hundreds of inboxes wait for two extra round
+// trips.
+func TestLookupsReuseTheResolverConnection(t *testing.T) {
+	names := map[string][]string{}
+	for i := 0; i < 20; i++ {
+		names["name"+strconv.Itoa(i)+".example"] = []string{"93.184.215.14"}
+	}
+	proxy := egresstest.Use(t, names, func(string) bool { return false })
+	client := egress.Client(5*time.Second, true)
+	for host := range names {
+		if _, err := client.Get("http://" + host + "/"); err == nil || errors.Is(err, egress.ErrUnsafeAddress) {
+			t.Fatalf("%s: the proxy refuses every target in this test: %v", host, err)
+		}
+	}
+	if len(proxy.Targets()) != len(names) {
+		t.Fatalf("proxy targets %v, want one per name", proxy.Targets())
+	}
+	// A and AAAA are asked at the same time, so two connections; one not
+	// yet put back when the next lookup starts adds another now and then.
+	// One per name was 20.
+	if tunnels := proxy.ResolverTunnels(); tunnels < 1 || tunnels > 6 {
+		t.Fatalf("%d tunnels to the resolver for %d names, want at most 6", tunnels, len(names))
+	}
+}
+
+// Concurrent deliveries resolve many names at once. The resolver
+// connections they open are kept for the next names: with the default of
+// two idle connections per host, every round of parallel lookups closed
+// and reopened most of them.
+func TestConcurrentLookupsKeepTheirResolverConnections(t *testing.T) {
+	const parallel, rounds = 8, 3
+	names := map[string][]string{}
+	for i := 0; i < parallel*rounds; i++ {
+		names["host"+strconv.Itoa(i)+".example"] = []string{"93.184.215.14"}
+	}
+	proxy := egresstest.Use(t, names, func(string) bool { return false })
+	client := egress.Client(5*time.Second, true)
+	for round := 0; round < rounds; round++ {
+		var lookups sync.WaitGroup
+		for i := 0; i < parallel; i++ {
+			lookups.Add(1)
+			go func() {
+				defer lookups.Done()
+				client.Get("http://host" + strconv.Itoa(round*parallel+i) + ".example/")
+			}()
+		}
+		lookups.Wait()
+		// A connection the transport dialled while another came free is
+		// still being opened, and put in the pool, after the lookups have
+		// returned. Started at once on a busy machine, the next round
+		// found fewer connections and opened new ones (26 tunnels were
+		// counted once). It waits until no tunnel is being opened.
+		waitForResolverTunnelsToSettle(t, proxy)
+	}
+	if len(proxy.Targets()) != len(names) {
+		t.Fatalf("proxy targets %d, want one per name (%d)", len(proxy.Targets()), len(names))
+	}
+	// Each lookup asks A and AAAA, so one round may open 2*parallel; a
+	// connection still being put back when the next round starts adds a
+	// few more. Without kept connections it was over 40.
+	if tunnels := proxy.ResolverTunnels(); tunnels > 3*parallel {
+		t.Fatalf("%d tunnels to the resolver over %d rounds, want at most %d", tunnels, rounds, 3*parallel)
+	}
+}
+
+// waitForResolverTunnelsToSettle polls, up to a deadline, until the count
+// of tunnels to the resolver stays the same over several checks.
+func waitForResolverTunnelsToSettle(t *testing.T, proxy *egresstest.Proxy) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	last, steady := proxy.ResolverTunnels(), 0
+	for steady < 5 {
+		if time.Now().After(deadline) {
+			t.Fatalf("tunnels to the resolver still being opened (%d)", last)
+		}
+		time.Sleep(5 * time.Millisecond)
+		if now := proxy.ResolverTunnels(); now != last {
+			last, steady = now, 0
+			continue
+		}
+		steady++
+	}
+}
+
+func TestPublicAddress(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"8.8.8.8": true, "1.1.1.1": true, "2606:4700:4700::1111": true,
+		"127.0.0.1": false, "10.0.0.1": false, "169.254.169.254": false, "100.64.0.1": false, "240.0.0.1": false,
+		"192.168.1.1": false, "::ffff:127.0.0.1": false, "::1": false, "2001:db8::1": false, "fd00::1": false, "0.0.0.0": false,
+		// Documentation, local NAT64, IPv4-compatible, site-local and
+		// discard addresses reach nothing public.
+		"192.0.2.10": false, "198.51.100.10": false, "203.0.113.10": false, "64:ff9b:1::a00:1": false, "::a00:1": false,
+		"fec0::1": false, "100::1": false,
+		"2001:20::1": false, "2001:2::1": false, "3fff::1": false, "192.88.99.1": false,
+		// IPv4-translated (SIIT) addresses lead to IPv4 addresses
+		// unchecked; 5f00::/16 is SRv6 segment ids, inside a provider's
+		// network.
+		"::ffff:0:a00:1": false, "::ffff:0:7f00:1": false, "5f00::1": false,
+	} {
+		if got := egress.PublicAddress(netip.MustParseAddr(raw)); got != want {
+			t.Errorf("PublicAddress(%s) = %t, want %t", raw, got, want)
+		}
+	}
+}
+func TestExistingClientFollowsProxyChanges(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") }))
+	defer s.Close()
+	p := egresstest.Use(t, nil, nil)
+	c := egress.Client(time.Second*5, false)
+	defer c.CloseIdleConnections()
+	get := func() error {
+		resp, err := c.Get(s.URL)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		_, err = io.Copy(io.Discard, resp.Body)
+		return err
+	}
+	if err := get(); err != nil {
+		t.Fatal(err)
+	}
+	if err := egress.Configure(""); err != nil {
+		t.Fatal(err)
+	}
+	if err := get(); !errors.Is(err, egress.ErrNoProxy) {
+		t.Errorf("after removal: %v", err)
+	}
+	if err := egress.Configure(p.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := get(); err != nil || len(p.Targets()) != 2 {
+		t.Errorf("new tunnels %v %v", p.Targets(), err)
+	}
+}

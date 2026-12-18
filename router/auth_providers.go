@@ -87,13 +87,18 @@ func saveLoginProviders(writer http.ResponseWriter, httpRequest *http.Request) e
 	if err := decodeRequestBody(httpRequest, &form); err != nil {
 		return err
 	}
-	candidate := *solitudes.System.Config
+	// Both endpoints replace the entire config, including the runtime proxy.
+	settingsWrite.Lock()
+	defer settingsWrite.Unlock()
+	// Changed on a copy and published whole: other requests read the
+	// running configuration meanwhile.
+	candidate := *solitudes.System.Config().Clone()
 	if err := applyLoginProviderForm(&candidate, form); err != nil {
 		return err
 	}
 	if err := candidate.Save(); err != nil {
 		return fmt.Errorf("save login providers: %w", err)
 	}
-	*solitudes.System.Config = candidate
+	solitudes.System.SetConfig(&candidate)
 	return redirectResponse(writer, httpRequest, "/admin/auth/providers?saved=1", http.StatusSeeOther)
 }

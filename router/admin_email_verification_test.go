@@ -38,7 +38,7 @@ func TestAdminEmailVerificationPresentation(t *testing.T) {
 				}
 				for _, view := range []string{"admin/users", "admin/user_detail"} {
 					t.Run(locale+"/"+view+"/"+map[bool]string{true: "verified", false: "unverified"}[verified]+"/"+map[bool]string{true: "disabled", false: "active"}[disabled], func(t *testing.T) {
-						data := viewData{"Tr": translated, "Conf": &model.Config{}, "Account": &model.Account{ID: "admin", Role: model.RoleAdmin}, "Path": "/admin/users", "Data": viewData{"users": []adminUserView{user}, "user": user, "overview": identityTotals{}}}
+						data := viewData{"Tr": translated, "Conf": &model.Config{}, "Account": &model.Account{ID: "admin", Role: model.RoleAdmin}, "Path": "/admin/users", "Data": viewData{"users": []adminUserView{user}, "user": user, "overview": identityTotals{}, "content": userContentSummary{Comments: 3}, "navigation": pageNavigation{Page: 1}}}
 						var output bytes.Buffer
 						if err := engine.Render(&output, view, data); err != nil {
 							t.Fatal(err)

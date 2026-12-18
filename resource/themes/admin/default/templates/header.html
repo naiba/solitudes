@@ -24,7 +24,10 @@
                 <a href="/admin/articles" class="sidebar-link {{if hasPrefix .Path "/admin/articles"}}active{{end}}" {{if hasPrefix .Path "/admin/articles"}}aria-current="page"{{end}}><i class="fa-regular fa-file-lines" aria-hidden="true"></i>{{.Tr.T "articles"}}</a>
                 {{if .Account.Role.IsAdmin}}
                 <a href="/admin/comments" class="sidebar-link {{if hasPrefix .Path "/admin/comments"}}active{{end}}" {{if hasPrefix .Path "/admin/comments"}}aria-current="page"{{end}}><i class="fa-regular fa-comments" aria-hidden="true"></i>{{.Tr.T "comments"}}</a>
+                <a href="/admin/webmentions" class="sidebar-link {{if hasPrefix .Path "/admin/webmentions"}}active{{end}}" {{if hasPrefix .Path "/admin/webmentions"}}aria-current="page"{{end}}><i class="fa-solid fa-at" aria-hidden="true"></i>{{.Tr.T "manage_webmentions"}}</a>
+                <a href="/admin/fediverse/followers" data-testid="admin-nav-fediverse" class="sidebar-link {{if hasPrefix .Path "/admin/fediverse"}}active{{end}}" {{if hasPrefix .Path "/admin/fediverse"}}aria-current="page"{{end}}><i class="fa-solid fa-globe" aria-hidden="true"></i>{{.Tr.T "manage_fediverse"}}</a>
                 <a href="/admin/media" class="sidebar-link {{if hasPrefix .Path "/admin/media"}}active{{end}}" {{if hasPrefix .Path "/admin/media"}}aria-current="page"{{end}}><i class="fa-regular fa-image" aria-hidden="true"></i>{{.Tr.T "media"}}</a>
+                <a href="/admin/image-cache" data-testid="admin-nav-image-cache" class="sidebar-link {{if hasPrefix .Path "/admin/image-cache"}}active{{end}}" {{if hasPrefix .Path "/admin/image-cache"}}aria-current="page"{{end}}><i class="fa-regular fa-images" aria-hidden="true"></i>{{.Tr.T "image_cache"}}</a>
                 <a href="/admin/redirects" data-testid="admin-nav-redirects" class="sidebar-link {{if hasPrefix .Path "/admin/redirects"}}active{{end}}" {{if hasPrefix .Path "/admin/redirects"}}aria-current="page"{{end}}><i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i>{{.Tr.T "manage_redirects"}}</a>
                 <a href="/admin/tags" class="sidebar-link {{if hasPrefix .Path "/admin/tags"}}active{{end}}" {{if hasPrefix .Path "/admin/tags"}}aria-current="page"{{end}}><i class="fa-solid fa-tags" aria-hidden="true"></i>{{.Tr.T "tags"}}</a>
                 {{end}}
@@ -61,4 +64,7 @@
         </header>
         <main class="admin-main" id="admin-main-content" tabindex="-1">
             <div class="loading-overlay" id="loadingOverlay" aria-hidden="true"><div class="loading-spinner"></div></div>
+            {{/* Without an outgoing proxy the site contacts no other server:
+                 say so on every admin page, since much quietly stops. */}}
+            {{if and .Account .Account.Role.IsAdmin (not egressConfigured)}}<p class="admin-notice admin-egress-notice" role="status" data-testid="egress-missing-notice">{{.Tr.T "egress_missing_notice"}} <a href="/admin/settings#settings-egress">{{.Tr.T "egress_set_up"}}</a></p>{{end}}
 {{end}}

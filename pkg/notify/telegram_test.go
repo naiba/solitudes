@@ -32,9 +32,12 @@ func TestTGNotifySendsVisitorTextAsPlainTextAndReportsRejection(t *testing.T) {
 	previousEndpoint, previousSystem := telegramAPIBaseURL, solitudes.System
 	t.Cleanup(func() { telegramAPIBaseURL, solitudes.System = previousEndpoint, previousSystem })
 	telegramAPIBaseURL = telegram.URL
+	previousClient := telegramHTTPClient
+	t.Cleanup(func() { telegramHTTPClient = previousClient })
+	telegramHTTPClient = telegram.Client
 	config := &model.Config{}
 	config.TGBotToken, config.TGChatID = "bot-token", "chat-1"
-	solitudes.System = &solitudes.SysVariable{Config: config}
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(config)
 
 	comment := &model.Comment{Nickname: "visitor_name", Content: "snake_case and 2*3 are fine"}
 	TGNotify(comment, &model.Article{Title: "Post"}, nil)

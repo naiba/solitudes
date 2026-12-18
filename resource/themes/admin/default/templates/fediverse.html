@@ -1,0 +1,338 @@
+{{define "admin/fediverse_tabs"}}
+<div class="page-header">
+    <h1 class="page-title">{{.Tr.T "manage_fediverse"}}</h1>
+    <p class="page-subtitle">{{.Tr.T "fediverse_subtitle"}}</p>
+</div>
+{{if not .Data.activitypub_enabled}}<p class="admin-notice" data-testid="fediverse-disabled-notice">{{.Tr.T "fediverse_disabled_notice"}} <a href="/admin/settings">{{.Tr.T "site_settings"}}</a></p>{{end}}
+<nav class="admin-section-tabs" aria-label="{{.Tr.T "manage_fediverse"}}">
+    <a href="/admin/fediverse/followers"{{if eq .Data.tab "followers"}} aria-current="page"{{end}}>{{.Tr.T "fediverse_followers"}}</a>
+    <a href="/admin/fediverse/following"{{if eq .Data.tab "following"}} aria-current="page"{{end}} data-testid="fediverse-tab-following">{{.Tr.T "member_following"}}</a>
+    <a href="/admin/fediverse/posts"{{if eq .Data.tab "posts"}} aria-current="page"{{end}} data-testid="fediverse-tab-posts">{{.Tr.T "remote_posts"}}</a>
+    <a href="/admin/fediverse/deliveries"{{if eq .Data.tab "deliveries"}} aria-current="page"{{end}}>{{.Tr.T "fediverse_deliveries"}}</a>
+    <a href="/admin/fediverse/blocks"{{if eq .Data.tab "blocks"}} aria-current="page"{{end}}>{{.Tr.T "fediverse_blocks"}}</a>
+</nav>
+{{end}}
+
+{{define "admin/fediverse_followers"}}
+{{template "admin/header" .}}
+{{/* Remote accounts that follow the site's authors. Removing one sends a
+     Reject of its follow, so its server stops delivering to it from here. */}}
+<div class="admin-container" data-testid="admin-fediverse-followers">
+    {{template "admin/fediverse_tabs" .}}
+    {{if .Data.authors}}
+    <nav class="comment-filter-bar" aria-label="{{.Tr.T "author"}}">
+        <a href="/admin/fediverse/followers" class="comment-filter-link{{if not .Data.author}} active{{end}}">{{.Tr.T "fediverse_all_authors"}}</a>
+        {{range .Data.authors}}<a href="?author={{.ID}}" class="comment-filter-link{{if eq $.Data.author .ID}} active{{end}}">{{.Nickname}} <span>{{.Followers}}</span></a>{{end}}
+    </nav>
+    {{end}}
+    <div class="wf-card">
+        {{if .Data.followers}}
+        {{template "admin/batch_bar" (dict "tr" .Tr "kind" "fediverse-followers" "actions" "remove")}}
+        <div class="table-scroll">
+            <table class="wf-table mobile-card-table fediverse-table">
+                <thead><tr><th class="admin-batch-col" aria-label="{{.Tr.T "batch_select"}}"></th><th>{{.Tr.T "fediverse_follower"}}</th><th>{{.Tr.T "fediverse_follows"}}</th><th>{{.Tr.T "fediverse_followed_at"}}</th><th>{{.Tr.T "manage"}}</th></tr></thead>
+                <tbody>
+                    {{range .Data.followers}}
+                    <tr data-testid="admin-fediverse-follower">
+                        <td class="admin-batch-cell">{{template "admin/batch_check" (dict "id" (print .AccountID " " .ActorID) "tr" $.Tr "label" .Handle)}}</td>
+                        <td data-label="{{$.Tr.T "fediverse_follower"}}"><div class="fediverse-follower">{{with proxiedImage .Icon}}<img src="{{.}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{end}}
+                            <div><a href="{{externalLink .ProfileURL}}" target="_blank" rel="nofollow noopener noreferrer" class="font-medium">{{if .Name}}{{.Name}}{{else}}{{.Handle}}{{end}}</a><div class="handle">{{.Handle}}</div></div></div></td>
+                        <td data-label="{{$.Tr.T "fediverse_follows"}}"><a href="/admin/users/{{.AccountID}}">{{.Nickname}}</a>{{if .Username}} <span class="text-gray-500 text-xs">@{{.Username}}</span>{{end}}</td>
+                        <td data-label="{{$.Tr.T "fediverse_followed_at"}}" class="text-gray-600 text-sm">{{tf .CreatedAt "2006-01-02 15:04"}}</td>
+                        <td data-label="{{$.Tr.T "manage"}}" class="actions-cell"><div class="flex gap-2">
+                            <button type="button" class="admin-button compact danger" data-testid="admin-fediverse-remove-follower" onclick="removeFollower('{{.AccountID}}', '{{.ActorID}}')"><i class="fa-solid fa-user-minus"></i> {{$.Tr.T "fediverse_remove_follower"}}</button>
+                            <button type="button" class="admin-button compact" onclick="blockActor('{{.ActorID}}')"><i class="fa-solid fa-user-slash"></i> {{$.Tr.T "fediverse_block_account"}}</button>
+                        </div></td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{template "admin/pagination" (dict "nav" .Data.navigation "tr" .Tr)}}
+        {{else}}
+        <div class="admin-empty-state"><i class="fa-solid fa-user-group" aria-hidden="true"></i><p>{{.Tr.T "fediverse_no_followers"}}</p></div>
+        {{end}}
+    </div>
+</div>
+<script>
+    function removeFollower(accountID, actorID) {
+        if (!confirm('{{.Tr.T "fediverse_remove_follower_confirm"}}')) return
+        ajaxRequest({ url: "/admin/fediverse/followers/remove", type: 'POST', data: { account_id: accountID, actor_id: actorID }, success: () => window.location.reload() })
+    }
+    function blockActor(actor) {
+        if (!confirm('{{.Tr.T "fediverse_block_confirm"}}\n' + actor)) return
+        ajaxRequest({ url: "/admin/fediverse/blocks", type: 'POST', data: { kind: 'actor', target: actor }, success: () => window.location.reload() })
+    }
+</script>
+{{template "admin/footer" .}}
+{{end}}
+
+{{define "admin/fediverse_deliveries"}}
+{{template "admin/header" .}}
+{{/* Activities waiting to reach other servers. Failed ones stopped after a
+     refusal or the last retry; they stay here to retry or discard. */}}
+<div class="admin-container" data-testid="admin-fediverse-deliveries">
+    {{template "admin/fediverse_tabs" .}}
+    <div class="flex flex-wrap items-center gap-3 mb-4">
+        <nav class="comment-filter-bar" aria-label="{{.Tr.T "status"}}" style="margin-bottom:0">
+            <a href="?status=all" class="comment-filter-link{{if eq .Data.status "all"}} active{{end}}">{{.Tr.T "all"}} <span>{{.Data.total_count}}</span></a>
+            <a href="?status=pending" class="comment-filter-link{{if eq .Data.status "pending"}} active{{end}}">{{.Tr.T "delivery_pending"}} <span>{{.Data.pending_count}}</span></a>
+            <a href="?status=failed" class="comment-filter-link{{if eq .Data.status "failed"}} active{{end}}">{{.Tr.T "delivery_failed"}} <span>{{.Data.failed_count}}</span></a>
+            <a href="?status=held" class="comment-filter-link{{if eq .Data.status "held"}} active{{end}}">{{.Tr.T "delivery_held"}} <span>{{.Data.held_count}}</span></a>
+        </nav>
+        {{if .Data.failed_count}}
+        <button type="button" class="admin-button compact" onclick="deliveryAction('/admin/fediverse/deliveries/failed/retry', 'POST')" data-testid="admin-retry-failed"><i class="fa-solid fa-rotate-right"></i> {{.Tr.T "delivery_retry_all_failed"}}</button>
+        <button type="button" class="admin-button compact danger" onclick="deliveryAction('/admin/fediverse/deliveries/failed', 'DELETE', '{{.Tr.T "delivery_discard_all_confirm"}}')"><i class="fa-solid fa-trash"></i> {{.Tr.T "delivery_discard_all_failed"}}</button>
+        {{end}}
+    </div>
+    <div class="wf-card">
+        {{if .Data.deliveries}}
+        {{if ne .Data.status "held"}}{{template "admin/batch_bar" (dict "tr" .Tr "kind" "fediverse-deliveries" "actions" "retry,discard")}}{{end}}
+        <div class="table-scroll">
+            <table class="wf-table mobile-card-table fediverse-table">
+                <thead><tr><th class="admin-batch-col" aria-label="{{.Tr.T "batch_select"}}"></th><th>{{.Tr.T "delivery_target"}}</th><th>{{.Tr.T "delivery_activity"}}</th><th>{{.Tr.T "status"}}</th><th>{{.Tr.T "delivery_last_result"}}</th><th>{{.Tr.T "manage"}}</th></tr></thead>
+                <tbody>
+                    {{range .Data.deliveries}}
+                    <tr{{if and .Failed (not .HeldForParent)}} class="spam-row"{{end}} data-testid="admin-fediverse-delivery">
+                        <td class="admin-batch-cell">{{if not .HeldForParent}}{{template "admin/batch_check" (dict "id" .ID "tr" $.Tr "label" .Host)}}{{end}}</td>
+                        <td data-label="{{$.Tr.T "delivery_target"}}"><div class="font-medium">{{.Host}}</div><div class="text-gray-500 text-xs break-all">{{.Inbox}}</div></td>
+                        <td data-label="{{$.Tr.T "delivery_activity"}}"><code>{{.ActivityType}}</code>{{if .Nickname}}<div class="text-gray-500 text-xs">{{.Nickname}}</div>{{end}}</td>
+                        <td data-label="{{$.Tr.T "status"}}">
+                            {{if .HeldForParent}}<span class="comment-status-badge"><i class="fa-solid fa-pause"></i> {{$.Tr.T "delivery_held"}}</span>
+                            <div class="text-gray-500 text-xs">{{$.Tr.T "delivery_held_reason"}}</div>
+                            {{else if .Failed}}<span class="comment-status-badge spam"><i class="fa-solid fa-circle-xmark"></i> {{$.Tr.T "delivery_failed"}}</span>
+                            {{else}}<span class="comment-status-badge"><i class="fa-regular fa-clock"></i> {{$.Tr.T "delivery_pending"}}</span>
+                            <div class="text-gray-500 text-xs">{{$.Tr.T "delivery_next_attempt"}} {{tf .NextAttemptAt "01-02 15:04"}}</div>{{end}}
+                            <div class="text-gray-500 text-xs">{{$.Tr.T "delivery_attempts" (int2str .Attempts)}}</div>
+                        </td>
+                        <td data-label="{{$.Tr.T "delivery_last_result"}}"><div class="fediverse-error">{{if .LastStatus}}HTTP {{.LastStatus}} {{end}}{{if .LastError}}{{.LastError}}{{else if not .LastStatus}}—{{end}}</div></td>
+                        <td data-label="{{$.Tr.T "manage"}}" class="actions-cell"><div class="flex gap-2">
+                            {{if not .HeldForParent}}<button type="button" class="admin-button compact" onclick="deliveryAction('/admin/fediverse/deliveries/{{.ID}}/retry', 'POST')" data-testid="admin-retry-delivery"><i class="fa-solid fa-rotate-right"></i> {{$.Tr.T "delivery_retry"}}</button>{{end}}
+                            <button type="button" class="admin-button compact danger" onclick="deliveryAction('/admin/fediverse/deliveries/{{.ID}}', 'DELETE', '{{$.Tr.T "delivery_discard_confirm"}}')" data-testid="admin-discard-delivery"><i class="fa-solid fa-trash"></i> {{$.Tr.T "delivery_discard"}}</button>
+                        </div></td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{template "admin/pagination" (dict "nav" .Data.navigation "tr" .Tr)}}
+        {{else}}
+        <div class="admin-empty-state"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i><p>{{.Tr.T "delivery_empty"}}</p></div>
+        {{end}}
+    </div>
+</div>
+<script>
+    function deliveryAction(url, type, question) {
+        if (question && !confirm(question)) return
+        ajaxRequest({ url: url, type: type, success: () => window.location.reload() })
+    }
+</script>
+{{template "admin/footer" .}}
+{{end}}
+
+{{define "admin/fediverse_blocks"}}
+{{template "admin/header" .}}
+{{/* Blocked servers and accounts: their activities and Webmentions are
+     refused and nothing is delivered to them. */}}
+<div class="admin-container" data-testid="admin-fediverse-blocks">
+    {{template "admin/fediverse_tabs" .}}
+    <section class="wf-card" aria-labelledby="fediverse-block-heading">
+        <div class="wf-card-body">
+            <h2 id="fediverse-block-heading" class="font-medium mb-1">{{.Tr.T "fediverse_block_add"}}</h2>
+            <p class="text-sm text-gray-500 mb-3">{{.Tr.T "fediverse_block_hint"}}</p>
+            <form class="fediverse-block-form" id="fediverse-block-form" data-testid="fediverse-block-form">
+                <label>{{.Tr.T "fediverse_block_target"}}<input class="form-control" name="target" required maxlength="2048" placeholder="example.social" autocomplete="off" data-testid="fediverse-block-target"></label>
+                <label>{{.Tr.T "fediverse_block_reason"}}<input class="form-control" name="reason" maxlength="500" autocomplete="off"></label>
+                <button type="submit" class="admin-button primary" data-testid="fediverse-block-submit">{{.Tr.T "fediverse_block"}}</button>
+            </form>
+        </div>
+    </section>
+    <div class="wf-card">
+        {{if .Data.blocks}}
+        {{template "admin/batch_bar" (dict "tr" .Tr "kind" "fediverse-blocks" "actions" "unblock")}}
+        <div class="table-scroll">
+            <table class="wf-table mobile-card-table fediverse-table">
+                <thead><tr><th class="admin-batch-col" aria-label="{{.Tr.T "batch_select"}}"></th><th>{{.Tr.T "fediverse_block_target"}}</th><th>{{.Tr.T "fediverse_block_kind"}}</th><th>{{.Tr.T "fediverse_block_reason"}}</th><th>{{.Tr.T "fediverse_blocked_at"}}</th><th>{{.Tr.T "manage"}}</th></tr></thead>
+                <tbody>
+                    {{range .Data.blocks}}
+                    <tr data-testid="admin-fediverse-block">
+                        <td class="admin-batch-cell">{{template "admin/batch_check" (dict "id" .ID "tr" $.Tr "label" .Target)}}</td>
+                        <td data-label="{{$.Tr.T "fediverse_block_target"}}" class="break-all font-medium">{{.Target}}</td>
+                        <td data-label="{{$.Tr.T "fediverse_block_kind"}}">{{if eq .Kind "domain"}}{{$.Tr.T "fediverse_block_domain"}}{{else}}{{$.Tr.T "fediverse_block_actor"}}{{end}}</td>
+                        <td data-label="{{$.Tr.T "fediverse_block_reason"}}" class="text-sm">{{if .Reason}}{{.Reason}}{{else}}—{{end}}</td>
+                        <td data-label="{{$.Tr.T "fediverse_blocked_at"}}" class="text-gray-600 text-sm">{{tf .CreatedAt "2006-01-02 15:04"}}</td>
+                        <td data-label="{{$.Tr.T "manage"}}" class="actions-cell"><button type="button" class="admin-button compact" onclick="unblock('{{.ID}}')" data-testid="fediverse-unblock"><i class="fa-solid fa-unlock"></i> {{$.Tr.T "fediverse_unblock"}}</button></td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{template "admin/pagination" (dict "nav" .Data.navigation "tr" .Tr)}}
+        {{else}}
+        <div class="admin-empty-state"><i class="fa-solid fa-shield" aria-hidden="true"></i><p>{{.Tr.T "fediverse_no_blocks"}}</p></div>
+        {{end}}
+    </div>
+</div>
+<script>
+    document.getElementById('fediverse-block-form').addEventListener('submit', function (event) {
+        event.preventDefault()
+        // form.target is the form's own target attribute, so read the fields by name.
+        const fields = event.currentTarget.elements
+        ajaxRequest({ url: "/admin/fediverse/blocks", type: 'POST', data: { target: fields.namedItem('target').value, reason: fields.namedItem('reason').value }, success: () => window.location.reload() })
+    })
+    function unblock(id) {
+        if (!confirm('{{.Tr.T "fediverse_unblock_confirm"}}')) return
+        ajaxRequest({ url: "/admin/fediverse/blocks/" + id, type: 'DELETE', success: () => window.location.reload() })
+    }
+</script>
+{{template "admin/footer" .}}
+{{end}}
+
+{{define "admin/fediverse_following"}}
+{{template "admin/header" .}}
+{{/* What members follow on other sites. Removing a follow tells the remote
+     account (Undo Follow); blocking a site also ends every follow of it. */}}
+<div class="admin-container" data-testid="admin-fediverse-following">
+    {{template "admin/fediverse_tabs" .}}
+    <p class="text-sm text-gray-500 mb-3">{{.Tr.T "member_following_hint"}}</p>
+    {{with .Data.member}}<p class="admin-filter-chip" data-testid="following-member-filter">{{$.Tr.T "filter_by_user" .Nickname}} <a href="/admin/fediverse/following">{{$.Tr.T "clear_filter"}}</a> · <a href="/admin/users/{{.ID}}">{{$.Tr.T "user_open_detail"}}</a></p>{{end}}
+    <nav class="comment-filter-bar" aria-label="{{.Tr.T "status"}}">
+        <a href="?{{with .Data.member}}account={{.ID}}&{{end}}host={{.Data.host}}" class="comment-filter-link{{if not .Data.state}} active{{end}}">{{.Tr.T "all"}}</a>
+        {{range splitList "active,pending,refused,failing"}}<a href="?{{with $.Data.member}}account={{.ID}}&{{end}}host={{$.Data.host}}&state={{.}}" class="comment-filter-link{{if eq $.Data.state .}} active{{end}}">{{$.Tr.T (print "member_following_state_" .)}}</a>{{end}}
+    </nav>
+    {{if .Data.hosts}}
+    <nav class="comment-filter-bar" aria-label="{{.Tr.T "member_following_sites"}}" data-testid="following-host-filter">
+        <a href="?{{with .Data.member}}account={{.ID}}&{{end}}state={{.Data.state}}" class="comment-filter-link{{if not .Data.host}} active{{end}}">{{.Tr.T "member_following_all_sites"}}</a>
+        {{range .Data.hosts}}<a href="?{{with $.Data.member}}account={{.ID}}&{{end}}state={{$.Data.state}}&host={{.Host}}" class="comment-filter-link{{if eq $.Data.host .Host}} active{{end}}">{{.Host}} <span>{{.Follows}}</span></a>{{end}}
+    </nav>
+    {{end}}
+    {{if .Data.host}}<div class="flex flex-wrap gap-2 mb-4">
+        <a class="admin-button compact" href="/admin/fediverse/posts?host={{.Data.host}}">{{.Tr.T "member_following_review_site"}}</a>
+        <button type="button" class="admin-button compact danger" onclick="blockSite('{{.Data.host}}', 'domain')" data-testid="following-block-site"><i class="fa-solid fa-ban"></i> {{.Tr.T "member_following_block_site"}}</button>
+    </div>{{end}}
+    <div class="wf-card">
+        {{if .Data.follows}}
+        {{template "admin/batch_bar" (dict "tr" .Tr "kind" "fediverse-following" "actions" "remove")}}
+        <div class="table-scroll">
+            <table class="wf-table mobile-card-table fediverse-table">
+                <thead><tr><th class="admin-batch-col" aria-label="{{.Tr.T "batch_select"}}"></th><th>{{.Tr.T "member_following_source"}}</th><th>{{.Tr.T "member_following_member"}}</th><th>{{.Tr.T "status"}}</th><th>{{.Tr.T "fediverse_followed_at"}}</th><th>{{.Tr.T "manage"}}</th></tr></thead>
+                <tbody>
+                    {{range .Data.follows}}
+                    <tr{{if or (eq .State "refused") (eq .State "failing")}} class="spam-row"{{end}} data-testid="admin-member-following">
+                        <td class="admin-batch-cell">{{template "admin/batch_check" (dict "id" .ID "tr" $.Tr "label" .Name)}}</td>
+                        <td data-label="{{$.Tr.T "member_following_source"}}"><div class="fediverse-follower">{{with proxiedImage .Icon}}<img src="{{.}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{end}}
+                            <div><a href="{{externalLink (or .URL .Target)}}" target="_blank" rel="nofollow noopener noreferrer" class="font-medium">{{.Name}}</a><div class="handle">{{if .Handle}}{{.Handle}}{{else}}{{.Target}}{{end}}</div>
+                            {{/* html/template escapes query values. Pre-escaping the source breaks the filtered link. */}}
+                            <div class="text-gray-500 text-xs">{{if eq .Kind "feed"}}{{$.Tr.T "member_following_kind_feed"}}{{else}}{{$.Tr.T "member_following_kind_fediverse"}}{{end}} · <a href="/admin/fediverse/posts?source={{.Target}}&kind={{.Kind}}&account={{.AccountID}}">{{$.Tr.T "member_following_posts" (int2str .Posts)}}</a></div></div></div></td>
+                        <td data-label="{{$.Tr.T "member_following_member"}}"><a href="/admin/users/{{.AccountID}}">{{.Nickname}}</a>{{if .Username}} <span class="text-gray-500 text-xs">@{{.Username}}</span>{{end}}</td>
+                        <td data-label="{{$.Tr.T "status"}}"><span class="comment-status-badge{{if eq .State "active"}} visible{{else if or (eq .State "refused") (eq .State "failing")}} spam{{end}}">{{$.Tr.T (print "member_following_state_" .State)}}</span>{{if .LastError}}<div class="fediverse-error">{{.LastError}}</div>{{end}}</td>
+                        <td data-label="{{$.Tr.T "fediverse_followed_at"}}" class="text-gray-600 text-sm">{{tf .CreatedAt "2006-01-02 15:04"}}</td>
+                        <td data-label="{{$.Tr.T "manage"}}" class="actions-cell"><div class="flex gap-2">
+                            <button type="button" class="admin-button compact danger" onclick="removeFollow('{{.ID}}')" data-testid="admin-remove-member-following"><i class="fa-solid fa-user-minus"></i> {{$.Tr.T "member_following_remove"}}</button>
+                            {{if eq .Kind "fediverse"}}<button type="button" class="admin-button compact" onclick="blockSite('{{.Target}}')"><i class="fa-solid fa-user-slash"></i> {{$.Tr.T "fediverse_block_account"}}</button>{{end}}
+                        </div></td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{template "admin/pagination" (dict "nav" .Data.navigation "tr" .Tr)}}
+        {{else}}
+        <div class="admin-empty-state"><i class="fa-solid fa-rss" aria-hidden="true"></i><p>{{.Tr.T "member_following_empty"}}</p></div>
+        {{end}}
+    </div>
+</div>
+<script>
+    function removeFollow(id) {
+        if (!confirm('{{.Tr.T "member_following_remove_confirm"}}')) return
+        ajaxRequest({ url: "/admin/fediverse/following/" + id + "/remove", type: 'POST', success: () => window.location.reload() })
+    }
+    function blockSite(target, kind = 'actor') {
+        if (!confirm('{{.Tr.T "fediverse_block_confirm"}}\n' + target)) return
+        ajaxRequest({ url: "/admin/fediverse/blocks", type: 'POST', data: { kind, target }, success: () => window.location.reload() })
+    }
+</script>
+{{template "admin/footer" .}}
+{{end}}
+
+{{define "admin/fediverse_posts"}}
+{{template "admin/header" .}}
+{{/* Posts that followed sources brought in, shown only to the members who
+     follow them. Kept 30 days; posts a member answered or reacted to stay.
+     Deleting one a member answered keeps an empty marker for the reply page. */}}
+<div class="admin-container" data-testid="admin-fediverse-posts">
+    {{template "admin/fediverse_tabs" .}}
+    <p class="text-sm text-gray-500 mb-3">{{.Tr.T "remote_posts_hint"}}</p>
+    <form class="remote-posts-filter mb-4" method="get" action="/admin/fediverse/posts" data-testid="remote-posts-filter">
+        <label for="remote-posts-host">{{.Tr.T "remote_posts_site"}}</label><input id="remote-posts-host" class="form-control" name="host" value="{{.Data.host}}" maxlength="253" placeholder="example.social" autocomplete="off">
+        {{with .Data.member}}<input type="hidden" name="account" value="{{.ID}}">{{end}}
+        <input type="hidden" name="view" value="{{.Data.view}}">
+        <button type="submit" class="admin-button compact">{{.Tr.T "remote_posts_filter"}}</button>
+    </form>
+    {{with .Data.member}}<p class="admin-filter-chip">{{$.Tr.T "filter_by_user" .Nickname}} <a href="/admin/fediverse/posts">{{$.Tr.T "clear_filter"}}</a> · <a href="/admin/users/{{.ID}}">{{$.Tr.T "user_open_detail"}}</a></p>{{end}}
+    {{if .Data.source}}<p class="admin-filter-chip">{{.Tr.T "remote_posts_from" .Data.source}} <a href="/admin/fediverse/posts">{{.Tr.T "clear_filter"}}</a></p>{{end}}
+    <div class="flex flex-wrap items-center gap-3 mb-4">
+        <span class="text-sm text-gray-500">{{.Tr.T "remote_posts_total" (int2str .Data.total)}}</span>
+        {{template "admin/view_toggle" (dict "tr" .Tr "view" .Data.view "links" .Data.view_links "key" "remote-posts")}}
+        {{if .Data.host}}<button type="button" class="admin-button compact danger" onclick="purgeSite('{{.Data.host}}')" data-testid="remote-posts-purge"><i class="fa-solid fa-trash"></i> {{.Tr.T "remote_posts_purge" .Data.host}}</button>{{end}}
+        {{if .Data.held}}<p class="admin-filter-chip">{{.Tr.T "remote_posts_held_filter"}} <a href="/admin/fediverse/posts">{{.Tr.T "clear_filter"}}</a></p>{{else if .Data.held_count}}<a class="admin-button compact" href="/admin/fediverse/posts?held=1&amp;view={{.Data.view}}" data-testid="remote-posts-held-link">{{.Tr.T "remote_posts_held" (int2str .Data.held_count)}}</a>{{end}}
+    </div>
+    <div class="wf-card">
+        {{if .Data.posts}}
+        {{if .Data.held}}{{template "admin/batch_bar" (dict "tr" .Tr "kind" "remote-posts" "actions" "release,delete")}}{{else}}{{template "admin/batch_bar" (dict "tr" .Tr "kind" "remote-posts" "actions" "delete")}}{{end}}
+        {{if eq .Data.view "gallery"}}
+        <ul class="remote-post-review" data-testid="remote-posts-preview">
+            {{range $i, $p := .Data.posts}}{{$row := index $.Data.rows $i}}
+            <li class="remote-post-review-item" data-testid="admin-remote-post">
+                <div class="remote-post-review-head">{{template "admin/batch_check" (dict "id" $p.Post.ID "tr" $.Tr "label" $p.Post.AuthorName)}}{{template "admin/remote_post_meta" (dict "view" $p "row" $row "tr" $.Tr)}}</div>
+                {{if $p.Post.Title}}<h3 class="font-medium">{{$p.Post.Title}}</h3>{{end}}
+                {{if $p.Post.Summary}}<p class="text-xs text-gray-500">{{$.Tr.T "remote_posts_warning"}}: {{$p.Post.Summary}}</p>{{end}}
+                <div class="remote-post-review-body">{{$p.HTML}}</div>
+                {{if $p.Attachments}}<div class="remote-post-review-media">{{range $p.Attachments}}{{if .Video}}<a href="{{.Original}}" target="_blank" rel="nofollow noopener noreferrer">{{$.Tr.T "remote_posts_video"}}</a>{{else}}<a href="{{.Original}}" target="_blank" rel="nofollow noopener noreferrer"><img src="{{.URL}}" alt="{{.Name}}" loading="lazy" referrerpolicy="no-referrer"></a>{{end}}{{end}}</div>{{end}}
+                <div class="flex gap-2 mt-2">{{template "admin/remote_post_actions" (dict "view" $p "tr" $.Tr)}}</div>
+            </li>
+            {{end}}
+        </ul>
+        {{else}}
+        <div class="table-scroll">
+            <table class="wf-table mobile-card-table fediverse-table">
+                <thead><tr><th class="admin-batch-col" aria-label="{{.Tr.T "batch_select"}}"></th><th>{{.Tr.T "content"}}</th><th>{{.Tr.T "remote_posts_author"}}</th><th>{{.Tr.T "remote_posts_use"}}</th><th>{{.Tr.T "manage"}}</th></tr></thead>
+                <tbody>
+                    {{range $i, $p := .Data.posts}}{{$row := index $.Data.rows $i}}
+                    <tr data-testid="admin-remote-post">
+                        <td class="admin-batch-cell">{{template "admin/batch_check" (dict "id" $p.Post.ID "tr" $.Tr "label" $p.Post.AuthorName)}}</td>
+                        <td data-label="{{$.Tr.T "content"}}"><div class="comment-content-text">{{if $p.Post.Title}}<b>{{$p.Post.Title}}</b> {{end}}{{clip $p.Text 200}}</div>{{if $p.Attachments}}<div class="text-xs text-gray-500">{{$.Tr.T "remote_posts_media" (int2str (len $p.Attachments))}}</div>{{end}}</td>
+                        <td data-label="{{$.Tr.T "remote_posts_author"}}">{{template "admin/remote_post_meta" (dict "view" $p "row" $row "tr" $.Tr)}}</td>
+                        <td data-label="{{$.Tr.T "remote_posts_use"}}" class="text-sm">{{if $p.Post.IsPrivate}}{{$.Tr.T "remote_posts_counts_private" (int2str $row.Followers) (int2str $row.Replies) (int2str $row.Reactions)}}{{else}}{{$.Tr.T "remote_posts_counts" (int2str $row.Followers) (int2str $row.Replies) (int2str $row.Reactions)}}{{end}}</td>
+                        <td data-label="{{$.Tr.T "manage"}}" class="actions-cell"><div class="flex gap-2">{{template "admin/remote_post_actions" (dict "view" $p "tr" $.Tr)}}</div></td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{end}}
+        {{template "admin/pagination" (dict "nav" .Data.navigation "tr" .Tr)}}
+        {{else}}
+        <div class="admin-empty-state"><i class="fa-regular fa-newspaper" aria-hidden="true"></i><p>{{.Tr.T "remote_posts_empty"}}</p></div>
+        {{end}}
+    </div>
+</div>
+<script>
+    function deleteRemotePost(id) {
+        if (!confirm('{{.Tr.T "remote_posts_delete_confirm"}}')) return
+        ajaxRequest({ url: "/admin/fediverse/posts/" + id + "/delete", type: 'POST', success: () => window.location.reload() })
+    }
+    function purgeSite(host) {
+        if (!confirm('{{.Tr.T "remote_posts_purge_confirm"}}\n' + host)) return
+        ajaxRequest({ url: "/admin/fediverse/posts/purge", type: 'POST', data: { host: host }, success: () => window.location.reload() })
+    }
+    function blockSite(target, kind = 'actor') {
+        if (!confirm('{{.Tr.T "fediverse_block_confirm"}}\n' + target)) return
+        ajaxRequest({ url: "/admin/fediverse/blocks", type: 'POST', data: { kind, target }, success: () => window.location.reload() })
+    }
+</script>
+{{template "admin/footer" .}}
+{{end}}
+
+{{define "admin/remote_post_meta"}}<div class="fediverse-follower">{{with .view.Avatar}}<img src="{{.}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{end}}<div><a href="{{externalLink (or .view.Post.AuthorURL .view.Post.URL)}}" target="_blank" rel="nofollow noopener noreferrer" class="font-medium">{{.view.Post.AuthorName}}</a><div class="handle">{{or .view.Post.AuthorHandle .row.Host}}</div><div class="text-gray-500 text-xs">{{if eq .view.Post.Kind "feed"}}{{.tr.T "member_following_kind_feed"}}{{else}}{{.tr.T "member_following_kind_fediverse"}}{{end}}{{if .view.Post.ThreadRootID}} · <span data-testid="remote-post-discussion-reply">{{.tr.T "remote_posts_discussion_reply"}}</span>{{end}}{{if eq .view.Post.Visibility "followers"}} · <span class="comment-status-badge" data-testid="remote-post-audience">{{.tr.T "remote_posts_audience_followers"}}</span>{{else if eq .view.Post.Visibility "direct"}} · <span class="comment-status-badge" data-testid="remote-post-audience">{{.tr.T "remote_posts_audience_direct"}}</span>{{end}}{{if .row.HeldFor}} · <span class="comment-status-badge spam" data-testid="remote-post-held">{{.tr.T "remote_posts_held_mark" (int2str .row.HeldFor)}}</span>{{end}} · {{tf .view.Post.PublishedAt "2006-01-02 15:04"}}</div></div></div>{{end}}
+{{define "admin/remote_post_actions"}}<a class="admin-button compact" href="{{externalLink .view.Post.URL}}" target="_blank" rel="nofollow noopener noreferrer"><i class="fa-solid fa-arrow-up-right-from-square"></i> {{.tr.T "fediverse_original_post"}}</a><button type="button" class="admin-button compact danger" onclick="deleteRemotePost('{{.view.Post.ID}}')" data-testid="admin-delete-remote-post"><i class="fa-solid fa-trash"></i> {{.tr.T "delete"}}</button>{{if .view.Post.AuthorID}}<button type="button" class="admin-button compact" onclick="blockSite('{{.view.Post.AuthorID}}')"><i class="fa-solid fa-user-slash"></i> {{.tr.T "fediverse_block_account"}}</button>{{end}}{{end}}

@@ -31,7 +31,8 @@ func TestMediaDeleteRequiresLoginAndSameOrigin(t *testing.T) {
 		return nil, errNoAccount
 	}
 	cfg := &model.Config{}
-	solitudes.System = &solitudes.SysVariable{Config: cfg}
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(cfg)
+	ledger := useAuditLedger(t)
 	app := newTestRouter()
 	app.Use(auth, csrfGuard)
 	app.Delete("/admin/media", loginRequired, mediaHandler)
@@ -69,6 +70,10 @@ func TestMediaDeleteRequiresLoginAndSameOrigin(t *testing.T) {
 			if tc.deleted != os.IsNotExist(err) {
 				t.Fatalf("file existence mismatch: %v", err)
 			}
+			// Only the deletion that happened is on record.
+			if actions := auditedActions(t, ledger, "photo.jpg"); tc.deleted != (len(actions) == 1 && actions[0] == "media.delete") {
+				t.Fatalf("audit after %s: %v", tc.name, actions)
+			}
 		})
 	}
 }
@@ -80,7 +85,7 @@ func TestExpiredAdminTokenCannotDeleteMedia(t *testing.T) {
 	t.Cleanup(func() { sessionLookup = previousLookup })
 	sessionLookup = func(token string) (*model.Account, error) { return nil, errNoAccount }
 	cfg := &model.Config{}
-	solitudes.System = &solitudes.SysVariable{Config: cfg}
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(cfg)
 	app := newTestRouter()
 	app.Use(auth)
 	app.Delete("/admin/media", loginRequired, func(writer http.ResponseWriter, httpRequest *http.Request) error {

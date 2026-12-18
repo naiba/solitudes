@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -78,8 +80,8 @@ func TestPostgresOwnedClientUsageAndThemes(t *testing.T) {
 	t.Chdir("..")
 	previousEngine, previousTranslations := globalDynamicEngine.engine, translator.Trans
 	t.Cleanup(func() { globalDynamicEngine.engine, translator.Trans = previousEngine, previousTranslations })
-	for _, theme := range []string{"cactus", "folio"} {
-		solitudes.System.Config.Site.Theme, solitudes.System.Config.Admin.Theme = theme, "default"
+	for _, theme := range []string{"cactus", "folio", "indie"} {
+		solitudes.System.Config().Site.Theme, solitudes.System.Config().Admin.Theme = theme, "default"
 		if err := LoadTemplates(); err != nil {
 			t.Fatal(err)
 		}

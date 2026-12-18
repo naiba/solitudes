@@ -1,0 +1,175 @@
+{{define "site/header"}}
+<!DOCTYPE html>
+<html lang="{{.Tr.Locale}}">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="HandheldFriendly" content="True">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico">
+    <link rel="icon" type="image/png" href="/logo.png">
+    <link rel="shortcut icon" href="/logo.png">
+    <link rel="apple-touch-icon" href="/logo.png">
+    {{/* The theme has one light and one dark palette and follows the device
+         unless the visitor chose otherwise. Apply a stored choice before first
+         paint so the page never flashes the other palette. */}}
+    <script>
+        (function () {
+            try {
+                var stored = localStorage.getItem('solitudes_theme');
+                if (stored === 'dark' || stored === 'light') document.documentElement.classList.add(stored);
+            } catch (_) { /* Storage can be blocked; the device preference still applies. */ }
+        })();
+    </script>
+    {{/* One serif face for everything, served by the theme itself. It covers
+         Latin text; Chinese falls through to the system serif. */}}
+    <link rel="preload" as="font" type="font/woff2" href="/static/site/indie/fonts/newsreader-latin.woff2" crossorigin>
+    <link rel="stylesheet" href="/static/site/indie/css/indie.css?v=private-conversation-rules">
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com">
+    <link rel="preconnect" href="https://unpkg.com">
+    <link rel="dns-prefetch" href="https://gravatar.loli.net">
+    <link rel="dns-prefetch" href="https://api.dicebear.com">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" media="print" onload="this.media='all'">
+    <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"></noscript>
+    <title>{{.Title}}</title>
+    {{if .Noindex}}<meta name="robots" content="noindex">{{else}}<meta name="robots" content="max-image-preview:large">{{end}}
+    {{if not .Noindex}}<link rel="describedby" href="/llms.txt" type="text/markdown">
+    {{if .Data.article}}<link rel="alternate" type="text/markdown" href="{{articleMarkdownURL .Data.article}}">{{end}}{{end}}
+    <meta name="description" content="{{.Desc}}">
+    <meta name="keywords" content="{{.Keywords}}">
+    <link rel="alternate" type="application/rss+xml" title="{{.Conf.Site.SpaceName}} » Feed"
+        href="https://{{.Conf.Site.Domain}}/feed/rss">
+    <link rel="alternate" type="application/atom+xml" title="{{.Conf.Site.SpaceName}} » Feed"
+        href="https://{{.Conf.Site.Domain}}/feed/atom">
+    <link rel="alternate" type="application/json" title="{{.Conf.Site.SpaceName}} » Feed"
+        href="https://{{.Conf.Site.Domain}}/feed/json">
+    {{if .CanonicalPath}}<link rel="canonical" href="https://{{.Conf.Site.Domain}}{{.CanonicalPath}}">{{else if not .Noindex}}<link rel="canonical" href="https://{{.Conf.Site.Domain}}{{.Path}}">{{end}}
+    <meta name="author" content="{{if .Data.article.Author.Nickname}}{{.Data.article.Author.Nickname}}{{else if .Data.profile.Nickname}}{{.Data.profile.Nickname}}{{else}}{{.Conf.Site.SpaceName}}{{end}}">
+    <meta property="og:title" content="{{.Title}}">
+    <meta property="og:description" content="{{.Desc}}">
+    {{/* Revision and comparison pages must share the canonical article URL. */}}
+    <meta property="og:url" content="https://{{.Conf.Site.Domain}}{{if .CanonicalPath}}{{.CanonicalPath}}{{else}}{{.Path}}{{end}}">
+    <meta property="og:type" content="{{.OgType}}">
+    <meta property="og:site_name" content="{{.Conf.Site.SpaceName}}">
+    {{if eq .OgType "article"}}<meta property="og:image" content="{{firstImage .Data.article.Content (printf "https://%s/logo.png" .Conf.Site.Domain)}}">
+    {{else}}<meta property="og:image" content="https://{{.Conf.Site.Domain}}/logo.png">{{end}}
+    {{if eq .OgType "article"}}
+    <meta property="article:published_time" content="{{iso8601 .Data.article.CreatedAt}}">
+    <meta property="article:modified_time" content="{{iso8601 .Data.article.UpdatedAt}}">
+    {{if .Data.article.Author.ID}}<meta property="article:author" content="https://{{.Conf.Site.Domain}}{{profilePath .Data.article.Author}}">{{end}}
+    {{range .Data.article.Tags}}<meta property="article:tag" content="{{.}}">
+    {{end}}{{end}}
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{.Title}}">
+    <meta name="twitter:description" content="{{.Desc}}">
+    {{if eq .OgType "article"}}<meta name="twitter:image" content="{{firstImage .Data.article.Content (printf "https://%s/logo.png" .Conf.Site.Domain)}}">
+    {{else}}<meta name="twitter:image" content="https://{{.Conf.Site.Domain}}/logo.png">{{end}}
+    {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/indie/css/compare.css?v=comments-closed">{{end}}
+    {{/* Other sites discover where to send replies (W3C Webmention). The
+         article handler also sends this as an HTTP Link header. */}}
+    {{if .Data.webmention_endpoint}}<link rel="webmention" href="{{.Data.webmention_endpoint}}">{{end}}
+</head>
+
+<body class="indie">
+    <a href="#main-content" class="sr-only">{{.Tr.T "skip_to_content"}}</a>
+    {{if ne .Path "/"}}
+    {{if not .Noindex}}
+    {{/* Only known current pages qualify: a home-only BreadcrumbList is invalid. */}}
+    {{/* Compare with profilePath: a check against /users/ID missed every
+         page opened at /@username, which then had no breadcrumb. */}}
+    {{$profilePage := and .Data.profile (eq .Path (profilePath .Data.profile))}}
+    {{if .Data.article}}
+    {{/* html/template escapes JSON strings; manual escaping would double-encode names. */}}
+<script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "{{.Tr.T "home"}}",
+          "item": "https://{{.Conf.Site.Domain}}/"
+        }{{if eq .OgType "article"}},
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "{{.Tr.T "posts"}}",
+          "item": "https://{{.Conf.Site.Domain}}/posts/"
+        }{{end}},
+        {
+          "@type": "ListItem",
+          "position": {{if eq .OgType "article"}}3{{else}}2{{end}},
+          "name": "{{.Data.article.Title}}",
+          "item": "https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}"
+        }
+      ]
+    }
+    </script>
+    {{else if or .Data.tag $profilePage (eq .Path "/tags/" "/posts/" "/search/" "/books/" "/readers/")}}
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "{{.Tr.T "home"}}",
+          "item": "https://{{.Conf.Site.Domain}}/"
+        }{{if .Data.tag}},
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "{{.Tr.T "tags"}}",
+          "item": "https://{{.Conf.Site.Domain}}/tags/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "{{.Data.tag}}",
+          "item": "https://{{.Conf.Site.Domain}}/tags/{{pathEscape .Data.tag}}/"
+        }{{else if eq .Path "/tags/"}},
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "{{.Tr.T "tags"}}",
+          "item": "https://{{.Conf.Site.Domain}}/tags/"
+        }{{else if eq .Path "/posts/"}},
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "{{.Tr.T "posts"}}",
+          "item": "https://{{.Conf.Site.Domain}}/posts/"
+        }{{else if eq .Path "/search/"}},
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "{{.Tr.T "search"}}",
+          "item": "https://{{.Conf.Site.Domain}}/search/"
+        }{{else if eq .Path "/books/"}},
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "{{.Tr.T "books"}}",
+          "item": "https://{{.Conf.Site.Domain}}/books/"
+        }{{else if eq .Path "/readers/"}},
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "{{.Tr.T "reader_circle"}}",
+          "item": "https://{{.Conf.Site.Domain}}/readers/"
+        }{{else if $profilePage}},
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "{{.Data.profile.Nickname}}",
+          "item": "https://{{.Conf.Site.Domain}}{{profilePath .Data.profile}}"
+        }{{end}}
+      ]
+    }
+    </script>
+    {{end}}
+    {{end}}
+    {{end}}
+    {{end}}

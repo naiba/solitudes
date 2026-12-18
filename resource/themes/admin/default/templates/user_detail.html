@@ -1,16 +1,98 @@
 {{define "admin/user_detail"}}{{template "admin/header" .}}
-<div class="identity-admin" data-testid="admin-user-profile"><a href="/admin/users">← {{.Tr.T "users"}}</a>
-<h1>{{.Data.user.Nickname}}</h1><p>{{.Data.user.Email}}</p><code>{{.Data.user.ID}}</code>
-<p>{{template "admin/email_verification_status" (dict "user" .Data.user "tr" .Tr)}}{{if .Data.user.DisabledAt}} · {{.Tr.T "disabled"}}{{end}}</p>
-{{if .Data.user.EmailVerifiedAt}}<p>{{.Tr.T "identity_email_verified_at"}}: <time datetime="{{iso8601 .Data.user.EmailVerifiedAt}}" data-testid="admin-email-verified-at">{{tf .Data.user.EmailVerifiedAt "2006-01-02 15:04"}}</time></p>{{end}}
-<div class="identity-actions"><a href="/users/{{.Data.user.ID}}">{{.Tr.T "identity_public_profile"}}</a><a href="/admin/audit?user_id={{.Data.user.ID}}" data-testid="user-audit-link">{{.Tr.T "security_audit"}}</a></div>
+{{/* Everything about one user in one place: who they are, what they
+     published, and every field of their public profile, editable so a
+     complaint or legal request can be handled at once. Edits are audited.
+     Order: account facts, profile, content, fediverse, apps, and the
+     irreversible actions last. */}}
+<div class="identity-admin user-review" data-testid="admin-user-profile"><a class="user-review-back" href="/admin/users">← {{.Tr.T "users"}}</a>
+<header class="user-review-header">
+<h1>{{.Data.user.Nickname}}</h1>
+<p class="user-review-badges"><span class="comment-status-badge {{if .Data.user.EmailVerifiedAt}}visible{{else}}failed{{end}}">{{template "admin/email_verification_status" (dict "user" .Data.user "tr" .Tr)}}</span>{{if .Data.user.DisabledAt}}<span class="comment-status-badge spam">{{.Tr.T "disabled"}}</span>{{end}}{{if .Data.federated}}<span class="comment-status-badge visible">{{.Tr.T "manage_fediverse"}}</span>{{end}}</p>
+<nav class="user-review-actions" aria-label="{{.Tr.T "identity_details"}}"><a class="admin-button compact" href="{{.Data.profile_path}}" target="_blank" rel="noopener noreferrer">{{.Tr.T "identity_public_profile"}}</a><a class="admin-button compact" href="/admin/comments?account={{.Data.user.ID}}" data-testid="user-all-comments">{{.Tr.T "user_all_comments"}}</a>{{if .Data.content.Articles}}<a class="admin-button compact" href="/admin/articles?author={{.Data.user.ID}}" data-testid="user-all-articles">{{.Tr.T "user_all_articles"}}</a>{{end}}<a class="admin-button compact" href="/admin/audit?user_id={{.Data.user.ID}}" data-testid="user-audit-link">{{.Tr.T "security_audit"}}</a></nav>
+</header>
+{{if .Data.profile_saved}}<p class="admin-notice" role="status" data-testid="user-profile-saved">{{.Tr.T "profile_saved"}}</p>{{end}}
+{{if .Data.profile_cleared}}<p class="admin-notice" role="status" data-testid="user-profile-cleared">{{.Tr.T "profile_cleared"}}</p>{{end}}
+{{if .Data.pending_email_sent}}<p class="admin-notice" role="status" data-testid="user-pending-email-sent">{{.Tr.T "user_pending_email_sent" .Data.user.PendingEmail}}</p>{{end}}
+{{if .Data.pending_email_cancelled}}<p class="admin-notice" role="status" data-testid="user-pending-email-cancelled">{{.Tr.T "user_pending_email_cancelled"}}</p>{{end}}
+
+<section class="identity-card" data-testid="admin-user-account"><h2>{{.Tr.T "user_account_info"}}</h2>
+<dl class="user-review-facts">
+<div class="user-review-fact-wide"><dt>{{.Tr.T "email"}}</dt><dd>{{.Data.user.Email}}</dd></div>
+{{/* A new address waits for its owner's confirmation; the account keeps its address until then (see requestEmailChange). */}}
+{{with .Data.user.PendingEmail}}<div class="user-review-fact-wide" data-testid="user-pending-email"><dt>{{$.Tr.T "user_pending_email"}}</dt><dd><span>{{.}}</span><form method="post" action="/admin/users/{{$.Data.user.ID}}/pending-email" class="user-pending-email-actions"><input type="hidden" name="pending_email" value="{{.}}"><button class="admin-button compact" type="submit" name="action" value="resend" data-testid="user-pending-email-resend">{{$.Tr.T "user_pending_email_resend"}}</button><button class="admin-button compact" type="submit" name="action" value="cancel" data-testid="user-pending-email-cancel">{{$.Tr.T "user_pending_email_cancel"}}</button></form></dd></div>{{end}}
+<div class="user-review-fact-wide"><dt>{{.Tr.T "user_id"}}</dt><dd><code>{{.Data.user.ID}}</code></dd></div>
+<div><dt>{{.Tr.T "identity_email_verified_at"}}</dt><dd>{{if .Data.user.EmailVerifiedAt}}<time datetime="{{iso8601 .Data.user.EmailVerifiedAt}}" data-testid="admin-email-verified-at">{{tf .Data.user.EmailVerifiedAt "2006-01-02 15:04"}}</time>{{else}}—{{end}}</dd></div>
+<div><dt>{{.Tr.T "identity_registered"}}</dt><dd>{{tf .Data.user.CreatedAt "2006-01-02 15:04"}}</dd></div>
+<div><dt>{{.Tr.T "identity_last_login"}}</dt><dd>{{if .Data.user.LastLoginAt}}{{tf .Data.user.LastLoginAt "2006-01-02 15:04"}}{{else}}—{{end}}</dd></div>
+<div><dt>{{.Tr.T "identity_site_logins"}}</dt><dd>{{.Data.user.LoginCount}}</dd></div>
+<div><dt>{{.Tr.T "identity_owned_apps"}}</dt><dd>{{.Data.user.AppCount}}</dd></div>
+</dl>
+<p class="identity-hint">{{.Tr.T "identity_stats_hint"}}</p>
+</section>
+
 {{if not .Data.user.DisabledAt}}
-<section class="identity-card"><h2>{{.Tr.T "user_moderation"}}</h2>
-<form method="post" action="/admin/users/{{.Data.user.ID}}/nickname" data-testid="user-nickname-form"><label>{{.Tr.T "nickname"}}<input name="nickname" value="{{.Data.user.Nickname}}" required maxlength="80"></label><button type="submit">{{.Tr.T "save"}}</button></form>
-{{if ne .Data.user.ID .Account.ID}}<form method="post" action="/admin/users/{{.Data.user.ID}}/disable" data-testid="user-disable-form"><p>{{.Tr.T "user_disable_effect"}}</p><label><input type="checkbox" name="confirm" value="disable" required> {{.Tr.T "user_disable_confirm"}}</label><button class="identity-danger" type="submit">{{.Tr.T "user.disable"}}</button></form>{{end}}
-</section>{{end}}
-<div class="identity-metrics identity-card"><span>{{.Tr.T "identity_owned_apps"}}: <b>{{.Data.user.AppCount}}</b></span><span>{{.Tr.T "identity_site_logins"}}: <b>{{.Data.user.LoginCount}}</b></span><span>{{.Tr.T "identity_last_login"}}: {{if .Data.user.LastLoginAt}}{{tf .Data.user.LastLoginAt "2006-01-02 15:04"}}{{else}}—{{end}}</span><span>{{.Tr.T "identity_registered"}}: {{tf .Data.user.CreatedAt "2006-01-02 15:04"}}</span></div>
-<p class="identity-hint">{{.Tr.T "identity_stats_hint"}}</p><h2>{{.Tr.T "identity_owned_apps"}}</h2><p>{{.Tr.T "identity_recent_25"}}</p>
-{{template "admin/identity_client_cards" .}}
-<a href="/admin/oidc/clients?owner_id={{.Data.user.ID}}" data-testid="user-all-apps">{{.Tr.T "identity_all_apps"}}</a>
+<section class="identity-card" data-testid="admin-user-profile-review"><h2>{{.Tr.T "user_profile_review"}}</h2>
+<p class="identity-hint">{{.Tr.T "user_profile_review_hint"}}</p>
+{{/* A save that failed shows the form again holding what was written, with why (see showProfileDraft). */}}{{with .Data.profile_notice}}<p class="admin-notice" role="alert" data-testid="user-profile-error">{{$.Tr.T .}}</p>{{end}}
+<form method="post" action="/admin/users/{{.Data.user.ID}}/profile" class="user-review-form" data-testid="user-profile-form">
+<input type="hidden" name="profile_version" value="{{.Data.profile_form.Version}}">
+<label>{{.Tr.T "nickname"}}<input name="nickname" value="{{.Data.profile_form.Nickname}}" required maxlength="80" aria-describedby="user-nickname-hint" data-testid="user-profile-nickname"></label>
+<p class="identity-hint" id="user-nickname-hint">{{.Tr.T "user_field_nickname_hint"}}</p>
+<label>{{.Tr.T "email"}}<input name="email" type="email" value="{{.Data.profile_form.Email}}" required maxlength="254" aria-describedby="user-email-hint" data-testid="user-profile-email"></label>
+<p class="identity-hint" id="user-email-hint">{{.Tr.T "user_email_change_hint"}}</p>
+<label>{{.Tr.T "username"}}<input name="username" value="{{.Data.profile_form.Username}}" maxlength="30" pattern="[a-z0-9_]{1,30}" autocapitalize="none" spellcheck="false" aria-describedby="user-username-hint" data-testid="user-profile-username"></label>
+<p class="identity-hint" id="user-username-hint">{{.Tr.T "user_field_username_hint"}}</p>
+<label>{{.Tr.T "profile_bio"}}<textarea name="bio" maxlength="5000" rows="8" aria-describedby="user-bio-hint" data-testid="user-profile-bio">{{.Data.profile_form.Bio}}</textarea></label>
+<p class="identity-hint" id="user-bio-hint">{{.Tr.T "user_field_bio_hint"}}</p>
+{{if .Data.profile_form.BioOverLimit}}<p class="admin-notice" role="status" data-testid="user-profile-bio-over-limit">{{.Tr.T "user_bio_over_limit" (printf "%d" .Data.profile_form.BioRunes)}}</p>{{end}}
+{{if .Data.introduction_html}}<details class="user-review-rendered" data-testid="user-introduction-rendered"><summary>{{.Tr.T "user_introduction_rendered"}}</summary><div class="user-review-rendered-body">{{.Data.introduction_html}}</div></details>{{end}}
+<label>{{.Tr.T "profile_links"}}<textarea name="links" rows="3" aria-describedby="user-links-hint" data-testid="user-profile-links">{{.Data.profile_form.Links}}</textarea></label>
+<p class="identity-hint" id="user-links-hint">{{.Tr.T "user_field_links_hint"}}</p>
+<label class="user-review-check"><input type="checkbox" name="directory_visible" value="on"{{if .Data.profile_form.DirectoryVisible}} checked{{end}}> {{.Tr.T "user_directory_visible"}}</label>
+{{if .Data.account.Role.CanPublish}}<p class="identity-hint">{{.Tr.T "user_federation_publisher"}}</p>{{end}}
+<button type="submit" data-testid="user-profile-save">{{.Tr.T "save"}}</button>
+</form>
+</section>
+{{end}}
+
+<section class="identity-card" data-testid="admin-user-content"><h2>{{.Tr.T "user_content"}}</h2>
+<p>{{.Tr.T "user_content_counts" (int2str .Data.content.Comments) (int2str .Data.content.SpamComments) (int2str .Data.content.HeldComments) (int2str .Data.content.Articles) (int2str .Data.content.PrivateArticles)}}</p>
+{{if .Data.content.RecentComments}}<h3 class="user-review-subtitle">{{.Tr.T "user_recent_comments"}}</h3>
+<ul class="user-review-list">{{range .Data.content.RecentComments}}<li data-testid="admin-user-recent-comment"><span class="user-review-text">{{commentText .Content .Markdown}}</span>
+<span class="user-review-meta">{{if .IsSpam}}<span class="comment-status-badge spam">{{$.Tr.T "spam"}}</span> {{end}}{{tf .CreatedAt "2006-01-02 15:04"}}{{if .Article}} · <a href="//{{$.Conf.Site.Domain}}/{{pathEscape .Article.Slug}}?thread={{.ID}}#comment-{{.ID}}" target="_blank" rel="noopener noreferrer">{{.Article.Title}}</a>{{end}}</span></li>{{end}}</ul>{{end}}
+{{if .Data.content.RecentArticles}}<h3 class="user-review-subtitle">{{.Tr.T "user_recent_articles"}}</h3>
+<ul class="user-review-list">{{range .Data.content.RecentArticles}}<li><a href="//{{$.Conf.Site.Domain}}/{{pathEscape .Slug}}" target="_blank" rel="noopener noreferrer">{{.Title}}</a> <span class="user-review-meta">{{.Visibility}} · {{tf .CreatedAt "2006-01-02"}}</span></li>{{end}}</ul>{{end}}
+</section>
+
+<section class="identity-card" data-testid="admin-user-fediverse"><h2>{{.Tr.T "manage_fediverse"}}</h2>
+<dl class="user-review-facts">
+<div><dt>{{.Tr.T "username"}}</dt><dd>{{if .Data.username}}<b>@{{.Data.username}}</b>{{else}}<span class="text-gray-500">{{.Tr.T "user_no_username"}}</span>{{end}}</dd></div>
+<div><dt>{{.Tr.T "user_federation"}}</dt><dd>{{if .Data.federated}}<b>{{.Tr.T "user_federation_on"}}</b> <code>{{.Data.fediverse_handle}}</code>{{else if .Data.account.FederationPausedAt}}<b data-testid="admin-user-federation-paused">{{.Tr.T "user_federation_paused" (tf .Data.account.FederationPausedAt.UTC "2006-01-02")}}</b>{{else}}{{.Tr.T "user_federation_off"}}{{end}}</dd></div>
+<div><dt>{{.Tr.T "fediverse_followers"}}</dt><dd>{{if .Data.fediverse_followers}}<a href="/admin/fediverse/followers?author={{.Data.user.ID}}" data-testid="admin-user-followers"><b>{{.Data.fediverse_followers}}</b></a>{{else}}0{{end}}</dd></div>
+</dl>
+{{if .Data.account.FederationPausedAt}}<p class="identity-hint">{{.Tr.T "user_federation_paused_hint"}}</p>{{else if not .Data.federated}}<p class="identity-hint">{{.Tr.T "user_federation_hint"}}</p>{{end}}
+{{/* What the member follows on other sites and what they sent there:
+     replies are public posts under their handle, so they are reviewed here too. */}}
+<h3 class="user-review-subtitle" id="user-following">{{.Tr.T "user_following_title"}}</h3>
+{{if .Data.following_cleared}}<p class="admin-notice" role="status" data-testid="user-following-cleared">{{.Tr.T "user_following_cleared"}}</p>{{end}}
+{{with .Data.following}}<p data-testid="user-following-counts">{{$.Tr.T "user_following_counts" (int2str .Follows) (int2str .Pending) (int2str .Problems) (int2str .Replies) (int2str .SpamReplies) (int2str .Reactions)}}</p>
+{{if .RecentFollows}}<ul class="user-review-list">{{range .RecentFollows}}<li data-testid="admin-user-following"><a href="{{externalLink (or .URL .Target)}}" target="_blank" rel="nofollow noopener noreferrer">{{.Name}}</a> <span class="user-review-meta">{{if .Handle}}{{.Handle}}{{else}}{{.Target}}{{end}} · {{$.Tr.T (print "member_following_state_" .State)}} · {{tf .CreatedAt "2006-01-02"}}</span></li>{{end}}</ul>{{end}}
+{{if .RecentReplies}}<h3 class="user-review-subtitle">{{$.Tr.T "user_recent_replies"}}</h3>
+<ul class="user-review-list">{{range .RecentReplies}}<li data-testid="admin-user-recent-reply"><span class="user-review-text">{{commentText .Content .Markdown}}</span>
+<span class="user-review-meta">{{if .IsSpam}}<span class="comment-status-badge spam">{{$.Tr.T "spam"}}</span> {{end}}{{tf .CreatedAt "2006-01-02 15:04"}}{{with .RemotePost}} · {{$.Tr.T "comment_reply_to_site" (remotePostHost .)}}{{end}} · <a href="//{{$.Conf.Site.Domain}}/replies/{{.ID}}" target="_blank" rel="noopener noreferrer">{{$.Tr.T "user_open_reply"}}</a></span></li>{{end}}</ul>{{end}}
+<nav class="user-review-actions" aria-label="{{$.Tr.T "user_following_title"}}"><a class="admin-button compact" href="/admin/fediverse/following?account={{$.Data.user.ID}}" data-testid="user-following-link">{{$.Tr.T "member_following"}}</a><a class="admin-button compact" href="/admin/fediverse/posts?account={{$.Data.user.ID}}">{{$.Tr.T "remote_posts"}}</a><a class="admin-button compact" href="/admin/comments?scope=replies&account={{$.Data.user.ID}}">{{$.Tr.T "comment_scope_replies"}}</a></nav>
+{{if .Follows}}<form method="post" action="/admin/users/{{$.Data.user.ID}}/following/clear" class="user-review-confirm" data-testid="user-following-clear-form"><p>{{$.Tr.T "user_following_clear_effect"}}</p><label class="user-review-check"><input type="checkbox" name="confirm" value="clear" required> {{$.Tr.T "user_following_clear_confirm"}}</label><button class="identity-danger" type="submit">{{$.Tr.T "user_following_clear"}}</button></form>{{end}}
+{{end}}
+</section>
+
+<section class="identity-card" data-testid="admin-user-apps"><h2>{{.Tr.T "user_apps"}}</h2>{{if .Data.clients}}<p class="identity-hint">{{.Tr.T "identity_recent_25"}}</p>{{end}}
+{{if .Data.clients}}{{template "admin/identity_client_cards" .}}
+<a href="/admin/oidc/clients?owner_id={{.Data.user.ID}}" data-testid="user-all-apps">{{.Tr.T "identity_all_apps"}}</a>{{else}}<p data-testid="user-no-apps">{{.Tr.T "identity_empty"}}</p>{{end}}
+</section>
+
+{{/* Clearing a profile remains available after disabling the account. */}}
+<section class="identity-card user-review-danger"><h2>{{.Tr.T "user_moderation"}}</h2>
+<form method="post" action="/admin/users/{{.Data.user.ID}}/clear-profile" class="user-review-confirm" data-testid="user-clear-profile-form"><p>{{.Tr.T "user_clear_profile_effect"}}</p><label class="user-review-check"><input type="checkbox" name="confirm" value="clear" required> {{.Tr.T "user_clear_profile_confirm"}}</label><button class="identity-danger" type="submit">{{.Tr.T "user_clear_profile"}}</button></form>
+{{if not .Data.user.DisabledAt}}{{if ne .Data.user.ID .Account.ID}}<form method="post" action="/admin/users/{{.Data.user.ID}}/disable" class="user-review-confirm" data-testid="user-disable-form"><p>{{.Tr.T "user_disable_effect"}}</p><label class="user-review-check"><input type="checkbox" name="confirm" value="disable" required> {{.Tr.T "user_disable_confirm"}}</label><button class="identity-danger" type="submit">{{.Tr.T "user.disable"}}</button></form>{{else}}<p class="identity-hint">{{.Tr.T "user_cannot_disable_self"}}</p>{{end}}
+{{end}}</section>
 </div>{{template "admin/footer" .}}{{end}}

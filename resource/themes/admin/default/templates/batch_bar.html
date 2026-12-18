@@ -1,0 +1,12 @@
+{{define "admin/batch_bar"}}
+{{/* Selection and actions for the list on this page. static/batch.js sends
+     the selected items to /admin/batch/{kind}; one bar per page. .actions
+     is a comma-separated list; each needs a "batch_<action>" label. */}}
+<div class="admin-batch-bar" data-batch="{{.kind}}" data-testid="batch-bar" data-selected-label="{{.tr.T "batch_selected" "{0}"}}" data-none-label="{{.tr.T "batch_none_selected"}}" data-failed-label="{{.tr.T "batch_failed" "{0}"}}">
+    <label class="admin-batch-all"><input type="checkbox" data-batch-all data-testid="batch-select-page"> {{.tr.T "batch_select_page"}}</label>
+    <span class="admin-batch-count" data-batch-count role="status" aria-live="polite">{{.tr.T "batch_none_selected"}}</span>
+    <div class="admin-batch-actions">{{range splitList .actions}}{{$label := $.tr.T (print "batch_" .)}}<button type="button" class="admin-button compact{{if or (eq . "delete") (eq . "discard") (eq . "remove") (eq . "block") (eq . "spam")}} danger{{end}}" data-batch-action="{{.}}" data-testid="batch-{{.}}" data-confirm="{{$.tr.T "batch_confirm" "{0}" $label}}" disabled>{{$label}}</button>{{end}}</div>
+</div>
+{{end}}
+
+{{define "admin/batch_check"}}<input type="checkbox" class="admin-batch-item" data-batch-item value="{{.id}}" data-testid="batch-item" aria-label="{{.tr.T "batch_select"}} {{.label}}">{{end}}

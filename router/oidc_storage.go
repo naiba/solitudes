@@ -102,10 +102,13 @@ func (s *oidcStorage) CreateAuthRequest(ctx context.Context, request *oidc.AuthR
 	}
 	pending := &oidcAuthRequest{OIDCAuthRequest: row, req: *request}
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		browser, _ := ctx.Value(oidcBrowserKey{}).(oidcBrowserIdentity)
+		if err := lockOIDCAccounts(tx, browser, subject); err != nil {
+			return err
+		}
 		if _, err := lockOIDCClient(tx, request.ClientID, true); err != nil {
 			return err
 		}
-		browser, _ := ctx.Value(oidcBrowserKey{}).(oidcBrowserIdentity)
 		decision, err := evaluateOIDCConsent(tx, pending, browser, false, time.Now())
 		if err != nil {
 			return err
@@ -611,6 +614,12 @@ func (c *oidcClient) ClockSkew() time.Duration             { return 0 }
 func (s *oidcStorage) GetClientByClientID(ctx context.Context, id string) (op.Client, error) {
 	var row model.OIDCClient
 	if err := s.db.WithContext(ctx).Where("id = ? AND disabled_at IS NULL", id).Take(&row).Error; err != nil {
+		// A deleted, disabled or unknown application is invalid_client (401).
+		// Returned as is, "record not found" reached clients as a 500
+		// server_error. The parent keeps errors.Is(err, gorm.ErrRecordNotFound).
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, oidc.ErrInvalidClient().WithDescription("unknown or disabled application").WithParent(err)
+		}
 		return nil, err
 	}
 	if !clientMetadataComplete(&row) {

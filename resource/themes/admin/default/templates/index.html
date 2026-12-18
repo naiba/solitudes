@@ -100,6 +100,8 @@
             accept: 'image/*,.mp4,.rar,.zip,.wav,.mp3',
             url: '/admin/upload',
             linkToImgUrl: '/admin/fetch',
+            // Vditor's own default is 10 MB; follow the limit set in Settings.
+            max: {{.Conf.UploadLimitBytes}},
         },
     })
     // Listen for system theme changes

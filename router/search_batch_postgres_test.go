@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -61,7 +63,7 @@ func TestPostgresSearchAdaptiveBatchesPreservePrivacyAndPagination(t *testing.T)
 	})
 	conf := &model.Config{}
 	conf.Site.Theme, conf.Admin.Theme = "cactus", "default"
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: conf, Search: tracked}
+	solitudes.System = (&solitudes.SysVariable{DB: db, Search: tracked}).WithConfig(conf)
 	if err := LoadTemplates(); err != nil {
 		t.Fatal(err)
 	}

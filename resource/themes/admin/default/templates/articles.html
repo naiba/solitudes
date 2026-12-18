@@ -8,12 +8,15 @@
         <p class="page-subtitle">{{.Tr.T "articles_subtitle"}}</p></div><a href="/admin/publish" class="admin-button primary page-compose"><i class="fa-solid fa-plus" aria-hidden="true"></i>{{.Tr.T "compose"}}</a>
     </div>
 
+    {{with .Data.filter_author}}<p class="admin-filter-chip" data-testid="articles-author-filter">{{$.Tr.T "filter_by_user" .Nickname}} <a href="/admin/articles">{{$.Tr.T "clear_filter"}}</a> · <a href="/admin/users/{{.ID}}">{{$.Tr.T "user_open_detail"}}</a></p>{{end}}
     <div class="wf-card">
         {{if .Data.articles}}
+        {{template "admin/batch_bar" (dict "tr" .Tr "kind" "articles" "actions" "delete")}}
         <div class="table-scroll">
             <table class="wf-table mobile-card-table article-table">
                 <thead>
                     <tr>
+                        <th class="admin-batch-col" aria-label="{{.Tr.T "batch_select"}}"></th>
                         <th>{{.Tr.T "title"}}</th>
                         <th>{{.Tr.T "author"}}</th>
                         <th>{{.Tr.T "read"}}</th>
@@ -25,6 +28,7 @@
                 <tbody>
                     {{range .Data.articles}}
                     <tr>
+                        <td class="admin-batch-cell">{{template "admin/batch_check" (dict "id" .ID "tr" $.Tr "label" .Title)}}</td>
                         <td data-label="{{$.Tr.T "title"}}" class="article-primary"><a target="_blank" rel="noopener noreferrer" href="//{{$.Conf.Site.Domain}}/{{pathEscape .Slug}}/v{{.Version}}" class="text-blue-600 hover:underline">{{.Title}}</a><small>/{{.Slug}}</small></td>
                         <td data-label="{{$.Tr.T "author"}}">{{.Author.Nickname}}</td>
                         <td data-label="{{$.Tr.T "read"}}" class="text-gray-600">{{.ReadNum}}</td>
@@ -46,17 +50,18 @@
             </table>
         </div>
         <nav class="admin-pagination" aria-label="{{.Tr.T "page_number" (int2str .Data.page.Page)}}">
-            {{if and (gt .Data.page.PrevPage 0) (ne .Data.page.PrevPage .Data.page.Page)}}
-            <a href="?page={{.Data.page.PrevPage}}" class="admin-button">
+            {{if .Data.navigation.Previous}}
+            <a href="{{.Data.navigation.Previous}}" class="admin-button">
                 <i class="fa-solid fa-chevron-left"></i> {{.Tr.T "previous"}}
             </a>
             {{end}}
-            <span class="admin-pagination-current" aria-current="page">{{.Tr.T "page_number" (int2str .Data.page.Page)}}</span>
-            {{if and (gt .Data.page.NextPage 0) (ne .Data.page.NextPage .Data.page.Page)}}
-            <a href="?page={{.Data.page.NextPage}}" class="admin-button">
+            <span class="admin-pagination-current" aria-current="page">{{if gt .Data.page.TotalPage 1}}{{.Tr.T "page_of" (int2str .Data.page.Page) (int2str .Data.page.TotalPage)}}{{else}}{{.Tr.T "page_number" (int2str .Data.page.Page)}}{{end}}</span>
+            {{if .Data.navigation.Next}}
+            <a href="{{.Data.navigation.Next}}" class="admin-button">
                 {{.Tr.T "next"}} <i class="fa-solid fa-chevron-right"></i>
             </a>
             {{end}}
+            {{template "admin/page_jump" (dict "nav" .Data.navigation "tr" .Tr)}}
         </nav>
         {{else}}
         <div class="admin-empty-state">

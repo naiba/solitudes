@@ -11,9 +11,11 @@ import (
 type publicComment struct {
 	ID           string
 	AccountID    string
+	Username     *string
 	Nickname     string
 	Role         string
 	Content      string
+	Markdown     bool
 	ArticleSlug  string
 	ArticleTitle string
 	CreatedAt    time.Time
@@ -23,16 +25,20 @@ func recentPublicComments(db *gorm.DB, limit int) ([]publicComment, error) {
 	var comments []publicComment
 	err := db.Raw(`
 		SELECT c.id, COALESCE(a.id::text, '') AS account_id,
+		       a.username,
 		       COALESCE(NULLIF(a.nickname, ''), c.nickname) AS nickname,
-		       CASE WHEN a.id IS NOT NULL THEN a.role::text
+		       -- Same order as Comment.PublicRole: a fediverse reply is
+		       -- named as one, not as a guest.
+		       CASE WHEN c.source = 'activitypub' THEN 'fediverse'
+		            WHEN a.id IS NOT NULL THEN a.role::text
 		            ELSE 'guest' END AS role,
-		       c.content,
+		       c.content, c.markdown,
 		       article.slug AS article_slug, article.title AS article_title,
 		       c.created_at
 		FROM comments AS c
 		JOIN articles AS article ON article.id = c.article_id
 		LEFT JOIN accounts AS a ON a.id = c.account_id
-		WHERE c.is_spam = false AND article.visibility = 'public'
+		WHERE c.is_spam = false AND c.held_while_closed = false AND article.visibility = 'public'
 		  AND (a.id IS NULL OR (a.directory_hidden = false
 		       AND a.email_verified_at IS NOT NULL AND a.disabled_at IS NULL))
 		  AND NOT EXISTS (

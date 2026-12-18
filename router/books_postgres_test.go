@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -134,5 +136,36 @@ func TestPostgresBookTreeVisibilityBatchingAndCycles(t *testing.T) {
 	tracker.count.Store(0)
 	if err := model.AggregateBookCounts(queryDB, []model.Article{{Title: "ordinary article"}}); err != nil || tracker.count.Load() != 0 {
 		t.Fatal("non-books issued a traversal")
+	}
+}
+
+// The book archive lists books, not their parts: a part (a chapter marked as
+// a book) appeared beside the book it belongs to.
+func TestPostgresBookArchiveListsOnlyTopLevelBooks(t *testing.T) {
+	db := newPostgresIdentityTestDB(t)
+	if err := db.AutoMigrate(&model.Article{}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	admin := model.Account{Email: "book-archive@example.test", Role: model.RoleAdmin, EmailVerifiedAt: &now}
+	if err := db.Create(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := seedBookFixture(db, admin); err != nil {
+		t.Fatal(err)
+	}
+	var listed []model.Article
+	if err := bookArchive(db).Find(&listed).Error; err != nil {
+		t.Fatal(err)
+	}
+	slugs := map[string]bool{}
+	for _, article := range listed {
+		slugs[article.Slug] = true
+		if article.BookRefer != nil {
+			t.Errorf("part %q listed as a book", article.Slug)
+		}
+	}
+	if !slugs["visual-book"] || slugs["visual-book-part"] {
+		t.Fatalf("listed books %v", slugs)
 	}
 }

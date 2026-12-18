@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -11,15 +13,16 @@ import (
 
 func TestPostgresHomeCommentsOnlyShowPublicConversations(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	previous := solitudes.System
 	t.Cleanup(func() { solitudes.System = previous })
 	solitudes.System = &solitudes.SysVariable{DB: db}
 	now := time.Now()
+	visibleName := "visible_member"
 	accounts := []model.Account{
-		{Nickname: "Visible", Email: "visible@example.test", Role: model.RoleUser, EmailVerifiedAt: &now},
+		{Nickname: "Visible", Email: "visible@example.test", Username: &visibleName, Role: model.RoleUser, EmailVerifiedAt: &now},
 		{Nickname: "Exited", Email: "exited@example.test", Role: model.RoleUser, EmailVerifiedAt: &now, DirectoryHidden: true},
 		{Nickname: "Unverified", Email: "unverified@example.test", Role: model.RoleUser},
 		{Nickname: "Disabled", Email: "disabled@example.test", Role: model.RoleUser, EmailVerifiedAt: &now, DisabledAt: &now},
@@ -39,7 +42,8 @@ func TestPostgresHomeCommentsOnlyShowPublicConversations(t *testing.T) {
 	guest := model.Comment{ArticleID: &public.ID, Nickname: "Guest", Email: "guest-private@example.test", Content: "A guest reply", CreatedAt: now.Add(-time.Minute)}
 	member := model.Comment{ArticleID: &public.ID, AccountID: &accounts[0].ID, Nickname: "Outdated", Content: "<img src=x onerror=alert(1)> Member reply", CreatedAt: now}
 	spam := model.Comment{ArticleID: &public.ID, Nickname: "Spam", Content: "Spam root", IsSpam: true, CreatedAt: now.Add(time.Minute)}
-	for _, comment := range []*model.Comment{&guest, &member, &spam} {
+	remote := model.Comment{ArticleID: &public.ID, Nickname: "Remote", Source: "activitypub", Content: "A reply from afar", CreatedAt: now.Add(-2 * time.Minute)}
+	for _, comment := range []*model.Comment{&guest, &member, &spam, &remote} {
 		if err := db.Create(comment).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -57,7 +61,7 @@ func TestPostgresHomeCommentsOnlyShowPublicConversations(t *testing.T) {
 		}
 	}
 	comments, err := recentPublicComments(solitudes.System.DB, 5)
-	if err != nil || len(comments) != 2 {
+	if err != nil || len(comments) != 3 {
 		t.Fatalf("public comments=%+v err=%v", comments, err)
 	}
 	if comments[0].ID != member.ID || comments[0].Nickname != "Visible" || comments[0].AccountID != accounts[0].ID ||
@@ -65,8 +69,15 @@ func TestPostgresHomeCommentsOnlyShowPublicConversations(t *testing.T) {
 		!strings.Contains(comments[0].Content, "Member reply") {
 		t.Fatalf("member comment mapping: %+v", comments[0])
 	}
+	if profilePathOf(comments[0]) != "/@visible_member" {
+		t.Fatalf("member comment links to %q", profilePathOf(comments[0]))
+	}
 	if comments[1].ID != guest.ID || comments[1].Nickname != "Guest" || comments[1].AccountID != "" ||
 		comments[1].Role != "guest" || comments[1].Content != guest.Content {
 		t.Fatalf("guest comment mapping: %+v", comments[1])
+	}
+	// A fediverse reply is named as one, not as a guest.
+	if comments[2].ID != remote.ID || comments[2].Role != "fediverse" || comments[2].AccountID != "" {
+		t.Fatalf("fediverse reply mapping: %+v", comments[2])
 	}
 }

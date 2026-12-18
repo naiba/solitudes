@@ -38,16 +38,7 @@ func TestCaptureSiteThemeScreenshots(t *testing.T) {
 	if _, err := os.Stat(filepath.Join("..", "e2e", "node_modules", ".bin", "playwright")); err != nil {
 		t.Skip("install e2e dependencies first: bun install --cwd e2e")
 	}
-	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.FeedVisit{},
-		&model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.ExternalIdentity{},
-		&model.OIDCClient{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{},
-		&model.OIDCRefreshToken{}, &model.OIDCConsent{}, &model.DatabaseMigration{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := model.MigrateDatabasePolicy(db); err != nil {
-		t.Fatal(err)
-	}
+	db := newThemeBrowserDB(t)
 	if err := seedThemeShowcase(db); err != nil {
 		t.Fatal(err)
 	}
@@ -62,8 +53,8 @@ func TestCaptureSiteThemeScreenshots(t *testing.T) {
 	config.Site.SpaceName = "Solitudes"
 	config.Site.SpaceDesc = "Notes on software, reading and working remotely"
 	config.ConfigFilePath = filepath.Join(t.TempDir(), "conf.yml")
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: config, Search: search,
-		Cache: cache.New(time.Minute, time.Minute), SafeCache: new(singleflight.Group)}
+	solitudes.System = (&solitudes.SysVariable{DB: db, Search: search,
+		Cache: cache.New(time.Minute, time.Minute), SafeCache: new(singleflight.Group)}).WithConfig(config)
 	themes, err := theme.LoadThemes(filepath.Join("..", "resource", "themes"))
 	if err != nil {
 		t.Fatal(err)

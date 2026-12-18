@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -24,7 +26,7 @@ func TestPostgresMachineContentPrivacyAndPagination(t *testing.T) {
 	config.Site.Domain = "example.test"
 	config.Site.SpaceName = "Research"
 	config.Site.SpaceDesc = "Public articles"
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: config}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(config)
 	public := model.Article{Title: "Public article", Slug: "story.md", Content: "Public evidence\n\n[Source](https://outside.test/report)\n\n```access:members\nHIDDEN FRAGMENT\n```", Version: 2}
 	private := model.Article{Title: "PRIVATE TITLE", Slug: "private-story", Content: "PRIVATE BODY", Visibility: model.VisibilityPrivate}
 	for _, a := range []*model.Article{&public, &private} {

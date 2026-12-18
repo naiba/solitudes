@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -33,7 +35,7 @@ func auditTestDB(t *testing.T) (*gorm.DB, model.Account, model.Account) {
 	t.Cleanup(func() { solitudes.System = previous })
 	cfg := &model.Config{}
 	cfg.Site.Domain = "localhost:8080"
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: cfg}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(cfg)
 	now := time.Now()
 	admin := model.Account{Email: "admin@audit.test", Nickname: "Audit Admin", Role: model.RoleAdmin, EmailVerifiedAt: &now}
 	reader := model.Account{Email: "reader@audit.test", Nickname: "Audit Reader", Role: model.RoleUser, EmailVerifiedAt: &now}
@@ -72,7 +74,9 @@ func TestPostgresAuditStatisticsSurviveRefreshAndRevocation(t *testing.T) {
 		t.Fatal("duplicate authorization grant counted")
 	}
 	var tokens int64
-	db.Model(&model.OIDCAccessToken{}).Count(&tokens)
+	if err := db.Model(&model.OIDCAccessToken{}).Count(&tokens).Error; err != nil {
+		t.Errorf("query: %v", err)
+	}
 	if tokens != 1 {
 		t.Fatalf("duplicate grant did not roll back token: %d", tokens)
 	}
@@ -290,7 +294,9 @@ func TestPostgresAuditRoleChangeIsAtomicAndSecretFree(t *testing.T) {
 		t.Fatalf("audit failure accepted mutation: %d", status)
 	}
 	var current model.Account
-	db.Take(&current, "id = ?", reader.ID)
+	if err := db.Take(&current, "id = ?", reader.ID).Error; err != nil {
+		t.Errorf("query: %v", err)
+	}
 	if current.Role != model.RoleEditor {
 		t.Fatal("role changed without an audit event")
 	}
@@ -354,6 +360,10 @@ func TestPostgresAuditRecordsDeniedAndFailedRequests(t *testing.T) {
 
 func TestPostgresAuditManagementPages(t *testing.T) {
 	db, admin, reader := auditTestDB(t)
+	// The user page sums up what the user published and who follows them.
+	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}, &model.FediverseFollower{}, &model.FollowedSource{}, &model.RemoteReaction{}); err != nil {
+		t.Fatal(err)
+	}
 	client := model.OIDCClient{ID: "management-client", OwnerID: &reader.ID, Name: "Reader application", RedirectURIsJSON: `["http://localhost/callback"]`}
 	if err := db.Create(&client).Error; err != nil {
 		t.Fatal(err)
@@ -370,10 +380,10 @@ func TestPostgresAuditManagementPages(t *testing.T) {
 	t.Chdir("..")
 	previousEngine, previousTranslation := globalDynamicEngine.engine, translator.Trans
 	t.Cleanup(func() { globalDynamicEngine.engine = previousEngine; translator.Trans = previousTranslation })
-	solitudes.System.Config.Site.Theme = "cactus"
+	solitudes.System.Config().Site.Theme = "cactus"
 	for _, theme := range []string{"default"} {
 		t.Run(theme, func(t *testing.T) {
-			solitudes.System.Config.Admin.Theme = theme
+			solitudes.System.Config().Admin.Theme = theme
 			if err := LoadTemplates(); err != nil {
 				t.Fatal(err)
 			}

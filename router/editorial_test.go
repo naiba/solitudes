@@ -30,7 +30,7 @@ func TestFolioEditorialRendersLeadSixRecentAndIndependentRecommendations(t *test
 		t.Fatal(err)
 	}
 	config.Site.ThemeConfig = map[string]interface{}{"folio.hometopcontent": string(intro)}
-	solitudes.System = &solitudes.SysVariable{Config: config}
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(config)
 	if err := LoadTemplates(); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestFolioMastheadCarriesOneLineUnderTheNameplate(t *testing.T) {
 			if tc.introduction != nil {
 				config.Site.ThemeConfig["folio.hometopcontent"] = tc.introduction
 			}
-			solitudes.System = &solitudes.SysVariable{Config: config}
+			solitudes.System = (&solitudes.SysVariable{}).WithConfig(config)
 			if err := LoadTemplates(); err != nil {
 				t.Fatal(err)
 			}
@@ -194,12 +194,12 @@ func TestHomeLeadStoryShowsViewAndCommentCounts(t *testing.T) {
 	t.Cleanup(func() {
 		solitudes.System, globalDynamicEngine.engine, translator.Trans = previousSystem, previousEngine, previousTranslations
 	})
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			config := &model.Config{}
 			config.Site.Theme, config.Admin.Theme = theme, "default"
 			config.Site.SpaceName, config.Site.Domain = "Test Journal", "example.test"
-			solitudes.System = &solitudes.SysVariable{Config: config}
+			solitudes.System = (&solitudes.SysVariable{}).WithConfig(config)
 			if err := LoadTemplates(); err != nil {
 				t.Fatal(err)
 			}
@@ -220,7 +220,20 @@ func TestHomeLeadStoryShowsViewAndCommentCounts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if theme == "indie" {
+				// Indie has no lead story: every entry of the stream carries its
+				// counts on the line of facts above the title.
+				facts := doc.Find(".stream-entry .entry-meta").First()
+				views, comments := facts.Find(`[aria-label="Views"]`), facts.Find(`[aria-label="Comments"]`)
+				if views.Length() != 1 || comments.Length() != 1 || !strings.Contains(views.Text(), "4321") || !strings.Contains(comments.Text(), "87") {
+					t.Fatalf("entry facts = %q, want labelled views 4321 and comments 87", strings.Join(strings.Fields(facts.Text()), " "))
+				}
+				return
+			}
 			stats := doc.Find(`[data-testid="home-lead-stats"]`)
+			if theme == "cactus" {
+				stats = doc.Find(".home-articles-section .post-item:first-child .post-title-row small")
+			}
 			if stats.Length() != 1 {
 				t.Fatalf("lead stats count = %d, want 1", stats.Length())
 			}

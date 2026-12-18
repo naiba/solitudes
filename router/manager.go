@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"os"
 	"runtime"
@@ -20,6 +18,7 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/egress"
 	"github.com/naiba/solitudes/pkg/translator"
 )
 
@@ -120,46 +119,13 @@ var contentTypeList = map[string]string{
 	"image/jpeg": "jpg",
 }
 
-const maxUploadSize = 50 * 1024 * 1024 // 50MB
-
-// maxUploadRequestSize bounds a whole upload request: one file of the maximum
-// size plus the multipart framing around it.
-const maxUploadRequestSize = maxUploadSize + 1<<20
-
 func isUploadRequest(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.URL.Path == "/admin/upload"
 }
 
-var errUnsafeFetchURL = errors.New("remote image URL must resolve to a public HTTP(S) address")
-
-var blockedFetchNetworks = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("2001::/32"),
-	netip.MustParsePrefix("2001:db8::/32"),
-	netip.MustParsePrefix("2002::/16"),
-}
-
-func publicFetchIP(ip net.IP) bool {
-	addr, ok := netip.AddrFromSlice(ip)
-	if !ok {
-		return false
-	}
-	addr = addr.Unmap()
-	if !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() {
-		return false
-	}
-	for _, blocked := range blockedFetchNetworks {
-		if blocked.Contains(addr) {
-			return false
-		}
-	}
-	return true
-}
+// errUnsafeFetchURL refuses URLs that are not plain public HTTP(S); the
+// outgoing proxy layer refuses private addresses with the same error.
+var errUnsafeFetchURL = egress.ErrUnsafeAddress
 
 func validateFetchURL(raw string) error {
 	u, err := url.Parse(raw)
@@ -169,40 +135,30 @@ func validateFetchURL(raw string) error {
 	return nil
 }
 
+// publicFetchClient fetches URLs that come from users or other sites. It
+// goes through the outgoing proxy (the server's address is never revealed),
+// resolves names through it, refuses private, loopback and reserved
+// addresses, including after redirects, and fails while no proxy is set.
+func publicFetchClient() *http.Client {
+	client := egress.Client(15*time.Second, true)
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		// Go synthesizes a Referer containing the previous subscription token.
+		req.Header.Del("Referer")
+		// The one limit every client applies (see egress.MaxRedirects).
+		if err := egress.CheckRedirectCount(via); err != nil {
+			return err
+		}
+		return validateFetchURL(req.URL.String())
+	}
+	return client
+}
+
 func fetchImage(ctx context.Context, raw string) ([]byte, string, error) {
 	if err := validateFetchURL(raw); err != nil {
 		return nil, "", err
 	}
-	transport := &http.Transport{
-		// Never use environment proxies for user-provided URLs.
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(address)
-			if err != nil {
-				return nil, errUnsafeFetchURL
-			}
-			addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-			if err != nil || len(addresses) == 0 {
-				return nil, errUnsafeFetchURL
-			}
-			for _, addr := range addresses {
-				if !publicFetchIP(addr.IP) {
-					return nil, errUnsafeFetchURL
-				}
-			}
-			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, net.JoinHostPort(addresses[0].IP.String(), port))
-		},
-	}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   15 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return errUnsafeFetchURL
-			}
-			return validateFetchURL(req.URL.String())
-		},
-	}
+	client := publicFetchClient()
+	defer client.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {
 		return nil, "", err
@@ -215,11 +171,16 @@ func fetchImage(ctx context.Context, raw string) ([]byte, string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("remote image returned HTTP %d", resp.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxUploadSize+1))
+	// Use one limit for the entire transfer, even if settings change mid-read.
+	limit := uploadLimitBytes()
+	if resp.ContentLength > limit {
+		return nil, "", errors.New("remote image exceeds upload limit")
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return nil, "", err
 	}
-	if len(data) > maxUploadSize {
+	if int64(len(data)) > limit {
 		return nil, "", errors.New("remote image exceeds upload limit")
 	}
 	ext, ok := contentTypeList[http.DetectContentType(data)]
@@ -253,10 +214,12 @@ func upload(writer http.ResponseWriter, httpRequest *http.Request) error {
 
 	var errfiles []string
 	succMap := make(map[string]string)
+	// Uploading to a draft is writing, not a security event.
+	auditRoutine(httpRequest)
 
 	files := form.File["file[]"]
 	for _, f := range files {
-		if f.Size > maxUploadSize {
+		if f.Size > uploadLimitBytes() {
 			errfiles = append(errfiles, f.Filename)
 			continue
 		}
@@ -343,6 +306,8 @@ func fetch(writer http.ResponseWriter, httpRequest *http.Request) error {
 	if err := os.WriteFile("data"+filename, data, 0o644); err != nil {
 		return err
 	}
+	// Adding a picture to a draft is writing, not a security event.
+	auditRoutine(httpRequest)
 
 	return writeJSON(writer, http.StatusOK, fetchResp{
 		Code: 0,
@@ -359,5 +324,6 @@ func fetch(writer http.ResponseWriter, httpRequest *http.Request) error {
 
 func rebuildFullTextSearch(writer http.ResponseWriter, httpRequest *http.Request) error {
 	solitudes.BuildArticleIndex()
+	auditRoutine(httpRequest)
 	return nil
 }

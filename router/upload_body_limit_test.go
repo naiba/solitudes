@@ -88,14 +88,14 @@ func TestUploadEndpointBoundsTheBodyWithoutReadingItUpFront(t *testing.T) {
 	}))
 
 	announced := httptest.NewRequest(http.MethodPost, "/admin/upload", http.NoBody)
-	announced.ContentLength = maxUploadRequestSize + 1
+	announced.ContentLength = uploadRequestLimitBytes() + 1
 	result := httptest.NewRecorder()
 	app.ServeHTTP(result, announced)
 	if result.Code != 413 {
 		t.Fatalf("announced oversized upload: status = %d, want 413", result.Code)
 	}
 
-	oversized, contentType := multipartUpload(t, maxUploadRequestSize+1)
+	oversized, contentType := multipartUpload(t, int(uploadRequestLimitBytes())+1)
 	chunked := httptest.NewRequest(http.MethodPost, "/admin/upload", oversized)
 	chunked.Header.Set("Content-Type", contentType)
 	chunked.ContentLength = -1

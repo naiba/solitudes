@@ -41,6 +41,12 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	if !canReadArticle(currentAccount(writer, httpRequest), &a) {
 		return page404(writer, httpRequest)
 	}
+	// A fediverse server resolving a pasted article URL gets the object.
+	if wantsActivityJSON(httpRequest) && routeParam(httpRequest, "version") == "" {
+		if federated, err := publicFederatedArticle(a.ID); err == nil {
+			return writeActivityJSON(writer, http.StatusOK, withContext(articleObject(federated)))
+		}
+	}
 
 	// A note published without a title is stored under its timestamp; it is
 	// printed as the date it stands for (see noteTitle).
@@ -119,8 +125,23 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	}
 	if a.Public() {
 		data["canonical_path"] = siteurl.ArticlePath(a.Slug)
+		mentions, err := loadArticleWebmentions(solitudes.System.DB, a.ID)
+		if err != nil {
+			return fmt.Errorf("failed to load webmentions: %w", err)
+		}
+		data["webmentions"] = mentions
 		if !isOldVersion {
-			writer.Header().Set("Link", "<"+articleMarkdownURL(&a)+">; rel=\"alternate\"; type=\"text/markdown\", <"+publicBaseURL()+"/llms.txt>; rel=\"describedby\"")
+			links := "<" + articleMarkdownURL(&a) + ">; rel=\"alternate\"; type=\"text/markdown\", <" + publicBaseURL() + "/llms.txt>; rel=\"describedby\""
+			// Webmention discovery (§3.1.2): the HTTP header works for every
+			// theme, including custom ones that do not print <link rel>.
+			// Closed comments still accept Webmentions (held until comments
+			// reopen), so the endpoint stays advertised; only the form goes.
+			if webmentionEnabled() {
+				links += ", <" + webmentionEndpointURL() + ">; rel=\"webmention\""
+				data["webmention_endpoint"] = webmentionEndpointURL()
+				data["webmention_form"] = !a.DisableComment
+			}
+			writer.Header().Set("Link", links)
 		}
 	}
 	return renderPage(writer, httpRequest, http.StatusOK, "site/"+solitudes.TemplateIndex[a.TemplateID], injectSiteData(writer, httpRequest, data))

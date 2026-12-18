@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -96,13 +98,13 @@ func (homeContractViews) Render(w io.Writer, _ string, binding interface{}, _ ..
 
 func TestPostgresHomeDataContractDoesNotDependOnThemeName(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	previous := solitudes.System
 	t.Cleanup(func() { solitudes.System = previous })
 	config := &model.Config{}
-	solitudes.System = &solitudes.SysVariable{Config: config, DB: db}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(config)
 	for i := 0; i < 18; i++ {
 		article := model.Article{Slug: fmt.Sprintf("universal-%02d", i), Title: "Universal", Content: "Body",
 			TemplateID: solitudes.ArticleTemplateID, ReadNum: uint(100 - i), CreatedAt: time.Date(2026, 1, 20-i, 0, 0, 0, 0, time.UTC)}

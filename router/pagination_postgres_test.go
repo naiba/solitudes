@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -28,7 +30,7 @@ func (v *paginationView) Render(w io.Writer, name string, binding interface{}, l
 
 func TestPostgresPaginationBoundariesAndPrivacy(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Passkey{}, &model.ExternalIdentity{}, &model.OIDCClient{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCConsent{}, &model.DatabaseMigration{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.Passkey{}, &model.ExternalIdentity{}, &model.OIDCClient{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCConsent{}, &model.DatabaseMigration{}, &model.FediverseDelivery{}); err != nil {
 		t.Fatal(err)
 	}
 	admin := model.Account{Email: "admin@pagination.test", Nickname: "Admin", Role: model.RoleAdmin}
@@ -91,7 +93,7 @@ func TestPostgresPaginationBoundariesAndPrivacy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer index.Close()
-	solitudes.System = &solitudes.SysVariable{DB: db, Config: conf, Search: index}
+	solitudes.System = (&solitudes.SysVariable{DB: db, Search: index}).WithConfig(conf)
 	if err := LoadTemplates(); err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +147,11 @@ func TestPostgresPaginationBoundariesAndPrivacy(t *testing.T) {
 	if len(data["article"].(*model.Article).Comments[0].ChildComments) != 3 {
 		t.Fatal("reply last page wrong")
 	}
+	// The reply pages jump within the thread: the thread parameter rides along.
+	if nav := data["comment_navigation"].(pageNavigation); nav.TotalPage != 2 || nav.JumpKey != "replies_page" ||
+		len(nav.JumpKeep) != 1 || nav.JumpKeep[0].Name != "thread" || nav.JumpKeep[0].Value != root || nav.JumpAction != "/paging-000#comments" {
+		t.Fatalf("reply navigation jump: %+v", nav)
+	}
 	request("/paging-private?thread="+root, 404)
 	request("/paging-001?thread="+root, 404)
 	var child model.Comment
@@ -163,6 +170,10 @@ func TestPostgresPaginationBoundariesAndPrivacy(t *testing.T) {
 	if data["navigation"].(pageNavigation).Next != "" || reflect.ValueOf(data["clients"]).Len() != 8 {
 		t.Fatal("unexpected third app page")
 	}
+	// Counted lists know their last page, so the themes can offer a page jump.
+	if nav := data["navigation"].(pageNavigation); nav.TotalPage != 2 || nav.JumpKey != "page" || nav.JumpAction != "/account/oidc/clients#clients" {
+		t.Fatalf("app navigation lacks the page jump: %+v", nav)
+	}
 	actor = &admin
 	data = request("/account/oidc/clients?page=2", 200)
 	if data["navigation"].(pageNavigation).Next != "" || reflect.ValueOf(data["clients"]).Len() != 0 {
@@ -171,6 +182,9 @@ func TestPostgresPaginationBoundariesAndPrivacy(t *testing.T) {
 	data = request("/account?passkeys_page=2", 200)
 	if len(data["passkeys"].([]model.Passkey)) != 2 {
 		t.Fatal("passkeys not paginated")
+	}
+	if nav := data["passkeys_navigation"].(pageNavigation); nav.TotalPage != 2 || nav.JumpKey != "passkeys_page" {
+		t.Fatalf("passkey navigation lacks the page jump: %+v", nav)
 	}
 	request("/account?passkeys_page=1001", 400)
 	// Empty media libraries must still provide a way back from a stale page.

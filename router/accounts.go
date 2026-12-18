@@ -1,7 +1,9 @@
 package router
 
 import (
+	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -11,6 +13,7 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/egress"
 )
 
 func accountPage(writer http.ResponseWriter, httpRequest *http.Request) error {
@@ -23,9 +26,12 @@ func accountPage(writer http.ResponseWriter, httpRequest *http.Request) error {
 	if err := solitudes.System.DB.Where("account_id = ?", account.ID).Order("created_at DESC, id DESC").Limit(11).Offset((page - 1) * 10).Find(&keys).Error; err != nil {
 		return err
 	}
-	more := len(keys) > 10
-	if more {
+	if len(keys) > 10 {
 		keys = keys[:10]
+	}
+	var passkeyTotal int64
+	if err := solitudes.System.DB.Model(&model.Passkey{}).Where("account_id = ?", account.ID).Count(&passkeyTotal).Error; err != nil {
+		return err
 	}
 	var identities []model.ExternalIdentity
 	if err := solitudes.System.DB.Where("account_id = ?", account.ID).Order("provider").Find(&identities).Error; err != nil {
@@ -42,51 +48,164 @@ func accountPage(writer http.ResponseWriter, httpRequest *http.Request) error {
 			Enabled: externalProviderEnabled(identity.Provider)})
 		linked[identity.Provider] = true
 	}
+	// Servers that refused or have not taken this account's content, so the
+	// author learns about it here instead of never.
+	problems, err := loadDeliveryProblems(account.ID)
+	if err != nil {
+		return err
+	}
 	writer.Header().Set("Cache-Control", "private, no-store")
-	return renderPage(writer, httpRequest, http.StatusOK, "site/account", injectSiteData(writer, httpRequest, viewData{
+	// The profile form holds a draft not saved (see showProfileDraft).
+	profile, notice, status := profileForm(httpRequest, profileDraftOf(account))
+	return renderPage(writer, httpRequest, status, "site/account", injectSiteData(writer, httpRequest, viewData{
+		"delivery_problems": problems,
+		"profile_form":      profile, "profile_notice": notice,
 		"title": "Account", "noindex": true, "passkeys": keys, "identities": connected,
 		"linked_github": linked["github"], "linked_google": linked["google"], "linked_oidc": linked["oidc"],
 		"password_changed":    queryValue(httpRequest, "password_changed") == "1",
 		"profile_updated":     queryValue(httpRequest, "profile_updated") == "1",
-		"passkeys_navigation": pageNavigationFor(writer, httpRequest, "passkeys_page", page, more, "passkeys"),
+		"passkeys_navigation": countedNavigation(writer, httpRequest, "passkeys_page", page, passkeyTotal, 10, "passkeys"),
 	}))
 }
 
+// usernamePattern is the handle accepted in /@username and
+// @username@domain: what every fediverse server can address.
+var usernamePattern = regexp.MustCompile("^[a-z0-9_]{1,30}$")
+
 func updateAccountProfile(writer http.ResponseWriter, httpRequest *http.Request) error {
 	account := currentAccount(writer, httpRequest)
-	nickname := strings.TrimSpace(formValue(httpRequest, "nickname"))
-	bio := strings.TrimSpace(formValue(httpRequest, "bio"))
-	visible := formValue(httpRequest, "directory_visible")
-	if visible != "" && visible != "on" {
-		return newHTTPError(http.StatusBadRequest, "invalid reader circle preference")
+	draft := accountProfileDraft(httpRequest)
+	if visible := formValue(httpRequest, "directory_visible"); visible != "" && visible != "on" {
+		return newHTTPError(http.StatusBadRequest, "invalid profile preference")
 	}
-	if nickname == "" || utf8.RuneCountInString(nickname) > 80 || utf8.RuneCountInString(bio) > 500 ||
-		strings.ContainsAny(nickname, "\r\n\x00") || strings.ContainsRune(bio, '\x00') {
-		return newHTTPError(http.StatusBadRequest, "invalid public profile")
+	// Not saved, the form comes back holding what was written, with why
+	// (see showProfileDraft).
+	if err := saveAccountProfile(writer, httpRequest, account, draft); err != nil {
+		return showProfileDraft(writer, httpRequest, account.ID, &draft, err, accountPage)
 	}
-	err := solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
+	return redirectResponse(writer, httpRequest, "/account?profile_updated=1", http.StatusSeeOther)
+}
+
+// accountProfileDraft is the profile a member's form sent.
+func accountProfileDraft(httpRequest *http.Request) profileDraft {
+	return profileDraft{Nickname: strings.TrimSpace(formValue(httpRequest, "nickname")),
+		Bio:              multilineFormText(formValue(httpRequest, "bio")),
+		Username:         strings.ToLower(strings.TrimSpace(formValue(httpRequest, "username"))),
+		Links:            multilineFormText(formValue(httpRequest, "links")),
+		DirectoryVisible: formValue(httpRequest, "directory_visible") == "on", Version: formValue(httpRequest, "profile_version")}
+}
+
+// Browsers submit CRLF for each textarea newline. Count and store a single
+// LF for both profile fields and messages so the server matches the form.
+func multilineFormText(text string) string {
+	return strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+}
+
+// checkProfileDraft refuses a profile the form may not save. storedBio is
+// the bio as it is now: its length is checked only when the form changes
+// it. An unchanged over-limit bio must not prevent a nickname edit.
+func checkProfileDraft(draft profileDraft, storedBio string) error {
+	if draft.Nickname == "" || utf8.RuneCountInString(draft.Nickname) > 80 || strings.ContainsAny(draft.Nickname, "\r\n\x00") {
+		return refuseProfile(http.StatusBadRequest, "profile_error_nickname_invalid")
+	}
+	// Compare browser line endings consistently with the form and startup.
+	if draft.Bio != multilineFormText(storedBio) && utf8.RuneCountInString(draft.Bio) > model.MaxBioRunes || strings.ContainsRune(draft.Bio, '\x00') {
+		return refuseProfile(http.StatusBadRequest, "profile_error_bio_invalid")
+	}
+	if draft.Username != "" && !usernamePattern.MatchString(draft.Username) {
+		return refuseProfile(http.StatusBadRequest, "profile_error_username_invalid")
+	}
+	linkLines := strings.Split(draft.Links, "\n")
+	if draft.Links != "" && (len(linkLines) > 10 || len(profileLinks(draft.Links)) != len(linkLines)) {
+		return refuseProfile(http.StatusBadRequest, "profile_error_links_invalid")
+	}
+	return nil
+}
+
+func saveAccountProfile(writer http.ResponseWriter, httpRequest *http.Request, account *model.Account, draft profileDraft) error {
+	if err := checkProfileDraft(draft, account.Bio); err != nil {
+		return err
+	}
+	nickname, bio, username, links, visible := draft.Nickname, draft.Bio, draft.Username, draft.Links, draft.DirectoryVisible
+	previousBio := ""
+	// The Update followers' servers get is prepared from the profile as it
+	// will be saved, and queued with the save (see saveAndSend).
+	var read model.Account
+	if err := solitudes.System.DB.Take(&read, "id = ?", account.ID).Error; err != nil {
+		return err
+	}
+	saved := read
+	saved.Nickname, saved.Bio, saved.Links = nickname, bio, links
+	if username != "" {
+		saved.Username = &username
+	}
+	update, err := profileUpdateDelivery(&saved)
+	if err != nil {
+		return fmt.Errorf("prepare the profile's Update: %w", err)
+	}
+	work := &outgoingWork{}
+	work.deliver(update)
+	changed := false
+	err = solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
 		var stored model.Account
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&stored, "id = ?", account.ID).Error; err != nil {
 			return err
 		}
+		if profileMovedMeanwhile(&read, &stored) || profileFormStale(draft, &stored) {
+			return errProfileChangedMeanwhile
+		}
+		previousBio = stored.Bio
 		// A request authenticated before a ban must not restore the moderated nickname.
 		if stored.DisabledAt != nil {
 			return newHTTPError(http.StatusForbidden)
 		}
+		// A handle that followers already know is renamed, never removed:
+		// removing it would orphan the account's fediverse followers.
+		if username == "" && stored.Username != nil {
+			return refuseProfile(http.StatusBadRequest, "profile_error_username_required")
+		}
+		var newUsername *string
+		if username != "" {
+			newUsername = &username
+			var taken int64
+			if err := tx.Model(&model.Account{}).Where("username = ? AND id <> ?", username, stored.ID).Count(&taken).Error; err != nil {
+				return err
+			}
+			if taken > 0 {
+				return refuseProfile(http.StatusConflict, "profile_error_username_taken")
+			}
+		}
 		// Compare locked database state, not a potentially stale browser session.
-		if stored.Nickname == nickname && stored.Bio == bio && stored.DirectoryHidden == (visible != "on") {
+		sameUsername := (stored.Username == nil && newUsername == nil) || (stored.Username != nil && newUsername != nil && *stored.Username == *newUsername)
+		if stored.Nickname == nickname && stored.Bio == bio && stored.DirectoryHidden == !visible && sameUsername &&
+			stored.Links == links {
 			return nil
 		}
-		if err := tx.Model(&stored).Updates(map[string]interface{}{"nickname": nickname, "bio": bio, "directory_hidden": visible != "on"}).Error; err != nil {
+		// Decided before the write, which copies the new values into stored.
+		shown := profileShownChanged(&stored, &saved)
+		if err := tx.Model(&stored).Updates(map[string]interface{}{"nickname": nickname, "bio": bio, "directory_hidden": !visible,
+			"username": newUsername, "links": links}).Error; err != nil {
 			return err
 		}
-		return auditMutation(writer, httpRequest, tx, "account.profile.update", account.ID, "", "")
+		if err := auditMutation(writer, httpRequest, tx, "account.profile.update", account.ID, "", ""); err != nil {
+			return err
+		}
+		changed = true
+		if !shown {
+			return nil
+		}
+		return work.storeIn(tx)
 	})
 	if err != nil {
 		return err
 	}
 	requestValue(httpRequest, "audit_recorded", true)
-	return redirectResponse(writer, httpRequest, "/account?profile_updated=1", http.StatusSeeOther)
+	// Pictures the introduction no longer shows leave the image cache.
+	forgetCachedImages(introductionImages(previousBio))
+	if changed {
+		work.wake()
+	}
+	return nil
 }
 
 func changeAccountPassword(writer http.ResponseWriter, httpRequest *http.Request) error {
@@ -184,7 +303,12 @@ func hasUsableExternalIdentity(tx *gorm.DB, accountID, exceptProvider string) (b
 }
 
 func externalProviderEnabled(provider string) bool {
-	cfg := solitudes.System.Config.Auth
+	// Startup can reject a nonempty proxy setting. Only the installed
+	// proxy lets a token exchange replace a local credential.
+	if !egress.Configured() {
+		return false
+	}
+	cfg := solitudes.System.Config().Auth
 	switch provider {
 	case "github":
 		return cfg.GitHub.ClientID != "" && cfg.GitHub.ClientSecret != ""
@@ -207,12 +331,13 @@ func setUserRole(writer http.ResponseWriter, httpRequest *http.Request) error {
 	if role != model.RoleAdmin && role != model.RoleEditor && role != model.RoleUser {
 		return newHTTPError(http.StatusBadRequest, "invalid role")
 	}
-	if id == currentAccount(writer, httpRequest).ID {
+	actor := currentAccount(writer, httpRequest)
+	if actor == nil || id == actor.ID {
 		return newHTTPError(http.StatusForbidden, "cannot change your own role")
 	}
 	err := solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
-		var account model.Account
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&account, "id = ?", id).Error; err != nil {
+		account, err := lockModerationTarget(tx, actor, id)
+		if err != nil {
 			return err
 		}
 		previous := account.Role
@@ -220,7 +345,7 @@ func setUserRole(writer http.ResponseWriter, httpRequest *http.Request) error {
 		if previous == role {
 			return nil
 		}
-		if err := tx.Model(&account).Update("role", role).Error; err != nil {
+		if err := tx.Model(account).Update("role", role).Error; err != nil {
 			return err
 		}
 		return auditMutation(writer, httpRequest, tx, "user.role.update", account.ID, "", string(previous)+" -> "+string(role))
@@ -229,5 +354,8 @@ func setUserRole(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return err
 	}
 	requestValue(httpRequest, "audit_recorded", true)
+	// Losing or regaining the right to publish pauses or resumes the
+	// author's fediverse account.
+	syncFederationState(id)
 	return redirectResponse(writer, httpRequest, "/admin/users", http.StatusSeeOther)
 }

@@ -104,16 +104,28 @@
 .comment-table { table-layout: fixed; min-width: 900px; }
 .comment-table thead th { white-space: normal; }
 .comment-table :is(thead th, tbody td) { padding-inline: 12px; }
-.comment-table th:nth-child(1) { width: 22%; }
-.comment-table th:nth-child(2) { width: 10%; }
-.comment-table th:nth-child(3) { width: 17%; }
-.comment-table th:nth-child(4) { width: 13%; }
-.comment-table th:nth-child(5) { width: 12%; }
-.comment-table th:nth-child(6) { width: 6%; }
-.comment-table th:nth-child(7) { width: 20%; }
+/* Column 1 is the batch check box (40px); the widths below count from it.
+   Adding it without moving these rules made the check box take the 22% meant
+   for the comment text. */
+.comment-table th:nth-child(1), .webmention-table th:nth-child(1) { width: 40px; }
+.comment-table th:nth-child(2) { width: 22%; }
+.comment-table th:nth-child(3) { width: 10%; }
+.comment-table th:nth-child(4) { width: 17%; }
+.comment-table th:nth-child(5) { width: 13%; }
+.comment-table th:nth-child(6) { width: 12%; }
+.comment-table th:nth-child(7) { width: 6%; }
+.comment-table th:nth-child(8) { width: 20%; }
 .comment-table .actions-cell > .flex { flex-wrap: wrap; }
+/* Webmentions have six columns, not the comments' seven: on the comment widths
+   the actions fell into the 6% date column and ran out of the table. */
+.webmention-table th:nth-child(2) { width: 32%; }
+.webmention-table th:nth-child(3) { width: 10%; }
+.webmention-table th:nth-child(4) { width: 14%; }
+.webmention-table th:nth-child(5) { width: 16%; }
+.webmention-table th:nth-child(6) { width: 12%; }
+.webmention-table th:nth-child(7) { width: 16%; }
 /* Author and date stay on one line each; the title column has the room to give. */
-.article-table td:nth-child(2), .article-table td:nth-child(5) { white-space: nowrap; }
+.article-table td:nth-child(3), .article-table td:nth-child(6) { white-space: nowrap; }
 /* The sidebar already offers "Compose" while it is on screen; the page's own
    button is for the widths where the sidebar is a drawer. */
 @media (min-width: 1024px) { .page-compose { display: none; } }
@@ -252,3 +264,103 @@
 
 .list-pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:1rem; margin:1.5rem 0; font-size:.875rem; }
 .list-pagination a { display:inline-flex; align-items:center; min-height:44px; padding:.25rem .75rem; }
+
+/* Page jump: a short number field and a button, in line with the pager. */
+.admin-page-jump { display: inline-flex; align-items: center; gap: 6px; }
+.admin-page-jump input.form-control { width: 5.5rem; height: 36px; min-height: 0; padding: 4px 8px; }
+.admin-page-jump .admin-button { height: 36px; }
+/* Identity pages fill every button with the accent; the jump stays secondary. */
+.identity-admin .admin-page-jump .admin-button { min-height: 0; padding: 4px 12px; border-color: transparent; background: var(--bg-tertiary); color: var(--text-primary); }
+
+/* Where a fediverse comment came from, under its author. */
+.comment-source { margin-top: 2px; color: var(--text-tertiary); font-size: 12px; }
+.comment-source a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.comment-source a, .comment-source span { white-space: nowrap; }
+
+/* Section tabs on pages with several lists (Fediverse, Webmentions). */
+.admin-section-tabs { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-bottom: 16px; border-bottom: 1px solid var(--border-color); }
+.admin-section-tabs a { padding: 8px 2px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--text-secondary); font-size: 14px; text-decoration: none; }
+.admin-section-tabs a:hover { color: var(--text-primary); }
+.admin-section-tabs a[aria-current="page"] { color: var(--text-primary); border-bottom-color: var(--accent-primary); font-weight: 600; }
+.admin-notice { margin-bottom: 16px; padding: 10px 14px; border-radius: 8px; font-size: 13px; color: var(--text-primary); background: var(--warning-light); }
+.fediverse-table, .outgoing-table { min-width: 860px; }
+.fediverse-table code, .fediverse-table .comment-status-badge, .outgoing-table .comment-status-badge { white-space: nowrap; }
+.fediverse-follower { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.fediverse-follower img { width: 32px; height: 32px; border-radius: 6px; object-fit: cover; flex: none; }
+.fediverse-follower .handle { color: var(--text-tertiary); font-size: 12px; word-break: break-all; }
+.fediverse-error { max-width: 28rem; color: var(--text-tertiary); font-size: 12px; word-break: break-word; }
+.fediverse-block-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) auto; gap: 12px; align-items: end; }
+.fediverse-block-form label { display: grid; gap: 6px; font-size: 13px; }
+@media (max-width: 720px) { .fediverse-block-form { grid-template-columns: 1fr; } }
+.admin-egress-notice { margin: 16px 24px 0; }
+
+/* File views: a plain list, or previews with the same details. */
+.admin-view-toggle { margin-bottom: 16px; }
+.flex > .admin-view-toggle { margin-bottom: 0; }
+.admin-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; margin: 0; padding: 16px; list-style: none; }
+.admin-gallery-item { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-primary); }
+.admin-gallery-item.is-blocked { background: color-mix(in srgb, var(--warning-light) 55%, var(--bg-primary)); }
+.admin-gallery-preview { display: flex; align-items: center; justify-content: center; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 6px; background: repeating-conic-gradient(var(--bg-tertiary) 0 25%, var(--bg-primary) 0 50%) 50% / 16px 16px; }
+.admin-gallery-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.admin-gallery-empty { color: var(--text-tertiary); font-size: 24px; }
+.admin-gallery-meta { display: grid; gap: 4px; min-width: 0; font-size: 12px; }
+.admin-gallery-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.image-cache-table { min-width: 760px; }
+.image-cache-time, .image-cache-open { white-space: nowrap; }
+.image-cache-failure { color: var(--text-secondary); }
+.comment-status-badge.failed { color: var(--text-secondary); background: var(--bg-tertiary); }
+.admin-gallery-meta .comment-status-badge { justify-self: start; }
+.image-cache-state { display: grid; justify-items: start; gap: 2px; }
+@media (max-width: 768px) {
+  .mobile-card-table .image-cache-state { justify-items: end; text-align: right; }
+  .admin-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 10px; }
+  .admin-gallery-item { padding: 6px; }
+}
+.admin-filter-chip { margin: 0 0 12px; font-size: 13px; color: var(--text-secondary); }
+.admin-filter-chip a { text-decoration: underline; }
+/* Settings: upload and cache limits side by side, stacked on phones. */
+.settings-limits-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 16px; }
+.settings-limits-grid label { display: grid; gap: 6px; align-content: start; font-size: 14px; font-weight: 500; color: var(--text-primary); }
+.settings-limit-input { display: flex; align-items: center; gap: 8px; font-weight: 400; color: var(--text-secondary); }
+.settings-limit-input input { width: 8rem; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-primary); color: var(--text-primary); font: inherit; }
+.settings-limits-grid .text-xs { font-weight: 400; line-height: 1.5; }
+.settings-limits-grid a { text-decoration: underline; text-underline-offset: 2px; color: var(--text-primary); }
+/* Batch actions: a bar above the list and a check box per item. */
+.admin-batch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px; border-bottom: 1px solid var(--border-color); font-size: 13px; }
+.admin-batch-all { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; cursor: pointer; }
+.admin-batch-count { color: var(--text-secondary); }
+.admin-batch-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.admin-batch-actions .admin-button:disabled { opacity: .45; cursor: not-allowed; }
+.admin-batch-bar input[type=checkbox], .admin-batch-item { width: 16px; height: 16px; accent-color: var(--accent-primary, var(--text-primary)); cursor: pointer; }
+.admin-batch-col { width: 36px; }
+tr.is-selected > td { background: color-mix(in srgb, var(--accent-primary-bg) 80%, transparent); }
+.admin-gallery-item { position: relative; }
+.admin-gallery-item.is-selected, .admin-tag-chip.is-selected { outline: 2px solid var(--accent-primary, var(--text-primary)); outline-offset: -1px; }
+.admin-gallery-select { position: absolute; top: 12px; left: 12px; z-index: 1; display: flex; padding: 4px; border-radius: 6px; background: color-mix(in srgb, var(--bg-primary) 85%, transparent); box-shadow: var(--shadow-sm); }
+@media (max-width: 768px) {
+  .admin-batch-actions { margin-left: 0; width: 100%; }
+  /* On cards the check box sits in the corner and the next cell stays the
+     card's title, as it was before the check box column existed. */
+  .mobile-card-table tbody tr:has(> td.admin-batch-cell) { position: relative; }
+  .mobile-card-table tbody td.admin-batch-cell { position: absolute; top: 0.85rem; right: 1rem; width: auto; padding: 0; border: 0; }
+  .mobile-card-table tbody td.admin-batch-cell + td { display: block; padding-right: 2rem; text-align: left; font-weight: 600; }
+  .mobile-card-table tbody td.admin-batch-cell + td::before { display: none; }
+}
+
+/* Followed posts under review: what the member sees, with its source and use. */
+.remote-post-review { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; margin: 0; padding: 16px; list-style: none; }
+.remote-post-review-item { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-primary); overflow-wrap: anywhere; }
+.remote-post-review-body { max-height: 16rem; overflow: auto; font-size: 14px; line-height: 1.6; }
+.remote-post-review-body p + p { margin-top: .5em; }
+.remote-post-review-body img { max-width: 100%; height: auto; }
+.remote-post-review-media { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.remote-post-review-media img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; }
+.comment-filter-scope { position: relative; margin-left: 13px; }
+.comment-filter-scope::before { content: ""; position: absolute; left: -8px; top: 25%; bottom: 25%; border-left: 1px solid var(--border-color); }
+.comment-reply-target { display: flex; flex-direction: column; gap: 2px; }
+.remote-post-review-head { display: flex; align-items: flex-start; gap: 10px; }
+.remote-post-review-head .admin-batch-item { margin-top: 4px; }
+.remote-posts-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.remote-posts-filter label { font-size: 13px; }
+.remote-posts-filter input { width: min(100%, 20rem); }
+.comment-reply-target { min-width: 0; overflow-wrap: anywhere; }

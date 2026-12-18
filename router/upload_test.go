@@ -12,36 +12,39 @@ import (
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestLogoServing(t *testing.T) {
-	// Initialize config
-	solitudes.System = &solitudes.SysVariable{
-		Config: &model.Config{
-			Site: struct {
-				SpaceName     string
-				SpaceDesc     string
-				SpaceKeywords string
-				Domain        string
-				Theme         string
-				ThemeConfig   map[string]interface{} `yaml:"theme_config"`
-			}{
-				Theme: "cactus",
-			},
+// Without an uploaded icon and without the theme's files, the icons are
+// not found (404) rather than an error or another file.
+func TestIconsAreNotFoundWithoutAnUploadOrTheme(t *testing.T) {
+	t.Chdir(t.TempDir())
+	previous := solitudes.System
+	t.Cleanup(func() { solitudes.System = previous })
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(&model.Config{
+		Site: struct {
+			SpaceName     string
+			SpaceDesc     string
+			SpaceKeywords string
+			Domain        string
+			Theme         string
+			ThemeConfig   map[string]interface{} `yaml:"theme_config"`
+		}{
+			Theme: "cactus",
 		},
-	}
+	})
 
 	app := newTestRouter()
 	app.Get("/logo.png", logoHandler)
 	app.Get("/favicon.ico", faviconHandler)
-
-	// Test serving logo
-	req := httptest.NewRequest("GET", "/logo.png", nil)
-	resp, err := testRequest(app, req)
-	assert.Nil(t, err)
-	// We expect 404 because "data/upload/logo.png" does not exist in test env
-	// and theme fallback also fails because theme path doesn't exist.
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+	for _, path := range []string{"/logo.png", "/favicon.ico"} {
+		resp, err := testRequest(app, httptest.NewRequest(http.MethodGet, path, nil))
+		// require stops the test: with assert, a failed request went on to
+		// close a nil body and panicked instead of naming the failure.
+		require.NoError(t, err, path)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode, path)
+	}
 }
 
 func TestUploadStaticHandlerCannotReadOutsideUpload(t *testing.T) {
@@ -87,7 +90,7 @@ func TestLogoHandlerCannotFollowUploadSymlink(t *testing.T) {
 	t.Cleanup(func() { solitudes.System = previous })
 	cfg := &model.Config{}
 	cfg.Site.Theme = "cactus"
-	solitudes.System = &solitudes.SysVariable{Config: cfg}
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(cfg)
 	if err := os.MkdirAll("data/upload", 0o755); err != nil {
 		t.Fatal(err)
 	}

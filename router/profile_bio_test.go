@@ -74,7 +74,7 @@ func TestProfileBioThemeRendering(t *testing.T) {
 	t.Chdir("..")
 	previous := translator.Trans
 	t.Cleanup(func() { translator.Trans = previous })
-	for _, theme := range []string{"cactus", "folio"} {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
 		translator.Reload(theme, "default")
 		tr, _ := translator.Trans.GetTranslator("en")
 		engine := html.New("resource/themes/site/"+theme+"/templates", ".html")
@@ -88,7 +88,7 @@ func TestProfileBioThemeRendering(t *testing.T) {
 		for _, view := range []string{"site/user_profile", "site/reader_circle"} {
 			t.Run(theme+"/"+view, func(t *testing.T) {
 				var output bytes.Buffer
-				data := viewData{"Tr": &translator.Translator{Translator: tr, Trans: tr}, "Conf": &model.Config{}, "Path": "/readers/", "Theme": viewData{}, "Data": viewData{"profile": profile, "active": []viewData{reader}, "latest": []viewData{reader}, "page": 1, "articles_page": 1, "comments_page": 1}}
+				data := viewData{"Tr": &translator.Translator{Translator: tr, Trans: tr}, "Conf": &model.Config{}, "Path": "/readers/", "Theme": viewData{}, "Data": viewData{"profile": profile, "introduction_html": profileIntroductionHTML(&profile), "active": []viewData{reader}, "latest": []viewData{reader}, "page": 1, "navigation": pageNavigation{Page: 1}, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}}}
 				if err := engine.Render(&output, view, data); err != nil {
 					t.Fatal(err)
 				}
@@ -96,13 +96,22 @@ func TestProfileBioThemeRendering(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				bios := doc.Find(`[data-testid="public-profile-bio"], [data-testid="reader-circle-bio"]`)
-				want := 1
-				if view == "site/reader_circle" {
-					want = 2
+				// The profile page shows the whole introduction rendered from
+				// Markdown; the reader circle its first paragraph as text with
+				// linked addresses, sent through the redirect page.
+				if view == "site/user_profile" {
+					full := doc.Find(`[data-testid="public-profile-bio"]`)
+					if full.Length() != 1 || !strings.Contains(full.Text(), "<img src=x onerror=alert(1)>") || full.Find("img,script").Length() != 0 {
+						t.Fatalf("unsafe or missing introduction: %s", full.Text())
+					}
+					if link := full.Find("a"); link.Length() != 1 || link.AttrOr("href", "") != "https://example.com/?a=1&b=2" {
+						t.Fatalf("introduction link: %d %q", link.Length(), link.AttrOr("href", ""))
+					}
+					return
 				}
-				if bios.Length() != want {
-					t.Fatalf("bios=%d want %d", bios.Length(), want)
+				bios := doc.Find(`[data-testid="reader-circle-bio"]`)
+				if bios.Length() != 2 {
+					t.Fatalf("bios=%d want 2", bios.Length())
 				}
 				bios.Each(func(_ int, s *goquery.Selection) {
 					if s.Text() != `<img src=x onerror=alert(1)> Homepage: example.com/?a=1&b=2` || s.Find("img,script").Length() != 0 || s.Find("a").Length() != 1 {
@@ -113,6 +122,35 @@ func TestProfileBioThemeRendering(t *testing.T) {
 					}
 				})
 			})
+		}
+	}
+}
+
+func TestProfileIntroductionLinksAreDirectAndNofollow(t *testing.T) {
+	rendered := string(profileIntroductionHTML(&model.Account{ID: "reader", Bio: "See [my site](https://reader.example/) <script>alert(1)</script>"}))
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(rendered))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := doc.Find("a")
+	if link.Length() != 1 || link.AttrOr("href", "") != "https://reader.example/" || !strings.Contains(link.AttrOr("rel", ""), "nofollow") {
+		t.Fatalf("introduction link: %s", rendered)
+	}
+	if doc.Find("script").Length() != 0 {
+		t.Fatalf("introduction kept a script: %s", rendered)
+	}
+}
+
+func TestProfileLinkLabelReadsAsHostAndPath(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://github.com/example":        "github.com/example",
+		"https://mastodon.social/@example/": "mastodon.social/@example",
+		"http://example.com/":               "example.com",
+		"https://example.com/search?q=go":   "example.com/search?q=go",
+		"not a url":                         "not a url",
+	} {
+		if got := profileLinkLabel(raw); got != want {
+			t.Errorf("profileLinkLabel(%q) = %q, want %q", raw, got, want)
 		}
 	}
 }

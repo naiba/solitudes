@@ -107,6 +107,59 @@
         </div>
 
         <!-- Spam Protection -->
+        <div class="wf-card" id="settings-egress" data-testid="settings-egress">
+            <div class="wf-card-header">{{.Tr.T "settings_egress"}}</div>
+            <div class="wf-card-body space-y-3">
+                <label for="inputEgressProxy" class="block text-sm font-medium text-gray-700">{{.Tr.T "settings_egress_proxy"}}</label>
+                <div class="flex flex-wrap gap-2">
+                    <input class="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500" id="inputEgressProxy" data-testid="settings-egress-proxy" placeholder="socks5://127.0.0.1:1080" value="{{.Conf.Egress.Proxy}}" autocomplete="off" spellcheck="false" aria-describedby="egress-hint egress-result">
+                    <button type="button" class="admin-button" id="egressTest" data-testid="settings-egress-test">{{.Tr.T "settings_egress_test"}}</button>
+                </div>
+                <p class="text-xs text-gray-500" id="egress-hint">{{.Tr.T "settings_egress_hint"}}</p>
+                <p class="text-sm" id="egress-result" role="status" data-testid="settings-egress-result"></p>
+            </div>
+        </div>
+
+        <div class="wf-card" id="settings-limits" data-testid="settings-limits">
+            <div class="wf-card-header">{{.Tr.T "settings_limits"}}</div>
+            <div class="wf-card-body">
+                <div class="settings-limits-grid">
+                    <label for="inputUploadLimit">{{.Tr.T "settings_upload_limit"}}
+                        <span class="settings-limit-input"><input type="number" id="inputUploadLimit" data-testid="settings-upload-limit" min="1" max="{{maxUploadMB}}" step="1" value="{{.Conf.UploadLimitMB}}" aria-describedby="upload-limit-hint"> MB</span>
+                        <span class="text-xs text-gray-500" id="upload-limit-hint">{{.Tr.T "settings_upload_limit_hint" (int2str maxUploadMB)}}</span>
+                    </label>
+                    <label for="inputRemoteImageLimit">{{.Tr.T "settings_remote_image_limit"}}
+                        <span class="settings-limit-input"><input type="number" id="inputRemoteImageLimit" data-testid="settings-remote-image-limit" min="1" max="{{maxRemoteImageMB}}" step="1" value="{{.Conf.RemoteImageLimitMB}}" aria-describedby="remote-image-limit-hint"> MB</span>
+                        <span class="text-xs text-gray-500" id="remote-image-limit-hint">{{.Tr.T "settings_remote_image_limit_hint" (int2str maxRemoteImageMB)}}</span>
+                    </label>
+                    <label for="inputImageCacheLimit">{{.Tr.T "settings_image_cache_limit"}}
+                        <span class="settings-limit-input"><input type="number" id="inputImageCacheLimit" data-testid="settings-image-cache-limit" min="{{minImageCacheMB}}" max="{{maxImageCacheMB}}" step="1" value="{{.Conf.ImageCacheLimitMB}}" aria-describedby="image-cache-limit-hint"> MB</span>
+                        <span class="text-xs text-gray-500" id="image-cache-limit-hint">{{.Tr.T "settings_image_cache_limit_hint"}} <a href="/admin/image-cache">{{.Tr.T "image_cache"}}</a></span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <div class="wf-card" data-testid="settings-federation">
+            <div class="wf-card-header">{{.Tr.T "settings_federation"}}</div>
+            <div class="wf-card-body space-y-4">
+                <div>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input{{if not .Conf.Federation.ActivityPubDisabled}} checked{{end}} id="cbActivityPub" type="checkbox" data-testid="settings-activitypub">
+                        <span class="text-sm text-gray-700">{{.Tr.T "settings_activitypub"}}</span>
+                    </label>
+                    <p class="text-xs text-gray-500 mt-1">{{.Tr.T "settings_activitypub_hint"}}</p>
+                </div>
+                <div>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input{{if not .Conf.Federation.WebmentionDisabled}} checked{{end}} id="cbWebmention" type="checkbox" data-testid="settings-webmention">
+                        <span class="text-sm text-gray-700">{{.Tr.T "settings_webmention"}}</span>
+                    </label>
+                    <p class="text-xs text-gray-500 mt-1">{{.Tr.T "settings_webmention_hint"}}</p>
+                </div>
+            </div>
+        </div>
+
         <div class="wf-card">
             <div class="wf-card-header">{{.Tr.T "spam_protection"}}</div>
             <div class="wf-card-body">
@@ -171,6 +224,12 @@
             mail_user: $("#inputMailUser").val(),
             mail_password: $("#inputMailPass").val(),
             akismet: $("#inputAkismet").val(),
+            egress_proxy: document.getElementById('inputEgressProxy').value,
+            upload_limit_mb: parseInt(document.getElementById('inputUploadLimit').value, 10),
+            remote_image_limit_mb: parseInt(document.getElementById('inputRemoteImageLimit').value, 10),
+            image_cache_limit_mb: parseInt(document.getElementById('inputImageCacheLimit').value, 10),
+            activitypub_enabled: document.getElementById('cbActivityPub').checked,
+            webmention_enabled: document.getElementById('cbWebmention').checked,
             site_domain: $("#inputSiteDomain").val(),
             site_keywords: $("#inputSiteKeywords").val(),
             site_theme: settingsForm.querySelector('input[name="site_theme"]:checked')?.value || "",
@@ -209,6 +268,21 @@
             $(btn).toggleClass("disabled")
         })
     }
+    document.getElementById('egressTest').addEventListener('click', function () {
+        const result = document.getElementById('egress-result')
+        result.textContent = {{.Tr.T "settings_egress_testing"}}
+        const body = new URLSearchParams({ egress_proxy: document.getElementById('inputEgressProxy').value })
+        fetch('/admin/settings/egress-test', { method: 'POST', body: body })
+            .then(async response => {
+                if (!response.ok) throw new Error(await response.text())
+                return response.json()
+            })
+            .then(data => {
+                if (!data.ok) throw new Error(data.error)
+                result.textContent = {{.Tr.T "settings_egress_seen_as" "%s"}}.replace('%s', data.address)
+            })
+            .catch(error => { result.textContent = {{.Tr.T "settings_egress_failed" "%s"}}.replace('%s', error.message) })
+    })
 </script>
 {{template "admin/footer" .}}
 {{end}}

@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/naiba/solitudes/pkg/usercontent"
 )
 
 var profileURLPattern = regexp.MustCompile(`(?i)https?://[^\s<>"'，。；！？、（）【】「」]+`)
@@ -22,6 +24,17 @@ func externalLink(raw string) string {
 // segment before marking the generated markup safe; otherwise profile bios
 // could inject HTML. Only HTTP(S) links with a host and no credentials qualify.
 func profileBio(text string) template.HTML {
+	return template.HTML(linkifyBio(text, externalLink))
+}
+
+// bioSummary is the first paragraph of a profile introduction for places
+// with room for a line or two (author cards, the reader circle), with its
+// web addresses linked.
+func bioSummary(markdown string) template.HTML {
+	return profileBio(usercontent.IntroductionSummary(markdown, 160))
+}
+
+func linkifyBio(text string, href func(string) string) string {
 	var result strings.Builder
 	cursor := 0
 	for _, match := range profileURLPattern.FindAllStringIndex(text, -1) {
@@ -38,7 +51,7 @@ func profileBio(text string) template.HTML {
 			continue
 		}
 		result.WriteString(html.EscapeString(text[cursor:start]))
-		result.WriteString(`<a href="` + html.EscapeString(externalLink(candidate)) + `" target="_blank" rel="nofollow ugc noopener noreferrer">`)
+		result.WriteString(`<a href="` + html.EscapeString(href(candidate)) + `" target="_blank" rel="nofollow ugc noopener noreferrer">`)
 		// Bios are linkified here, outside the Markdown renderer, so they need
 		// the same readable label as Markdown autolinks (no scheme, Unicode IDN).
 		result.WriteString(html.EscapeString(readableLinkText(candidate)))
@@ -46,5 +59,19 @@ func profileBio(text string) template.HTML {
 		cursor = start + len(candidate)
 	}
 	result.WriteString(html.EscapeString(text[cursor:]))
-	return template.HTML(result.String())
+	return result.String()
+}
+
+// profileLinkLabel is how a profile link reads: host and path, without the
+// scheme or a trailing slash. A full "https://…" line read as raw data.
+func profileLinkLabel(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return raw
+	}
+	label := parsed.Host + strings.TrimSuffix(parsed.EscapedPath(), "/")
+	if parsed.RawQuery != "" {
+		label += "?" + parsed.RawQuery
+	}
+	return label
 }

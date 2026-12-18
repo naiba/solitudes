@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/blevesearch/bleve/v2/analysis"
 	"github.com/blevesearch/bleve/v2/registry"
@@ -31,8 +33,17 @@ type JiebaTokenizer struct {
 	tokenizeMode gojieba.TokenizeMode
 }
 
+// CleanText folds a token for the index: lower case, and Traditional
+// Chinese to Simplified. OpenCC only changes Chinese characters, so ASCII
+// tokens (English words, numbers, spaces, punctuation: most tokens of most
+// posts) skip it. Run on every token, the conversion made searching, which
+// re-indexes its candidate posts to highlight them, take over 200 ms and
+// allocate over 100 MB per request.
 func CleanText(text string) string {
 	text = strings.ToLower(text)
+	if isASCII(text) {
+		return text
+	}
 	textNew, err := goccI.Convert(text)
 	if err != nil {
 		return text
@@ -40,11 +51,28 @@ func CleanText(text string) string {
 	return textNew
 }
 
+func isASCII(text string) bool {
+	for i := 0; i < len(text); i++ {
+		if text[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
 // Tokenize ..
 func (s *JiebaTokenizer) Tokenize(sentence []byte) analysis.TokenStream {
 	result := make(analysis.TokenStream, 0)
 	words := s.jieba.Tokenize(string(sentence), s.tokenizeMode, s.useHmm)
 	for pos, word := range words {
+		// Jieba returns spaces and punctuation as words of their own. Kept,
+		// a query with a space in it matched every document with one, and
+		// a search went through hundreds of posts that only shared a
+		// space with it. Positions stay those of all words, so phrases
+		// line up in the index and the query alike.
+		if !hasWordCharacter(word.Str) {
+			continue
+		}
 		token := analysis.Token{
 			Start:    word.Start,
 			End:      word.End,
@@ -55,6 +83,19 @@ func (s *JiebaTokenizer) Tokenize(sentence []byte) analysis.TokenStream {
 		result = append(result, &token)
 	}
 	return result
+}
+
+func hasWordCharacter(word string) bool {
+	for _, r := range word {
+		if isWordCharacter(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func isWordCharacter(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsNumber(r)
 }
 
 func tokenizerConstructor(config map[string]interface{}, cache *registry.Cache) (analysis.Tokenizer, error) {

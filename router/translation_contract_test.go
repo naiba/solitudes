@@ -36,11 +36,17 @@ func TestTranslationCatalogContracts(t *testing.T) {
 					if !ok || len(call.Args) == 0 {
 						return true
 					}
-					selector, ok := call.Fun.(*ast.SelectorExpr)
-					if !ok || selector.Sel.Name != "T" {
+					// tr.T(key, ...) and translatedOr(request, key, fallback).
+					keyArg := -1
+					if selector, ok := call.Fun.(*ast.SelectorExpr); ok && selector.Sel.Name == "T" {
+						keyArg = 0
+					} else if ident, ok := call.Fun.(*ast.Ident); ok && ident.Name == "translatedOr" && len(call.Args) > 1 {
+						keyArg = 1
+					}
+					if keyArg < 0 {
 						return true
 					}
-					if literal, ok := call.Args[0].(*ast.BasicLit); ok && literal.Kind == token.STRING {
+					if literal, ok := call.Args[keyArg].(*ast.BasicLit); ok && literal.Kind == token.STRING {
 						key, err := strconv.Unquote(literal.Value)
 						if err != nil {
 							t.Fatal(err)
@@ -87,9 +93,48 @@ func TestTranslationCatalogContracts(t *testing.T) {
 							used[key] = true
 						}
 					}
+					// Batch buttons: the actions each list names.
+					for _, match := range batchActionsPattern.FindAllSubmatch(body, -1) {
+						for _, action := range strings.Split(string(match[1]), ",") {
+							used["batch_"+action] = true
+						}
+					}
+					// Delivery problems: every reason deliveryReason can give.
+					if strings.Contains(string(body), ".T .Reason") {
+						for _, status := range []int{0, 400, 401, 403, 404, 410, 413, 422, 429, 500} {
+							used[deliveryReason(status)] = true
+						}
+					}
+					// Image cache: every kind of failure the fetcher records.
+					if strings.Contains(string(body), `print "image_failure_"`) {
+						for _, kind := range imageFailureKinds(t) {
+							used["image_failure_"+kind] = true
+						}
+					}
 					if strings.Contains(string(body), `printf "visibility_%s"`) {
 						for _, level := range []string{"public", "members", "editors", "private"} {
 							used["visibility_"+level] = true
+						}
+					}
+					if strings.Contains(string(body), `print "member_following_state_"`) {
+						for _, state := range []string{"active", "pending", "refused", "failing"} {
+							used["member_following_state_"+state] = true
+						}
+					}
+					// Following pages: every status message a form can pass back.
+					if strings.Contains(string(body), ".Tr.T .Data.notice") {
+						for _, key := range followingNoticeKeys {
+							used[key] = true
+						}
+					}
+					// Profile forms: every reason a save that failed shows.
+					if strings.Contains(string(body), ".Data.profile_notice") {
+						notices := memberProfileNotices
+						if kind == "admin" {
+							notices = adminProfileNotices
+						}
+						for _, key := range notices {
+							used[key] = true
 						}
 					}
 					return nil
@@ -101,6 +146,26 @@ func TestTranslationCatalogContracts(t *testing.T) {
 			})
 		}
 	}
+}
+
+var batchActionsPattern = regexp.MustCompile(`"admin/batch_bar" \(dict [^)]*"actions" "([a-z,]+)"`)
+
+// imageFailureKinds reads the kinds fetchProxiedImage records, so a new kind
+// without a translation fails here.
+func imageFailureKinds(t *testing.T) []string {
+	t.Helper()
+	source, err := os.ReadFile("image_proxy.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, match := range regexp.MustCompile(`fail\("([a-z]+)"`).FindAllSubmatch(source, -1) {
+		kinds = append(kinds, string(match[1]))
+	}
+	if len(kinds) == 0 {
+		t.Fatal("no image failure kinds found")
+	}
+	return kinds
 }
 
 func checkTranslationCatalog(t *testing.T, root string, used map[string]bool) {

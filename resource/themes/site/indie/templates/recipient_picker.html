@@ -1,0 +1,245 @@
+{{define "site/recipient_picker"}}
+{{/* The recipients of a private message. Without scripts it is a text field
+     taking handles or account addresses, separated by commas or spaces. With
+     them, each recipient becomes a chip, and typing suggests the accounts this
+     site knows (closest to the member first); anything else typed is kept as
+     typed and looked up when sent. */}}
+<div class="recipient-picker" data-recipient-picker data-suggest="/following/private/recipients" data-max="{{.Data.max_recipients}}" data-initial="{{.Data.compose_recipients_json}}" data-remove="{{.Tr.T "private_recipient_remove"}}" data-full="{{.Tr.T "private_error_too_many"}}" data-empty="{{.Tr.T "private_error_no_recipient"}}" data-unmatched="{{.Tr.T "private_error_pick_recipient"}}">
+  <ul class="recipient-chips" data-testid="private-recipient-chips" hidden></ul>
+  <input id="private-recipients" name="recipients" type="text" required maxlength="4000" value="{{.Data.compose_text}}" placeholder="@name@example.social" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="private-compose-hint" data-testid="private-recipient">
+  <ul class="recipient-suggestions" id="private-recipient-suggestions" role="listbox" aria-label="{{.Tr.T "private_recipients"}}" data-testid="private-recipient-suggestions" hidden></ul>
+</div>
+<script>
+(function () {
+    const picker = document.querySelector('[data-recipient-picker]');
+    if (!picker) return;
+    const form = picker.closest('form');
+    const field = picker.querySelector('input[name="recipients"]');
+    const chips = picker.querySelector('.recipient-chips');
+    const list = picker.querySelector('.recipient-suggestions');
+    // Looked up when used: it follows the picker, and this script runs before it is parsed.
+    const mode = () => form.querySelector('.private-mode');
+    const max = Number(picker.dataset.max) || 10;
+    let chosen = [];
+    try { chosen = JSON.parse(picker.dataset.initial || '[]'); } catch (error) { chosen = []; }
+    // The field sends the chips; what is being typed is only a search.
+    picker.classList.add('is-enhanced');
+    field.removeAttribute('name');
+    field.removeAttribute('required');
+    field.setAttribute('role', 'combobox');
+    field.setAttribute('aria-autocomplete', 'list');
+    field.setAttribute('aria-controls', list.id);
+    field.setAttribute('aria-expanded', 'false');
+    if (chosen.length) field.value = '';
+    let options = [];
+    let active = -1;
+    let timer = 0;
+    let asked = 0;
+    const typed = () => field.value.trim();
+    // Match messageRecipientTokens for a comma before whitespace. Submit
+    // each actor as a separate field, never split a selected identifier.
+    const tokensInField = () => typed().split(/\s+/).map((word, i, words) => i + 1 < words.length ? word.replace(/,$/, '') : word)
+        .flatMap(part => part.includes('://') ? [part] : part.split(/[,;，；、]+/)).filter(Boolean);
+    const keyOf = value => value.includes('://') ? value : value.replace(/^@/, '').toLowerCase();
+    const sync = () => {
+        picker.querySelectorAll('input[name="recipient"]').forEach(input => input.remove());
+        for (const recipient of chosen) {
+            const hidden = document.createElement('input');
+            hidden.type = 'hidden';
+            hidden.name = 'recipient';
+            hidden.value = recipient.value;
+            picker.appendChild(hidden);
+        }
+        chips.hidden = chosen.length === 0;
+        if (mode()) mode().hidden = chosen.length + tokensInField().length < 2;
+        // Disabled once full, unless what did not fit is still in it.
+        field.disabled = chosen.length >= max && !typed();
+        field.placeholder = chosen.length >= max ? picker.dataset.full : (chosen.length ? '' : '@name@example.social');
+    };
+    const renderChips = () => {
+        chips.replaceChildren(...chosen.map((recipient, index) => {
+            const chip = document.createElement('li');
+            chip.className = 'recipient-chip';
+            chip.dataset.testid = 'private-recipient-chip';
+            chip.title = recipient.label;
+            if (recipient.avatar) {
+                const image = document.createElement('img');
+                image.src = recipient.avatar;
+                image.alt = '';
+                image.width = 20;
+                image.height = 20;
+                image.referrerPolicy = 'no-referrer';
+                chip.appendChild(image);
+            }
+            // The full address, the name only in the title: two accounts
+            // with the same name, or a name on another server, looked alike,
+            // and a message went to the wrong one unnoticed.
+            const name = document.createElement('span');
+            name.textContent = recipient.label;
+            if (recipient.name) chip.title = recipient.name + ' ' + recipient.label;
+            chip.appendChild(name);
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.textContent = '×';
+            remove.setAttribute('aria-label', picker.dataset.remove + ' ' + recipient.label);
+            remove.addEventListener('click', () => {
+                chosen.splice(index, 1);
+                field.setCustomValidity('');
+                renderChips();
+                field.focus();
+            });
+            chip.appendChild(remove);
+            return chip;
+        }));
+        sync();
+    };
+    const close = () => {
+        // A search still running answers nothing any more: closed (a
+        // choice, Escape, leaving the field), the list was reopened by it.
+        asked++;
+        clearTimeout(timer);
+        list.hidden = true;
+        list.replaceChildren();
+        options = [];
+        active = -1;
+        field.setAttribute('aria-expanded', 'false');
+        field.removeAttribute('aria-activedescendant');
+    };
+    // add makes a chip of a recipient; false when the list is full.
+    const add = (recipient, rest = '') => {
+        const key = keyOf(recipient.value);
+        const known = chosen.some((other) => keyOf(other.value) === key);
+        if (!known && chosen.length >= max) return false;
+        if (!known) chosen.push(recipient);
+        field.value = rest;
+        field.setCustomValidity('');
+        close();
+        renderChips();
+        return true;
+    };
+    // What is typed becomes a chip as typed, to be looked up when sent,
+    // when it is a handle or an address; a name is only a search.
+    const looksLikeAccount = (token) => token.includes('@') || token.includes('://');
+    // Names, and addresses the full list has no room for, stay in the
+    // field: they were dropped, and the message went to fewer people than
+    // were typed.
+    const addTyped = () => {
+        const tokens = tokensInField();
+        const left = [];
+        let added = false;
+        for (const token of tokens) {
+            if (looksLikeAccount(token) && add({ value: token, label: token })) added = true;
+            else left.push(token);
+        }
+        field.value = left.join(' ');
+        sync();
+        if (left.length) {
+            field.setCustomValidity(chosen.length >= max ? picker.dataset.full : picker.dataset.unmatched);
+            clearTimeout(timer);
+            timer = setTimeout(suggest, 180);
+        }
+        return added;
+    };
+    const highlight = (index) => {
+        active = index;
+        options.forEach((option, i) => option.setAttribute('aria-selected', i === index ? 'true' : 'false'));
+        if (index >= 0) field.setAttribute('aria-activedescendant', options[index].id);
+        else field.removeAttribute('aria-activedescendant');
+    };
+    const suggest = async () => {
+        const query = typed();
+        if (!query || /[ ,;，；、]/.test(query)) { close(); return; }
+        const ask = ++asked;
+        let found = [];
+        try {
+            const response = await fetch(picker.dataset.suggest + '?q=' + encodeURIComponent(query), { headers: { Accept: 'application/json' } });
+            if (response.ok) found = await response.json();
+        } catch (error) { found = []; }
+        if (ask !== asked) return;
+        found = found.filter((recipient) => !chosen.some((other) => other.value === recipient.value));
+        if (!found.length) { close(); return; }
+        list.replaceChildren(...found.map((recipient, index) => {
+            const option = document.createElement('li');
+            option.id = 'private-recipient-option-' + index;
+            option.setAttribute('role', 'option');
+            option.dataset.testid = 'private-recipient-option';
+            const image = document.createElement('img');
+            image.src = recipient.avatar;
+            image.alt = '';
+            image.width = 28;
+            image.height = 28;
+            image.referrerPolicy = 'no-referrer';
+            const who = document.createElement('span');
+            who.className = 'recipient-option-who';
+            const name = document.createElement('strong');
+            name.textContent = recipient.name || recipient.label;
+            const handle = document.createElement('span');
+            handle.textContent = recipient.label;
+            who.append(name, handle);
+            option.append(image, who);
+            // Chosen on mousedown, before the field loses focus.
+            option.addEventListener('mousedown', (event) => { event.preventDefault(); add(recipient); field.focus(); });
+            return option;
+        }));
+        options = Array.from(list.children);
+        list.hidden = false;
+        field.setAttribute('aria-expanded', 'true');
+        // Nothing is chosen until the member moves to it: the first
+        // suggestion was, and Enter after typing an address picked another
+        // account whose address began the same way.
+        highlight(-1);
+        options.forEach((option, index) => { option.recipient = found[index]; });
+    };
+    field.addEventListener('input', () => {
+        // Invalidate the previous option before the new search is debounced.
+        close();
+        field.setCustomValidity('');
+        if (!typed().includes('://') && /[,;，；、]$/.test(field.value) && typed() && addTyped()) return;
+        sync();
+        clearTimeout(timer);
+        timer = setTimeout(suggest, 180);
+    });
+    field.addEventListener('keydown', (event) => {
+        if (event.isComposing) return;
+        if (event.key === 'ArrowDown' && options.length) { event.preventDefault(); highlight((active + 1) % options.length); }
+        else if (event.key === 'ArrowUp' && options.length) { event.preventDefault(); highlight(active < 0 ? options.length - 1 : (active - 1 + options.length) % options.length); /* No initial selection. */ }
+        // Escape also stops a search still running (see close).
+        else if (event.key === 'Escape') { if (options.length) event.preventDefault(); close(); }
+        else if (event.key === 'Enter') {
+            // Only a suggestion moved to is taken; what is typed is taken
+            // as typed.
+            if (active >= 0 && options[active]) { event.preventDefault(); add(options[active].recipient); }
+            else if (typed()) {
+                event.preventDefault();
+                if (!addTyped()) field.reportValidity();
+            }
+        } else if (event.key === 'Backspace' && !field.value && chosen.length) { chosen.pop(); renderChips(); }
+    });
+    field.addEventListener('blur', () => { setTimeout(close, 120); });
+    form.addEventListener('submit', (event) => {
+        if (typed()) addTyped();
+        // A name that matched nobody stays in the field, unsent, and says
+        // so; so does a message with nobody to send it to. Both were
+        // refused without a word.
+        if (!chosen.length || typed()) {
+            event.preventDefault();
+            if (!typed()) field.setCustomValidity(picker.dataset.empty);
+            field.disabled = false;
+            field.focus();
+            field.reportValidity();
+            return;
+        }
+        sync();
+    });
+    // A click on the box, between chips, goes to the field.
+    picker.addEventListener('mousedown', (event) => { if (event.target === picker || event.target === chips) { event.preventDefault(); field.focus(); } });
+    document.addEventListener('DOMContentLoaded', () => {
+        sync();
+        // Come from a "message" link, the recipient is there: write.
+        const content = form.querySelector('textarea[name="content"]');
+        if (chosen.length && location.hash === '#private-compose' && content && !content.value) content.focus({ preventScroll: true });
+    });
+    renderChips();
+})();
+</script>
+{{end}}

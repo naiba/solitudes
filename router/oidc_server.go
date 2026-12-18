@@ -217,6 +217,8 @@ type oidcApplicationInfo struct {
 	HomepageURL string
 	OwnerID     string
 	OwnerName   string
+	// OwnerPath is the owner's public page (see profilePath).
+	OwnerPath string
 }
 
 func clientMetadataComplete(client *model.OIDCClient) bool {
@@ -229,10 +231,10 @@ func oidcClientInfo(ctx context.Context, client op.Client) (oidcApplicationInfo,
 		return oidcApplicationInfo{}, errors.New("invalid application metadata")
 	}
 	var owner model.Account
-	if err := solitudes.System.DB.WithContext(ctx).Select("id, nickname").Take(&owner, "id = ?", *entry.OwnerID).Error; err != nil {
+	if err := solitudes.System.DB.WithContext(ctx).Select("id, nickname, username, disabled_at").Take(&owner, "id = ?", *entry.OwnerID).Error; err != nil {
 		return oidcApplicationInfo{}, fmt.Errorf("load OIDC client owner: %w", err)
 	}
-	return oidcApplicationInfo{ID: entry.ID, Name: entry.Name, Description: entry.Description, HomepageURL: entry.HomepageURL, OwnerID: owner.ID, OwnerName: owner.Nickname}, nil
+	return oidcApplicationInfo{ID: entry.ID, Name: entry.Name, Description: entry.Description, HomepageURL: entry.HomepageURL, OwnerID: owner.ID, OwnerName: owner.Nickname, OwnerPath: profilePath(&owner)}, nil
 }
 
 // Only a server-created authorization request can supply application details
@@ -281,7 +283,13 @@ func consentHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 		return newHTTPError(http.StatusBadRequest)
 	}
 	if formValue(httpRequest, "allow") != "yes" {
-		requestValue(httpRequest, "audit_reason", "consent_declined")
+		// Only its own account declines a request: anyone signed in who
+		// learned its id deleted another account's request, and was sent
+		// to that application with the request's state.
+		if pending, ok := request.(*oidcAuthRequest); ok && pending.AccountID != nil && *pending.AccountID != account.ID {
+			return newHTTPError(http.StatusBadRequest)
+		}
+
 		requestValue(httpRequest, "audit_client", request.GetClientID())
 		// The redirect URI was checked against the registered client before the
 		// authorization request was saved by the OIDC library.
@@ -293,7 +301,28 @@ func consentHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 		query.Set("error", "access_denied")
 		query.Set("state", request.GetState())
 		target.RawQuery = query.Encode()
-		_ = activeOIDCProvider.Storage().DeleteAuthRequest(httpRequest.Context(), id)
+		// Approval and revocation take these locks in this order. Only a
+		// successful conditional delete permits returning state to the client.
+		if err := solitudes.System.DB.WithContext(httpRequest.Context()).Transaction(func(tx *gorm.DB) error {
+			if err := lockOIDCAccounts(tx, oidcBrowser(writer, httpRequest)); err != nil {
+				return err
+			}
+			if _, err := lockOIDCClient(tx, request.GetClientID(), true); err != nil {
+				return err
+			}
+			result := tx.Where("id=? AND account_id=? AND client_id=? AND expires_at>? AND NOT approved", id, account.ID, request.GetClientID(), time.Now()).Delete(&model.OIDCAuthRequest{})
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return newHTTPError(http.StatusBadRequest)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		// Only a committed refusal is a consent decision.
+		requestValue(httpRequest, "audit_reason", "consent_declined")
 		return redirectResponse(writer, httpRequest, target.String(), http.StatusFound)
 	}
 	pending, ok := request.(*oidcAuthRequest)
@@ -326,9 +355,12 @@ func oidcClientsPage(writer http.ResponseWriter, httpRequest *http.Request) erro
 	if err := query.Find(&clients).Error; err != nil {
 		return err
 	}
-	more := len(clients) > 20
-	if more {
+	if len(clients) > 20 {
 		clients = clients[:20]
+	}
+	var total int64
+	if err := solitudes.System.DB.Model(&model.OIDCClient{}).Where("owner_id = ?", currentAccount(writer, httpRequest).ID).Count(&total).Error; err != nil {
+		return err
 	}
 	type clientView struct {
 		model.OIDCClient
@@ -359,7 +391,7 @@ func oidcClientsPage(writer http.ResponseWriter, httpRequest *http.Request) erro
 	writer.Header().Set("Cache-Control", "private, no-store")
 	return renderPage(writer, httpRequest, http.StatusOK, "site/account_oidc_clients", injectSiteData(writer, httpRequest, viewData{
 		"title": "OIDC clients", "noindex": true, "clients": views, "issuer": publicBaseURL(),
-		"navigation": pageNavigationFor(writer, httpRequest, "page", page, more, "clients"),
+		"navigation": countedNavigation(writer, httpRequest, "page", page, total, 20, "clients"),
 	}))
 }
 

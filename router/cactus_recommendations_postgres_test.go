@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package router
 
 import (
@@ -15,7 +17,7 @@ import (
 
 func TestPostgresCactusRecommendationsUsePopularVisiblePool(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 15; i++ {
@@ -39,7 +41,7 @@ func TestPostgresCactusRecommendationsUsePopularVisiblePool(t *testing.T) {
 	})
 	conf := &model.Config{}
 	conf.Site.Theme, conf.Admin.Theme = "cactus", "default"
-	solitudes.System = &solitudes.SysVariable{Config: conf, DB: db}
+	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(conf)
 	if err := LoadTemplates(); err != nil {
 		t.Fatal(err)
 	}

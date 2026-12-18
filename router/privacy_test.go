@@ -66,7 +66,7 @@ func TestMaskPrivateArticleContent(t *testing.T) {
 func TestPublicFeedItemsNeverIncludePrivateBody(t *testing.T) {
 	previous := solitudes.System
 	t.Cleanup(func() { solitudes.System = previous })
-	solitudes.System = &solitudes.SysVariable{Config: &model.Config{}}
+	solitudes.System = (&solitudes.SysVariable{}).WithConfig(&model.Config{})
 	articles := []model.Article{
 		{ID: "private", Slug: "private", Visibility: model.VisibilityPrivate, Content: "unique-private-feed-secret"},
 		{ID: "public", Slug: "public", Content: "public feed entry"},

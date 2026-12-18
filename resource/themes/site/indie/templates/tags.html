@@ -1,0 +1,20 @@
+{{define "site/tags"}}
+{{template "site/header" .}}
+{{template "site/menu" .}}
+<main id="main-content">
+<header class="page-heading">
+  <h1 class="page-title">{{.Tr.T "tags"}}</h1>
+  <p class="page-summary">{{.Tr.T "tag_directory_intro"}}</p>
+</header>
+<ul id="tags">
+  {{range $i,$tag := .Data.tags}}
+  <li><a data-testid="tag-entry" href="/tags/{{pathEscape $tag}}/">
+    <span class="tag-name">{{$tag}}</span>
+    <small>{{index $.Data.counts $i}}<span class="sr-only"> {{$.Tr.T "posts"}}</span></small>
+  </a></li>
+  {{else}}<li>{{.Tr.T "no_article"}}</li>{{end}}
+</ul>
+{{template "site/pagination" (dict "nav" .Data.navigation "tr" .Tr)}}
+</main>
+{{template "site/footer" .}}
+{{end}}

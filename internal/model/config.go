@@ -70,6 +70,29 @@ type Config struct {
 		ThemeConfig   map[string]interface{} `yaml:"theme_config"`
 	}
 
+	// Federation switches the IndieWeb protocols off for the whole site. Both
+	// are on by default: the zero value keeps an existing configuration
+	// federating after an upgrade.
+	Federation struct {
+		ActivityPubDisabled bool `yaml:"activitypub_disabled"`
+		WebmentionDisabled  bool `yaml:"webmention_disabled"`
+	} `yaml:"federation"`
+
+	// Egress is the proxy every request to another server goes through, so
+	// the server's own address is never revealed. Empty: the site contacts
+	// no other server at all; it never falls back to a direct connection.
+	Egress struct {
+		Proxy string `yaml:"proxy"`
+	} `yaml:"egress"`
+
+	// Limits bound uploaded files and the cache of remote images, in MB.
+	// Zero (not set) means the default.
+	Limits struct {
+		UploadMB      int `yaml:"upload_mb"`
+		RemoteImageMB int `yaml:"remote_image_mb"`
+		ImageCacheMB  int `yaml:"image_cache_mb"`
+	} `yaml:"limits"`
+
 	Admin struct {
 		Theme string
 	}
@@ -79,6 +102,38 @@ type Config struct {
 
 // createConfigTemporaryFile is replaced in tests to make writing fail.
 var createConfigTemporaryFile = os.CreateTemp
+
+// Clone returns a copy that shares nothing changeable with c. The running
+// configuration is read by every request; settings are changed on a clone,
+// which then replaces it whole.
+func (c *Config) Clone() *Config {
+	clone := *c
+	clone.TrustedProxies = append([]string(nil), c.TrustedProxies...)
+	if c.Site.ThemeConfig != nil {
+		clone.Site.ThemeConfig, _ = cloneSettingValue(c.Site.ThemeConfig).(map[string]interface{})
+	}
+	return &clone
+}
+
+// cloneSettingValue copies the maps and lists of a value read from YAML.
+func cloneSettingValue(value interface{}) interface{} {
+	switch typed := value.(type) {
+	case map[string]interface{}:
+		copied := make(map[string]interface{}, len(typed))
+		for key, item := range typed {
+			copied[key] = cloneSettingValue(item)
+		}
+		return copied
+	case []interface{}:
+		copied := make([]interface{}, len(typed))
+		for i, item := range typed {
+			copied[i] = cloneSettingValue(item)
+		}
+		return copied
+	default:
+		return value
+	}
+}
 
 // Save ..
 func (c *Config) Save() error {

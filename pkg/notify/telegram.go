@@ -11,6 +11,7 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/egress"
 )
 
 // telegramAPIBaseURL is a variable so tests can point it at a local server.
@@ -18,7 +19,8 @@ var telegramAPIBaseURL = "https://api.telegram.org"
 
 // A notification must not hold its goroutine forever when Telegram is
 // unreachable; http.Post has no timeout at all.
-var telegramHTTPClient = &http.Client{Timeout: 15 * time.Second}
+// telegramHTTPClient goes through the outgoing proxy; tests replace it.
+var telegramHTTPClient = func() *http.Client { return egress.Client(15*time.Second, false) }
 
 // TelegramMessage Telegram消息结构
 type TelegramMessage struct {
@@ -34,7 +36,7 @@ func TGNotify(comment *model.Comment, article *model.Article, err error) {
 		return
 	}
 
-	if solitudes.System.Config.TGBotToken == "" || solitudes.System.Config.TGChatID == "" {
+	if solitudes.System.Config().TGBotToken == "" || solitudes.System.Config().TGChatID == "" {
 		return
 	}
 
@@ -63,7 +65,7 @@ func TGNotify(comment *model.Comment, article *model.Article, err error) {
 	// by visitors: with parse_mode "Markdown" a single unbalanced "_" or "*"
 	// makes Telegram answer 400 and the notification is lost.
 	msg := TelegramMessage{
-		ChatID: solitudes.System.Config.TGChatID,
+		ChatID: solitudes.System.Config().TGChatID,
 		Text:   content,
 	}
 
@@ -73,14 +75,14 @@ func TGNotify(comment *model.Comment, article *model.Article, err error) {
 }
 
 func sendTelegramMessage(msg TelegramMessage) error {
-	url := fmt.Sprintf("%s/bot%s/sendMessage", telegramAPIBaseURL, solitudes.System.Config.TGBotToken)
+	url := fmt.Sprintf("%s/bot%s/sendMessage", telegramAPIBaseURL, solitudes.System.Config().TGBotToken)
 
 	jsonData, err := json.Marshal(msg)
 	if err != nil {
 		return err
 	}
 
-	resp, err := telegramHTTPClient.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	resp, err := telegramHTTPClient().Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
 		// The request URL contains the bot token; do not pass it on to the log.
 		return fmt.Errorf("send message: request failed")

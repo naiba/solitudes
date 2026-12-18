@@ -1,3 +1,5 @@
+//go:build postgres_test
+
 package solitudes
 
 import (
@@ -33,6 +35,7 @@ func administratorTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
+	model.KeepTextValid(db)
 	sqlDB, err := db.DB()
 	if err != nil {
 		t.Fatal(err)

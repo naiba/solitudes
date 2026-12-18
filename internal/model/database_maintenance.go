@@ -32,10 +32,15 @@ func MaintainDatabase(ctx context.Context, db *gorm.DB, now time.Time, auditDays
 		return 0, err
 	}
 	var total int64
-	for _, table := range []string{"login_sessions", "email_actions", "o_auth_attempts", "passkey_ceremonies", "o_id_c_auth_requests", "o_id_c_refresh_tokens", "o_id_c_access_tokens", "feed_visits"} {
+	for _, table := range []string{"login_sessions", "email_actions", "o_auth_attempts", "passkey_ceremonies", "o_id_c_auth_requests", "o_id_c_refresh_tokens", "o_id_c_access_tokens", "feed_visits", "outgoing_charges", "form_submissions"} {
 		column, cutoff := "expires_at", now
-		if table == "feed_visits" {
+		switch table {
+		case "feed_visits":
 			column, cutoff = "created_at", now.AddDate(0, 0, -7)
+		case "outgoing_charges":
+			column, cutoff = "created_at", now.Add(-24*time.Hour)
+		case "form_submissions":
+			column, cutoff = "created_at", now.Add(-FormSubmissionLifetime)
 		}
 		for batch := 0; batch < maintenanceMaxBatches; batch++ {
 			qualified := schema + "." + table // Table names are a fixed allowlist.

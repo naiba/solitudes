@@ -20,7 +20,7 @@ func TestPublishNewArticleRefusesSlugOfExistingArticle(t *testing.T) {
 	db := newIdentityTestDB(t)
 	withIdentityDB(t, db)
 	account := testAccount(t, db, model.RoleAdmin)
-	if err := db.Exec("CREATE TABLE articles (id TEXT PRIMARY KEY, author_id TEXT, slug TEXT, title TEXT, content TEXT, template_id INTEGER, version INTEGER, created_at DATETIME, updated_at DATETIME, comment_num INTEGER, read_num INTEGER, visibility TEXT DEFAULT 'public', disable_comment BOOLEAN, tags TEXT)").Error; err != nil {
+	if err := db.Exec("CREATE TABLE articles (id TEXT PRIMARY KEY, author_id TEXT, slug TEXT, title TEXT, content TEXT, template_id INTEGER, version INTEGER, created_at DATETIME, updated_at DATETIME, comment_num INTEGER, read_num INTEGER, visibility TEXT DEFAULT 'public', disable_comment BOOLEAN, comments_closed_at DATETIME, tags TEXT)").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec("INSERT INTO articles (id, author_id, slug, title, content, template_id, version) VALUES (?, ?, ?, ?, ?, ?, ?)", "10000000-0000-4000-8000-000000000020", account.ID, "taken-slug", "Existing", "existing text", 1, 3).Error; err != nil {

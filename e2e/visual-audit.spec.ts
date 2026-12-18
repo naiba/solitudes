@@ -27,7 +27,7 @@ test.describe('reading tools review', () => {
       await capture(page, 'guest', String(width), 'reading-toc', '/visual-long-article');
       if (site === 'cactus') {
         if (width <= 500) await page.locator('#toc-footer-toggle').click();
-        else if (width < 900) await page.locator('#menu-icon, #menu-icon-tablet').filter({visible:true}).click();
+        else if (width < 1280) await page.locator('#menu-icon, #menu-icon-tablet').filter({visible:true}).click();
       } else if (width < 1440) await page.getByTestId('article-toc').locator('summary').click();
       await capture(page, 'guest', String(width), 'reading-toc-open');
       await page.keyboard.press('Escape');
@@ -92,8 +92,7 @@ test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
   browserErrors.set(page, errors);
   page.on('pageerror', error => errors.push(error.message));
-  await page.route('https://cdnjs.cloudflare.com/ajax/libs/jquery/3.3.1/jquery.min.js', route =>
-    route.fulfill({ path: path.resolve('node_modules/jquery/dist/jquery.min.js'), contentType: 'application/javascript' }));
+  // No jQuery interception: see the note above the cases in theme-contract.spec.ts.
 });
 
 async function capture(page: Page, role: string, viewport: string, name: string, route?: string, expectedStatus = 200) {
@@ -156,13 +155,13 @@ async function signOut(page: Page) {
 async function commentAs(page: Page, role: string, viewport: string) {
   await page.goto(`/${articleSlug}`, { waitUntil: 'domcontentloaded' });
   const message = `Role audit ${site}/${admin} ${role} ${viewport}`;
-  await page.getByTestId('comment-content').fill(message);
   if (role === 'guest') {
-    await page.getByTestId('comment-nickname').fill('Visual Visitor');
-    await page.getByTestId('comment-email').fill('visitor@example.test');
-  } else {
-    await expect(page.getByTestId('comment-nickname')).toHaveCount(0);
+    // Guest commenting was removed: a visitor sees the sign-in prompt only.
+    await expect(page.getByTestId('comment-content')).toHaveCount(0);
+    await capture(page, role + '-site', viewport, 'comment-sign-in');
+    return;
   }
+  await page.getByTestId('comment-content').fill(message);
   await capture(page, role + '-site', viewport, 'comment-composing');
   await page.getByTestId('comment-submit').click();
   await expect(page.getByText(message, { exact: true })).toBeVisible();
