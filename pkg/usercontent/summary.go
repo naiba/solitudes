@@ -19,7 +19,8 @@ import (
 // text on one line, cut at maxRunes with an ellipsis. Headings and other
 // blocks are skipped; without any paragraph the whole text is used.
 func IntroductionSummary(markdown string, maxRunes int) string {
-	body := parseBody(IntroductionHTML(markdown, nil))
+	// Summary cards identify and link addresses after clipping, so keep the full URL here.
+	body := parseBody(introductionHTML(markdown, nil, false))
 	if body == nil {
 		return ""
 	}

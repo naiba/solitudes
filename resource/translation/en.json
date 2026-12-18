@@ -5,6 +5,7 @@
     {"locale": "en", "key": "403_msg", "trans": "You don't have permission to view this page."},
     {"locale": "en", "key": "500_title", "trans": "500 Something went wrong"},
     {"locale": "en", "key": "500_msg", "trans": "Please try again later or contact the site administrator."},
+    {"locale": "en", "key": "login_provider_unavailable", "trans": "The sign-in provider is temporarily unavailable. Please return to the sign-in page and start again later."},
     {"locale": "en", "key": "404_msg", "trans": "Oops... This page may have flown into outer space."},
     {"locale": "en", "key": "404_title", "trans": "404 Page Not Found"},
     {"locale": "en", "key": "articles_in", "trans": "Articles in \"{0}\""},

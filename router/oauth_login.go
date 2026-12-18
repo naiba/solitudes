@@ -27,6 +27,12 @@ import (
 
 const oauthStateCookie = "solitudes_oauth_state"
 
+// The proxy may spend several seconds selecting a working exit for each
+// host. A single 12s deadline used to expire between token and profile.
+const loginProviderTimeout = 25 * time.Second
+
+var errLoginProviderUnavailable = newHTTPError(http.StatusServiceUnavailable, "sign-in provider temporarily unavailable")
+
 type upstreamIdentity struct {
 	Subject  string
 	Email    string
@@ -37,6 +43,8 @@ type upstreamIdentity struct {
 func upstreamConfig(provider string) (*oauth2.Config, error) {
 	cfg := solitudes.System.Config().Auth
 	callback := publicBaseURL() + "/auth/" + provider + "/callback"
+	// Both providers accept credentials in the form. Auto-detection retries
+	// a one-use code on any error, including a lost response from the proxy.
 	switch provider {
 	case "github":
 		if cfg.GitHub.ClientID == "" || cfg.GitHub.ClientSecret == "" {
@@ -45,7 +53,7 @@ func upstreamConfig(provider string) (*oauth2.Config, error) {
 		return &oauth2.Config{
 			ClientID: cfg.GitHub.ClientID, ClientSecret: cfg.GitHub.ClientSecret,
 			RedirectURL: callback, Scopes: []string{"read:user", "user:email"},
-			Endpoint: oauth2.Endpoint{AuthURL: "https://github.com/login/oauth/authorize", TokenURL: "https://github.com/login/oauth/access_token"},
+			Endpoint: oauth2.Endpoint{AuthURL: "https://github.com/login/oauth/authorize", TokenURL: "https://github.com/login/oauth/access_token", AuthStyle: oauth2.AuthStyleInParams},
 		}, nil
 	case "google":
 		if cfg.Google.ClientID == "" || cfg.Google.ClientSecret == "" {
@@ -54,7 +62,7 @@ func upstreamConfig(provider string) (*oauth2.Config, error) {
 		return &oauth2.Config{
 			ClientID: cfg.Google.ClientID, ClientSecret: cfg.Google.ClientSecret,
 			RedirectURL: callback, Scopes: []string{"openid", "email", "profile"},
-			Endpoint: oauth2.Endpoint{AuthURL: "https://accounts.google.com/o/oauth2/v2/auth", TokenURL: "https://oauth2.googleapis.com/token"},
+			Endpoint: oauth2.Endpoint{AuthURL: "https://accounts.google.com/o/oauth2/v2/auth", TokenURL: "https://oauth2.googleapis.com/token", AuthStyle: oauth2.AuthStyleInParams},
 		}, nil
 	}
 	return nil, newHTTPError(http.StatusNotFound)
@@ -104,10 +112,13 @@ func startOAuthLogin(writer http.ResponseWriter, httpRequest *http.Request, link
 	}
 	var target string
 	if provider == "oidc" {
-		ctx, cancel := context.WithTimeout(httpRequest.Context(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(httpRequest.Context(), loginProviderTimeout)
 		defer cancel()
 		party, err := upstreamOIDC(ctx)
 		if err != nil {
+			if providerUnavailable(err) {
+				return errLoginProviderUnavailable
+			}
 			return err
 		}
 		target = rp.AuthURL(state, party, rp.WithCodeChallenge(oidc.NewSHACodeChallenge(verifier)),
@@ -155,9 +166,14 @@ func oauthCallback(writer http.ResponseWriter, httpRequest *http.Request) error 
 	if queryValue(httpRequest, "error") != "" || queryValue(httpRequest, "code") == "" {
 		return newHTTPError(http.StatusBadRequest, "OAuth authorization declined")
 	}
-	ctx, cancel := context.WithTimeout(httpRequest.Context(), 12*time.Second)
+	ctx, cancel := context.WithTimeout(httpRequest.Context(), 2*loginProviderTimeout)
 	defer cancel()
 	identity, err := exchangeUpstreamIdentity(ctx, attempt.Provider, queryValue(httpRequest, "code"), attempt.Verifier, attempt.Nonce)
+	// Transport failures say nothing about ownership of the email address.
+	// Never return the raw exchange error, which can include provider data.
+	if providerUnavailable(err) {
+		return errLoginProviderUnavailable
+	}
 	if err != nil || !identity.Verified || identity.Subject == "" {
 		return newHTTPError(http.StatusUnauthorized, "unable to verify external identity and email")
 	}
@@ -240,6 +256,16 @@ func findOrLinkExternalIdentity(attempt *model.OAuthAttempt, identity upstreamId
 	return &account, nil
 }
 
+func providerUnavailable(err error) bool {
+	var requestErr *url.Error
+	var tokenErr *oauth2.RetrieveError
+	if errors.As(err, &tokenErr) {
+		return tokenErr.ErrorCode == "temporarily_unavailable" || tokenErr.ErrorCode == "server_error" ||
+			tokenErr.Response != nil && transientStatus(tokenErr.Response.StatusCode)
+	}
+	return errors.Is(err, errLoginProviderUnavailable) || egress.IsLocal(err) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &requestErr)
+}
+
 func exchangeUpstreamIdentity(ctx context.Context, provider, code, verifier, nonce string) (upstreamIdentity, error) {
 	if provider == "oidc" {
 		party, err := upstreamOIDC(ctx)
@@ -262,6 +288,7 @@ func exchangeUpstreamIdentity(ctx context.Context, provider, code, verifier, non
 		return upstreamIdentity{}, err
 	}
 	client := loginProviderClient()
+	defer client.CloseIdleConnections()
 	token, err := config.Exchange(context.WithValue(ctx, oauth2.HTTPClient, client), code, oauth2.VerifierOption(verifier))
 	if err != nil {
 		return upstreamIdentity{}, err
@@ -318,6 +345,9 @@ func oauthGetJSON(ctx context.Context, client *http.Client, endpoint, accessToke
 		return err
 	}
 	defer resp.Body.Close()
+	if transientStatus(resp.StatusCode) {
+		return errLoginProviderUnavailable
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("identity endpoint status %d", resp.StatusCode)
 	}
@@ -327,5 +357,14 @@ func oauthGetJSON(ctx context.Context, client *http.Client, endpoint, accessToke
 // loginProviderClient reaches GitHub, Google and the configured OIDC issuer
 // through the outgoing proxy, like every other request to another server.
 func loginProviderClient() *http.Client {
-	return egress.Client(10*time.Second, false)
+	client := egress.Client(loginProviderTimeout, false)
+	// Discovery and key sets can move. Never replay a code exchange or
+	// forward bearer credentials, even when the redirect changes POST to GET.
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if next.URL.Scheme != "https" || via[0].Method != http.MethodGet || via[0].Header.Get("Authorization") != "" {
+			return http.ErrUseLastResponse
+		}
+		return egress.CheckRedirectCount(via)
+	}
+	return client
 }

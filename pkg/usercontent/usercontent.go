@@ -134,7 +134,7 @@ type ImageSource func(raw string) string
 // that send readers through the site's redirect page rewrite them. With a
 // nil image source, images are links.
 func CommentHTML(markdown string, image ImageSource) string {
-	return finish(commentPolicy.Sanitize(commentEngine.MarkdownStr("comment", markdown)), "", image, nil)
+	return finish(commentPolicy.Sanitize(commentEngine.MarkdownStr("comment", markdown)), "", image, nil, true)
 }
 
 // ExternalLink maps the address of a link to another site to the address
@@ -146,23 +146,43 @@ type ExternalLink func(raw string) string
 // tab. Done here, in the one pass over the rendered comment; done after,
 // every comment on a page was parsed and written once more.
 func CommentHTMLWithLinks(markdown string, image ImageSource, external ExternalLink) string {
-	return finish(commentPolicy.Sanitize(commentEngine.MarkdownStr("comment", markdown)), "", image, external)
+	return finish(commentPolicy.Sanitize(commentEngine.MarkdownStr("comment", markdown)), "", image, external, true)
 }
 
 // IntroductionHTML renders a profile introduction with prefixed IDs.
 func IntroductionHTML(markdown string, image ImageSource) string {
-	return finish(introductionPolicy.Sanitize(introductionEngine.MarkdownStr("introduction", markdown)), IntroductionIDPrefix, image, nil)
+	return introductionHTML(markdown, image, true)
+}
+
+func introductionHTML(markdown string, image ImageSource, shorten bool) string {
+	return finish(introductionPolicy.Sanitize(introductionEngine.MarkdownStr("introduction", markdown)), IntroductionIDPrefix, image, nil, shorten)
 }
 
 // finish marks links as user content and, for introductions, prefixes
 // element IDs and the in-page links that point at them. With external,
 // links to other sites go through it.
-func finish(sanitized, idPrefix string, image ImageSource, external ExternalLink) string {
+func finish(sanitized, idPrefix string, image ImageSource, external ExternalLink, shorten bool) string {
 	document, err := goquery.NewDocumentFromReader(strings.NewReader("<body>" + sanitized + "</body>"))
 	if err != nil {
 		return ""
 	}
 	body := document.Find("body")
+	// Reader Markdown and remote HTML bypass the article renderer. Label
+	// plain URL anchors before redirects and image fallbacks change them.
+	if shorten {
+		body.Find("a[href]").Each(func(_ int, link *goquery.Selection) {
+			if link.Children().Length() != 0 {
+				return
+			}
+			href := link.AttrOr("href", "")
+			text := link.Text()
+			if text == "" || text == href || href == "http://"+text {
+				if label := ReadableLinkText(href); label != href {
+					link.SetText(label)
+				}
+			}
+		})
+	}
 	body.Find("img").Each(func(_ int, img *goquery.Selection) {
 		src, _ := img.Attr("src")
 		alt, _ := img.Attr("alt")

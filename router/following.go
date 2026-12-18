@@ -14,7 +14,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/PuerkitoBio/goquery"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -104,23 +103,7 @@ type remotePostView struct {
 // remoteContentHTML shows sanitized remote HTML: images through the image
 // proxy, links through the redirect page like every link others wrote.
 func remoteContentHTML(raw string) template.HTML {
-	document, err := goquery.NewDocumentFromReader(strings.NewReader("<body>" + usercontent.RemoteHTML(raw, proxiedImageURL) + "</body>"))
-	if err != nil {
-		return ""
-	}
-	body := document.Find("body")
-	body.Find("a[href]").Each(func(_ int, link *goquery.Selection) {
-		href, _ := link.Attr("href")
-		if strings.HasPrefix(href, "http://") || strings.HasPrefix(href, "https://") {
-			link.SetAttr("href", externalLink(href))
-			link.SetAttr("target", "_blank")
-		}
-	})
-	out, err := body.Html()
-	if err != nil {
-		return ""
-	}
-	return template.HTML(out)
+	return template.HTML(usercontent.RemoteHTMLWithLinks(raw, proxiedImageURL, externalLink))
 }
 
 func newRemotePostView(post model.RemotePost) remotePostView {
@@ -346,9 +329,13 @@ func feedAccess(post string) string {
 // followingSourcesPage lists what a member follows, with the form to
 // follow something new.
 func followingSourcesPage(writer http.ResponseWriter, httpRequest *http.Request) error {
+	return renderFollowingSources(writer, httpRequest, "")
+}
+
+func renderFollowingSources(writer http.ResponseWriter, httpRequest *http.Request, target string) error {
 	account := currentAccount(writer, httpRequest)
 	data := viewData{"tab": "sources", "federated": isFederated(account), "notice": followingNotice(httpRequest),
-		"max_follows": model.MaxFollowsPerAccount}
+		"max_follows": model.MaxFollowsPerAccount, "follow_target": target}
 	if isFederated(account) {
 		var sources []followedSourceView
 		// A source's count holds only the posts the member may read: it

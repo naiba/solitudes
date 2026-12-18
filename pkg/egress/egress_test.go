@@ -2,6 +2,7 @@ package egress_test
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -305,5 +306,32 @@ func TestExistingClientFollowsProxyChanges(t *testing.T) {
 	}
 	if err := get(); err != nil || len(p.Targets()) != 2 {
 		t.Errorf("new tunnels %v %v", p.Targets(), err)
+	}
+}
+
+func TestProxyRejectsUntrustedTLSCertificates(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("request sent with an untrusted certificate") }))
+	defer server.Close()
+	const host = "example.com"
+	const address = "93.184.215.14"
+	routes := map[string]string{host + ":443": server.Listener.Addr().String(), address + ":443": server.Listener.Addr().String()}
+	proxy := egresstest.UseRouted(t, map[string][]string{host: {address}}, func(target string) bool { return routes[target] != "" }, routes)
+	for _, public := range []bool{false, true} {
+		_, err := egress.Client(5*time.Second, public).Get("https://" + host)
+		var badCert *tls.CertificateVerificationError
+		if !errors.As(err, &badCert) {
+			t.Errorf("public=%t: want TLS verification failure, got %v", public, err)
+		}
+	}
+	if targets := proxy.Targets(); len(targets) != 2 || targets[0] != host+":443" || targets[1] != address+":443" {
+		t.Fatalf("proxy targets %v", targets)
+	}
+	if err := egress.Configure(server.URL); err != nil {
+		t.Fatal(err)
+	}
+	_, err := egress.Client(5*time.Second, false).Get("https://" + host)
+	var badCert *tls.CertificateVerificationError
+	if !errors.As(err, &badCert) || !egress.IsLocal(err) {
+		t.Errorf("HTTPS proxy must fail locally for untrusted certificate: %v", err)
 	}
 }

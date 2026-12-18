@@ -33,7 +33,14 @@ func newRemotePolicy() *bluemonday.Policy {
 // site's pages). Headings become at most third-level, so a post never
 // outranks the page it is shown on.
 func RemoteHTML(raw string, image ImageSource) string {
-	return finish(remotePolicy.Sanitize(prepareRemote(raw)), "", image, nil)
+	// Storage and plain-text exports need the original link text.
+	return finish(remotePolicy.Sanitize(prepareRemote(raw)), "", image, nil, false)
+}
+
+// RemoteHTMLWithLinks shortens bare URLs only when rendering a timeline
+// or discussion, before replacing their destinations with redirect links.
+func RemoteHTMLWithLinks(raw string, image ImageSource, external ExternalLink) string {
+	return finish(remotePolicy.Sanitize(prepareRemote(raw)), "", image, external, true)
 }
 
 func prepareRemote(raw string) string {

@@ -37,7 +37,6 @@ import (
 	html "github.com/gofiber/template/html/v2"
 	"github.com/samber/lo"
 	"github.com/spf13/afero"
-	"golang.org/x/net/idna"
 	"gopkg.in/yaml.v3"
 	"gorm.io/gorm"
 
@@ -46,6 +45,7 @@ import (
 	"github.com/naiba/solitudes/pkg/content"
 	"github.com/naiba/solitudes/pkg/egress"
 	"github.com/naiba/solitudes/pkg/translator"
+	"github.com/naiba/solitudes/pkg/usercontent"
 )
 
 var luteEngine = lute.New()
@@ -122,18 +122,20 @@ func init() {
 			// External links in rendered Markdown are direct: a Webmention
 			// receiver verifies that the source page links to the target, and
 			// a /r/go link made every sent Webmention fail that check.
-			if isExternalLink(destStr) {
-				attrs := [][]string{{"href", luteUtil.BytesToStr(luteHtml.EscapeHTML(dest.Tokens))}, {"target", "_blank"}, {"rel", "noopener noreferrer"}}
-				if title := n.ChildByType(ast.NodeLinkTitle); nil != title && nil != title.Tokens {
-					attrs = append(attrs, []string{"title", luteUtil.BytesToStr(luteHtml.EscapeHTML(title.Tokens))})
-				}
-				return renderTag("a", attrs, false), ast.WalkContinue
-			}
 			attrs := [][]string{{"href", luteUtil.BytesToStr(luteHtml.EscapeHTML(dest.Tokens))}}
+			if isExternalLink(destStr) {
+				attrs = append(attrs, []string{"target", "_blank"}, []string{"rel", "noopener noreferrer"})
+			}
 			if title := n.ChildByType(ast.NodeLinkTitle); nil != title && nil != title.Tokens {
 				attrs = append(attrs, []string{"title", luteUtil.BytesToStr(luteHtml.EscapeHTML(title.Tokens))})
 			}
-			return renderTag("a", attrs, false), ast.WalkContinue
+			tag := renderTag("a", attrs, false)
+			// [](...) has no LinkText node. Only fill adjacent brackets so
+			// image, code and styled anchors retain their original content.
+			if open := n.ChildByType(ast.NodeOpenBracket); open != nil && open.Next != nil && open.Next.Type == ast.NodeCloseBracket && validateFetchURL(destStr) == nil {
+				tag += string(luteHtml.EscapeHTML([]byte(usercontent.ReadableLinkText(destStr))))
+			}
+			return tag, ast.WalkContinue
 		}
 		return "</a>", ast.WalkContinue
 	}
@@ -148,45 +150,13 @@ func init() {
 			if dest := n.Parent.ChildByType(ast.NodeLinkDest); dest != nil {
 				destStr := string(dest.Tokens)
 				if destStr == text || destStr == "http://"+text {
-					return string(luteHtml.EscapeHTML([]byte(readableLinkText(destStr)))), ast.WalkContinue
+					return string(luteHtml.EscapeHTML([]byte(usercontent.ReadableLinkText(destStr)))), ast.WalkContinue
 				}
 			}
 		}
 		// 与 Lute 默认的链接文本渲染保持一致（开启了 AutoSpace）。
 		return string(luteHtml.EscapeHTML([]byte(luteEngine.Space(text)))), ast.WalkContinue
 	}
-}
-
-// readableLinkText 把网址转成展示文本：去掉 http(s):// 和 www.（同 X、Mastodon 的做法），IDN 域名转成 Unicode，
-// 路径解码后过长时截断。解析失败时原样返回。
-func readableLinkText(rawURL string) string {
-	const maxPathRunes = 32
-	parsed, err := url.Parse(rawURL)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return rawURL
-	}
-	host := strings.TrimPrefix(parsed.Host, "www.")
-	if unicodeHost, err := idna.ToUnicode(strings.TrimPrefix(parsed.Hostname(), "www.")); err == nil {
-		host = unicodeHost
-		if port := parsed.Port(); port != "" {
-			host += ":" + port
-		}
-	}
-	path := parsed.Path
-	// Only a bare trailing slash is noise; "example.com?a=1" would misstate "example.com/?a=1".
-	if parsed.RawQuery == "" && parsed.Fragment == "" {
-		path = strings.TrimSuffix(path, "/")
-	}
-	if parsed.RawQuery != "" {
-		path += "?" + parsed.RawQuery
-	}
-	if parsed.Fragment != "" {
-		path += "#" + parsed.Fragment
-	}
-	if pathRunes := []rune(path); len(pathRunes) > maxPathRunes {
-		path = string(pathRunes[:maxPathRunes-1]) + "…"
-	}
-	return host + path
 }
 
 // themeResourcePath 返回主题资源的物理路径。
@@ -540,6 +510,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Get("/readers", serveEndpoint(readerCircle))
 		// Following other sites: a member's reading page, what they follow,
 		// one post with its reply form, and the public page of a reply.
+		site.Get("/authorize_interaction", serveEndpoint(requireActivityPub, requireAccount, authorizeInteraction))
 		site.Get("/following", serveEndpoint(requireAccount, followingTimeline))
 		site.Get("/following/sources", serveEndpoint(requireAccount, followingSourcesPage))
 		site.Get("/following/private", serveEndpoint(requireAccount, followingPrivatePage))
@@ -719,6 +690,10 @@ func applicationError(writer http.ResponseWriter, httpRequest *http.Request, e e
 	if status >= http.StatusInternalServerError {
 		log.Printf("request failed request_id=%s status=%d error_type=%T", writer.Header().Get("X-Request-ID"), status, e)
 		errMsg = tr.T("500_msg")
+		// Only this fixed, localized message is safe to show on a provider failure.
+		if errors.Is(e, errLoginProviderUnavailable) {
+			title, errMsg = http.StatusText(status), tr.T("login_provider_unavailable")
+		}
 	} else if status == http.StatusForbidden {
 		title, errMsg = tr.T("403_title"), tr.T("403_msg")
 	} else {

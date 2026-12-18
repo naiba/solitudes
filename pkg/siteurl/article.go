@@ -30,7 +30,7 @@ func IsSystemPath(path string) bool {
 		return true
 	}
 	switch first {
-	case "admin", "account", "auth", "oidc", "api", "r", "static", "upload", "read", "users", "posts", "books", "tags", "search", "readers", "following", "replies", "feed", "captcha", "login", "logout", "register", "resend-verification", "verify-email", ".well-known", "authorize", "oauth", "userinfo", "revoke", "end_session", "keys", "healthz", "ready", "webmention", "ap", "inbox", "nodeinfo", "robots.txt", "sitemap.xml", "llms.txt", "favicon.ico", "logo.png":
+	case "admin", "account", "auth", "oidc", "api", "r", "static", "upload", "read", "users", "posts", "books", "tags", "search", "readers", "following", "replies", "feed", "captcha", "login", "logout", "register", "resend-verification", "verify-email", ".well-known", "authorize", "authorize_interaction", "oauth", "userinfo", "revoke", "end_session", "keys", "healthz", "ready", "webmention", "ap", "inbox", "nodeinfo", "robots.txt", "sitemap.xml", "llms.txt", "favicon.ico", "logo.png":
 		return true
 	}
 	return false

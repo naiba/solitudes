@@ -54,7 +54,7 @@ func linkifyBio(text string, href func(string) string) string {
 		result.WriteString(`<a href="` + html.EscapeString(href(candidate)) + `" target="_blank" rel="nofollow ugc noopener noreferrer">`)
 		// Bios are linkified here, outside the Markdown renderer, so they need
 		// the same readable label as Markdown autolinks (no scheme, Unicode IDN).
-		result.WriteString(html.EscapeString(readableLinkText(candidate)))
+		result.WriteString(html.EscapeString(usercontent.ReadableLinkText(candidate)))
 		result.WriteString(`</a>`)
 		cursor = start + len(candidate)
 	}
@@ -62,16 +62,6 @@ func linkifyBio(text string, href func(string) string) string {
 	return result.String()
 }
 
-// profileLinkLabel is how a profile link reads: host and path, without the
-// scheme or a trailing slash. A full "https://…" line read as raw data.
 func profileLinkLabel(raw string) string {
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" {
-		return raw
-	}
-	label := parsed.Host + strings.TrimSuffix(parsed.EscapedPath(), "/")
-	if parsed.RawQuery != "" {
-		label += "?" + parsed.RawQuery
-	}
-	return label
+	return usercontent.ReadableLinkText(raw)
 }

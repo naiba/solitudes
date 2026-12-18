@@ -29,7 +29,7 @@ func canonicalURLRedirect(writer http.ResponseWriter, httpRequest *http.Request)
 var canonicalSystemRoutePatterns = [][]string{
 	{"favicon.ico"}, {"logo.png"}, {"feed", ":format?"},
 	{"posts", ":page?"}, {"books", ":page?"}, {"search"}, {"readers"},
-	{"following"}, {"following", "sources"}, {"following", "posts", ":id"}, {"replies", ":id"},
+	{"authorize_interaction"}, {"following"}, {"following", "sources"}, {"following", "posts", ":id"}, {"replies", ":id"},
 	{"users", ":id"}, {"tags", ":tag", ":page?"}, {"tags"},
 	{"r", "go"}, {"robots.txt"}, {"sitemap.xml"}, {"llms.txt"},
 	{"read", ":id", "article.md"}, {"captcha"},

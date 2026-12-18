@@ -612,6 +612,7 @@ func webfinger(writer http.ResponseWriter, httpRequest *http.Request) error {
 		"links": []any{
 			map[string]any{"rel": "self", "type": activitypub.ContentType, "href": actorID(account.ID)},
 			map[string]any{"rel": "http://webfinger.net/rel/profile-page", "type": "text/html", "href": profileURL(&account)},
+			map[string]any{"rel": "http://ostatus.org/schema/1.0/subscribe", "template": publicBaseURL() + "/authorize_interaction?uri={uri}"},
 		},
 	})
 	if err != nil {

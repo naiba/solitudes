@@ -80,7 +80,7 @@
     <h2 id="following-add-title">{{.Tr.T "following_add_title"}}</h2>
     <form method="post" action="/following/sources" class="following-add-form" data-testid="following-add-form">
       <label for="following-target" class="sr-only">{{.Tr.T "following_target_label"}}</label>
-      <div class="following-add-row"><input id="following-target" name="target" type="text" required maxlength="2048" placeholder="@name@example.social" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="following-target-hint" data-testid="following-target"><button type="submit" data-testid="following-add-submit">{{.Tr.T "following_follow"}}</button></div>
+      <div class="following-add-row"><input id="following-target" name="target" type="text" value="{{.Data.follow_target}}" required maxlength="2048" placeholder="@name@example.social" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="following-target-hint" data-testid="following-target"><button type="submit" data-testid="following-add-submit">{{.Tr.T "following_follow"}}</button></div>
       <p id="following-target-hint" class="following-hint">{{.Tr.T "following_target_hint"}}</p>
     </form>
   </section>

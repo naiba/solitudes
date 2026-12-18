@@ -5,6 +5,7 @@
     {"locale": "zh", "key": "403_msg", "trans": "当前账号没有访问此页面的权限。"},
     {"locale": "zh", "key": "500_title", "trans": "500 遇到了问题"},
     {"locale": "zh", "key": "500_msg", "trans": "请稍后重试，或联系站点管理员。"},
+    {"locale": "zh", "key": "login_provider_unavailable", "trans": "暂时无法连接登录提供方。请稍后返回登录页，重新发起授权。"},
     {"locale": "zh", "key": "404_msg", "trans": "哎呀…… 这个页面可能已经飞到了外太空。"},
     {"locale": "zh", "key": "404_title", "trans": "404 页面未找到"},
     {"locale": "zh", "key": "articles_in", "trans": "「{0}」分类下的文章"},

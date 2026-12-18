@@ -11,7 +11,7 @@ func TestArticleSlugValidationKeepsRoutableUnicodeAndReservesSystemPaths(t *test
 			t.Errorf("valid slug %q: %v", slug, err)
 		}
 	}
-	for _, slug := range []string{"", " ", " leading", "trailing ", "posts", "POSTS", "admin", ".well-known", "robots.txt", "a/b", "a\\b", ".", "..", "a\x00b", string([]byte{0xff}), strings.Repeat("中", 230)} {
+	for _, slug := range []string{"", " ", " leading", "trailing ", "posts", "POSTS", "admin", "authorize_interaction", "AUTHORIZE_INTERACTION", ".well-known", "robots.txt", "a/b", "a\\b", ".", "..", "a\x00b", string([]byte{0xff}), strings.Repeat("中", 230)} {
 		if err := ValidateArticleSlug(slug); err == nil {
 			t.Errorf("invalid slug accepted: %q", slug)
 		}
