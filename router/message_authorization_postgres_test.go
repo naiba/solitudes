@@ -288,15 +288,22 @@ func TestPostgresFollowAndPollingStartTogether(t *testing.T) {
 
 func TestPostgresReaderOptOutBetweenQueries(t *testing.T) {
 	s := newFollowingTestSite(t, "indie")
-	if err := s.db.Model(&s.author).Update("directory_hidden", false).Error; err != nil {
+	if err := s.db.Create(&model.Comment{AccountID: &s.reader.ID, ArticleID: &s.post.ID, Content: "Still listed"}).Error; err != nil {
 		t.Fatal(err)
 	}
+	before, err := activeReaders()
+	if err != nil || len(before) != 2 {
+		t.Fatalf("expected both contributors before opt-out, got %+v, %v", before, err)
+	}
+	// The ranking and visibility checks now share one query. Commit the
+	// opt-out immediately before that read without matching its SQL text.
+	other := otherTestConnection(t, s.db)
 	changed := false
 	const hook = "reader:opt-out"
 	if err := s.db.Callback().Row().Before("gorm:row").Register(hook, func(tx *gorm.DB) {
-		if !changed && strings.Contains(tx.Statement.SQL.String(), "SUM(activity.weight)") {
+		if !changed {
 			changed = true
-			if err := s.db.Model(&s.author).Update("directory_hidden", true).Error; err != nil {
+			if err := other.Model(&s.author).Update("directory_hidden", true).Error; err != nil {
 				tx.AddError(err)
 			}
 		}
@@ -308,10 +315,8 @@ func TestPostgresReaderOptOutBetweenQueries(t *testing.T) {
 	if err != nil || !changed {
 		t.Fatalf("reader hook %v %v", changed, err)
 	}
-	for _, r := range rows {
-		if r.ID == s.author.ID {
-			t.Error("hidden author listed")
-		}
+	if len(rows) != 1 || rows[0].ID != s.reader.ID || rows[0].ActivityCount != 1 {
+		t.Fatalf("expected only the visible commenter after opt-out, got %+v", rows)
 	}
 }
 
