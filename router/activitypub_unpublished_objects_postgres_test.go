@@ -74,6 +74,11 @@ func TestPostgresACreateOfWhatIsNoLongerPublishedIsNotSent(t *testing.T) {
 	site := newFollowingTestSite(t, "indie")
 	remote := newFakeFediverseServer(t)
 	inbox := remote.server.URL + "/inbox"
+	// Rebuilding an article before delivery also checks its follower
+	// audience. Give every generation the same authorized destination.
+	if err := site.db.Create(&model.FediverseFollower{AccountID: site.author.ID, ActorID: remote.server.URL + "/users/bob", Inbox: inbox}).Error; err != nil {
+		t.Fatal(err)
+	}
 	if _, err := actorKey(site.author.ID); err != nil {
 		t.Fatal(err)
 	}

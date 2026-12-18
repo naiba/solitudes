@@ -17,7 +17,8 @@ import (
 func TestPostgresConversationPeopleAreLookedUpOnceEach(t *testing.T) {
 	site := newFollowingTestSite(t, "indie")
 	alice := "https://social.example/users/alice"
-	if err := site.db.Create(&model.RemoteActor{ID: alice, PreferredUsername: "alice", Name: "Alice", URL: "https://social.example/@alice"}).Error; err != nil {
+	// Cached profiles are usable only with a trusted same-origin inbox.
+	if err := site.db.Create(&model.RemoteActor{ID: alice, Inbox: alice + "/inbox", PreferredUsername: "alice", Name: "Alice", URL: "https://social.example/@alice"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	var conversation privateConversation
@@ -30,7 +31,7 @@ func TestPostgresConversationPeopleAreLookedUpOnceEach(t *testing.T) {
 	if len(people) != 1 || people[0].actor != alice || people[0].name != "Alice" || people[0].handle != "@alice@social.example" {
 		t.Fatalf("people %+v, want Alice", people)
 	}
-	if got := reads(); got > 1 {
+	if got := reads(); got != 1 {
 		t.Fatalf("%d lookups for one person, want one", got)
 	}
 }

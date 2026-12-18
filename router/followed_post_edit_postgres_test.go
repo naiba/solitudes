@@ -57,7 +57,9 @@ func TestPostgresAnEditOfAFollowedPostKeepsWhatHappenedToIt(t *testing.T) {
 	}
 
 	raced := newPost("raced")
-	changeBeforeWriting(t, site.db, "update", "remote_posts", func(db *gorm.DB) {
+	// Commit the withdrawal after the initial read but before the locked
+	// reread. By UPDATE the editor already holds this row's write lock.
+	changeBeforeLocking(t, site.db, "remote_posts", func(db *gorm.DB) {
 		if err := db.Model(&model.RemotePost{}).Where("id = ?", raced.ID).Updates(map[string]any{"deleted_at": time.Now(), "content": ""}).Error; err != nil {
 			t.Error(err)
 		}

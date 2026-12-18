@@ -90,6 +90,11 @@ func otherTestConnection(t *testing.T, db *gorm.DB) *gorm.DB {
 	if err := other.Exec("SET search_path TO " + pq.QuoteIdentifier(schema)).Error; err != nil {
 		t.Fatal(err)
 	}
+	// A synchronous test hook cannot wait for its caller to release a
+	// lock. Fail at the conflicting statement instead of hanging the suite.
+	if err := other.Exec("SET lock_timeout = '3s'").Error; err != nil {
+		t.Fatal(err)
+	}
 	return other
 }
 
