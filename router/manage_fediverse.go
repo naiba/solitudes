@@ -129,10 +129,10 @@ func removeFediverseFollower(writer http.ResponseWriter, httpRequest *http.Reque
 // Reject; record, when not nil, is the moderation's audit record, written
 // with the removal (see moderationRecord).
 func removeFollower(accountID, actor string, record moderationRecord) error {
-	return untilUnchanged(func() error { return removeFollowerOnce(accountID, actor, record) })
+	return untilUnchanged(func() error { return removeFollowerOnce(accountID, actor, record, blockedHostsAmong) })
 }
 
-func removeFollowerOnce(accountID, actor string, record moderationRecord, pendingID ...string) error {
+func removeFollowerOnce(accountID, actor string, record moderationRecord, lookup blockedHostLookup, pendingID ...string) error {
 	if _, err := uuid.Parse(accountID); err != nil || actor == "" {
 		return newHTTPError(http.StatusNotFound)
 	}
@@ -159,14 +159,14 @@ func removeFollowerOnce(accountID, actor string, record moderationRecord, pendin
 	if sameHost(actor, follower.Inbox) {
 		inboxes = append(inboxes, follower.Inbox)
 	}
-	reject, err := prepareDelivery(accountID, inboxes, map[string]any{
+	reject, err := prepareDeliveryWithBlocks(accountID, inboxes, map[string]any{
 		"@context": "https://www.w3.org/ns/activitystreams",
 		"id":       newActivityID(accountID),
 		"type":     "Reject",
 		"actor":    actorID(accountID),
 		"to":       []string{follower.ActorID},
 		"object":   follow,
-	})
+	}, lookup)
 	if err != nil {
 		return err
 	}

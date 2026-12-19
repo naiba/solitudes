@@ -72,7 +72,7 @@ func prepareDelivery(accountID string, inboxes []string, activity map[string]any
 	return prepareDeliveryWithBlocks(accountID, inboxes, activity, blockedHostsAmong)
 }
 
-func prepareDeliveryWithBlocks(accountID string, inboxes []string, activity map[string]any, lookup func([]string) (map[string]bool, error)) (*preparedDelivery, error) {
+func prepareDeliveryWithBlocks(accountID string, inboxes []string, activity map[string]any, lookup blockedHostLookup) (*preparedDelivery, error) {
 	payload, err := json.Marshal(activity)
 	if err != nil {
 		return nil, err
@@ -669,7 +669,7 @@ func (p *pendingDelivery) prepare() (*preparedDelivery, error) {
 	return p.prepareWithBlocks(blockedHostsAmong)
 }
 
-func (p *pendingDelivery) prepareWithBlocks(lookup func([]string) (map[string]bool, error)) (*preparedDelivery, error) {
+func (p *pendingDelivery) prepareWithBlocks(lookup blockedHostLookup) (*preparedDelivery, error) {
 	if p == nil {
 		return nil, nil
 	}

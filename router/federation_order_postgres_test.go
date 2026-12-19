@@ -472,7 +472,7 @@ func TestPostgresThreadChecksRotate(t *testing.T) {
 
 func TestPostgresWithdrawnReactionDelivery(t *testing.T) {
 	s, r := newGroupMessageSite(t)
-	p := model.RemotePost{Kind: model.FollowKindFediverse, AuthorID: r.actor("bob"), ObjectID: r.actor("bob") + "/post", PublishedAt: time.Now()}
+	p := model.RemotePost{Kind: model.FollowKindFediverse, AuthorID: r.actor("bob"), ObjectID: r.actor("bob") + "/post", Content: "original", PublishedAt: time.Now()}
 	if err := s.db.Create(&p).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -491,6 +491,15 @@ func TestPostgresWithdrawnReactionDelivery(t *testing.T) {
 	}
 	if err := withdrawRemotePost(&p); err != nil {
 		t.Fatal(err)
+	}
+	// Even without replies, the member's reactions still refer to this post.
+	var marker model.RemotePost
+	if err := s.db.Take(&marker, "id=?", p.ID).Error; err != nil || marker.DeletedAt == nil || marker.Content != "" {
+		t.Fatalf("reaction target after withdrawal: %+v, %v", marker, err)
+	}
+	var reactions int64
+	if err := s.db.Model(&model.RemoteReaction{}).Where("post_id=?", p.ID).Count(&reactions).Error; err != nil || reactions != 2 {
+		t.Fatalf("reactions after withdrawal: %d, %v", reactions, err)
 	}
 	for i := range rows {
 		if allowed, err := newPassChecks().maySend(&rows[i]); err != nil || allowed {
@@ -746,7 +755,7 @@ func TestPostgresDiscussionCommentWithdrawalRetry(t *testing.T) {
 func TestPostgresModeratedPostWithdrawsReactions(t *testing.T) {
 	s, r := newGroupMessageSite(t)
 	bob, carol := r.actor("bob"), r.actor("carol")
-	p := model.RemotePost{Kind: "fediverse", AuthorID: bob, ObjectID: bob + "/post", PublishedAt: time.Now()}
+	p := model.RemotePost{Kind: "fediverse", AuthorID: bob, ObjectID: bob + "/post", Content: "original", PublishedAt: time.Now()}
 	if err := s.db.Create(&p).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -775,6 +784,11 @@ func TestPostgresModeratedPostWithdrawsReactions(t *testing.T) {
 		if err := deleteRemotePostByID(p.ID, func(*model.RemotePost) moderationRecord { return nil }); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// After moderation only the reply keeps the empty original in place.
+	var marker model.RemotePost
+	if err := s.db.Take(&marker, "id=?", p.ID).Error; err != nil || marker.DeletedAt == nil || marker.Content != "" {
+		t.Fatalf("reply target after moderation: %+v, %v", marker, err)
 	}
 	if code, _, _ := s.page(t, "POST", path, "reader-session", url.Values{"kind": {"like"}, "undo": {"1"}}); code != 400 {
 		t.Error(code)

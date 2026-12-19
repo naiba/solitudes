@@ -1298,13 +1298,14 @@ func withdrawLockedPost(tx *gorm.DB, stored model.RemotePost, record moderationR
 	if err := tx.Where("post_id = ?", stored.ID).Delete(&model.RemotePostOrigin{}).Error; err != nil {
 		return err
 	}
-	var references int64
-	if err := tx.Raw("SELECT (SELECT count(*) FROM comments WHERE remote_post_id = ?) + (SELECT count(*) FROM remote_reactions WHERE post_id = ?)", stored.ID, stored.ID).Scan(&references).Error; err != nil {
-		return err
-	}
-	if references == 0 {
-		// Its recipients go with it (foreign key).
-		return tx.Delete(&model.RemotePost{}, "id = ?", stored.ID).Error
+	// Keep a tombstone for replies or reactions. Check existence in the
+	// deletion itself instead of counting every reference for each post.
+	deleted := tx.Where("id = ?", stored.ID).
+		Where("NOT EXISTS (SELECT 1 FROM comments WHERE remote_post_id = remote_posts.id)").
+		Where("NOT EXISTS (SELECT 1 FROM remote_reactions WHERE post_id = remote_posts.id)").
+		Delete(&model.RemotePost{})
+	if deleted.Error != nil || deleted.RowsAffected != 0 {
+		return deleted.Error
 	}
 	return tx.Model(&model.RemotePost{}).Where("id = ?", stored.ID).Updates(map[string]any{"deleted_at": time.Now(), "content": "",
 		"summary": "", "attachments": "", "title": "", "poll": "", "emojis": "", "author_emojis": ""}).Error

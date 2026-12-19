@@ -3,6 +3,7 @@
 package router
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/activitypub"
 )
 
 // A moderation action that finds its object already so changes nothing,
@@ -113,6 +115,24 @@ func TestPostgresAnArticleDeletionIsSavedOnlyWithItsRecord(t *testing.T) {
 	previousSearch := solitudes.System.Search
 	solitudes.System.Search = index
 	t.Cleanup(func() { solitudes.System.Search = previousSearch })
+	const actor = "https://reader.example/users/alice"
+	grant := model.QuoteGrant{AccountID: admin.ID, Target: articleObjectIDOf(&article), Actor: actor,
+		Inbox: actor + "/inbox", RequestID: actor + "/requests/quote", Quote: actor + "/notes/quote", State: "approved"}
+	if err := db.Create(&grant).Error; err != nil {
+		t.Fatal(err)
+	}
+	checkGrant := func(state string, withdrawals int) {
+		t.Helper()
+		var stored model.QuoteGrant
+		if err := db.Take(&stored, "id=?", grant.ID).Error; err != nil || stored.State != state {
+			t.Fatalf("quote state %q, want %q: %v", stored.State, state, err)
+		}
+		stamp := quoteStamp(grant.ID)
+		deletes := queuedPayloads(t, db, "Delete", stamp)
+		if len(deletes) != withdrawals || len(deletes) > 0 && activitypub.ID(deletes[0]["object"]) != stamp {
+			t.Fatalf("quote withdrawals for %s: %v, want %d", stamp, deletes, withdrawals)
+		}
+	}
 	failInserts(t, db, "audit_events")
 	if status, body, _ := sendAdminRequest(t, db, app, http.MethodDelete, "/admin/articles?id="+article.ID, "", nil); status != http.StatusInternalServerError {
 		t.Fatalf("deleting an article whose record failed: %d %s, want 500", status, body)
@@ -120,6 +140,7 @@ func TestPostgresAnArticleDeletionIsSavedOnlyWithItsRecord(t *testing.T) {
 	if err := db.Take(&model.Article{}, "id = ?", article.ID).Error; err != nil {
 		t.Fatalf("the article was deleted without its record: %v", err)
 	}
+	checkGrant("approved", 0)
 	if err := db.Callback().Create().Remove("test:fail-inserts-audit_events"); err != nil {
 		t.Fatal(err)
 	}
@@ -127,9 +148,10 @@ func TestPostgresAnArticleDeletionIsSavedOnlyWithItsRecord(t *testing.T) {
 	if status >= 400 || len(events) != 1 || events[0].Action != "article.delete" || events[0].TargetID != article.ID || events[0].ActorID != admin.ID {
 		t.Fatalf("deleting the article: %d %s, records %+v", status, body, events)
 	}
-	if err := db.Take(&model.Article{}, "id = ?", article.ID).Error; err == nil {
-		t.Fatal("the article is still there")
+	if err := db.Take(&model.Article{}, "id = ?", article.ID).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("query after deletion: %v, want article not found", err)
 	}
+	checkGrant("revoked", 1)
 }
 func TestPostgresStaleAdminAndUnchangedModeration(t *testing.T) {
 	site := newFollowingTestSite(t, "indie")

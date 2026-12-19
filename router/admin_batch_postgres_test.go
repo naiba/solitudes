@@ -73,7 +73,10 @@ func postBatch(t *testing.T, db *gorm.DB, app *testHTTPRouter, kind, action stri
 func batchFixture(t *testing.T) (*gorm.DB, model.Account, model.Account, model.Article) {
 	t.Helper()
 	db := newWebmentionTestSite(t)
-	if err := db.AutoMigrate(&model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.FediverseFollower{}); err != nil {
+	// Article withdrawal expires quote grants and queues their revocations
+	// in the same transaction as the moderation record.
+	if err := db.AutoMigrate(&model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.FediverseFollower{},
+		&model.QuoteGrant{}, &model.RemoteActor{}, &model.DeliveredNote{}); err != nil {
 		t.Fatal(err)
 	}
 	admin := model.Account{Email: "batch-admin@example.test", Nickname: "Batch Admin", Role: model.RoleAdmin}

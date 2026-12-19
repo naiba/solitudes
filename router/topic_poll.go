@@ -237,13 +237,7 @@ func queueTopicTally(tx *gorm.DB, work *outgoingWork, a *model.Article) error {
 	obj := deliveryArticleObject(a, "Update")
 	activity := withQuoteContext(map[string]any{"id": newActivityID(owner), "actor": actorID(owner), "type": "Update", "object": obj, "to": obj["to"], "cc": obj["cc"]})
 	pending := pendingDelivery{accountID: owner, inboxes: inboxes, namedInboxes: named, activity: activity}
-	d, err := pending.prepareWithBlocks(func(hosts []string) (map[string]bool, error) {
-		blocked := map[string]bool{}
-		for _, host := range hosts {
-			blocked[host] = blocks.host(host)
-		}
-		return blocked, nil
-	})
+	d, err := pending.prepareWithBlocks(blocks.blockedHostsAmong)
 	if err != nil {
 		return err
 	}

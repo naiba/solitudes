@@ -200,7 +200,7 @@ func updateLibrary(w http.ResponseWriter, r *http.Request) error {
 			}
 			err = decideFollow(activitypub.Object{"id": followID, "actor": id, "type": "Follow", "object": actorID(a.ID)}, actor, a, true)
 		} else {
-			err = removeFollowerOnce(a.ID, id, nil, followID)
+			err = removeFollowerOnce(a.ID, id, nil, blockedHostsAmong, followID)
 		}
 	case "approval", "alias", "move":
 		err = changeActorSettings(r, a, action, id)

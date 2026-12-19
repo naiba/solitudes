@@ -105,6 +105,8 @@ func lookupBlockedHost(host string) (bool, error) {
 	return blocked[host], err
 }
 
+type blockedHostLookup func(hosts []string) (map[string]bool, error)
+
 // blockedHostsAmong reports which of the servers are blocked, themselves or
 // as a subdomain of a blocked server, with one query for all of them. The
 // result is keyed by the hosts as given.
@@ -206,6 +208,16 @@ func (l *fediverseBlockList) host(host string) bool {
 		}
 	}
 	return false
+}
+
+func (l *fediverseBlockList) blockedHostsAmong(hosts []string) (map[string]bool, error) {
+	blocked := make(map[string]bool, len(hosts))
+	for _, host := range hosts {
+		if l.host(host) {
+			blocked[host] = true
+		}
+	}
+	return blocked, nil
 }
 
 func (l *fediverseBlockList) url(raw string) bool {
@@ -365,8 +377,13 @@ func applyFediverseBlock(block *model.FediverseBlock) error {
 			}
 			continue
 		}
+		// Reuse this pass's domain checks for each personal Reject. The
+		// delivery worker still checks for newer blocks before sending.
+		err := untilUnchanged(func() error {
+			return removeFollowerOnce(follower.AccountID, follower.ActorID, nil, blocks.blockedHostsAmong)
+		})
 		var gone *httpError
-		if err := removeFollower(follower.AccountID, follower.ActorID, nil); err != nil && !(errors.As(err, &gone) && gone.Code == http.StatusNotFound) {
+		if err != nil && !(errors.As(err, &gone) && gone.Code == http.StatusNotFound) {
 			if err := skip("follower "+follower.ActorID, err); err != nil {
 				return err
 			}

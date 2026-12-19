@@ -5,8 +5,11 @@ package router
 import (
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/naiba/solitudes/internal/model"
 )
@@ -46,8 +49,21 @@ func TestPostgresBlockingAServerReadsTheBlocksOnce(t *testing.T) {
 	create(&block)
 
 	reads := countReads(t, db)
+	var blockReads atomic.Int32
+	const countBlocks = "test:count-block-lookups"
+	if err := db.Callback().Query().Before("gorm:query").Register(countBlocks, func(tx *gorm.DB) {
+		if tx.Statement.Table == "fediverse_blocks" {
+			blockReads.Add(1)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Callback().Query().Remove(countBlocks) })
 	if err := applyFediverseBlock(&block); err != nil {
 		t.Fatal(err)
+	}
+	if got := blockReads.Load(); got != 1 {
+		t.Errorf("%d block lookups, want one including the personal Reject", got)
 	}
 	// Withdrawing each of the three blocked posts reads it; the rest is a
 	// fixed number of reads, whatever the number of rows checked.

@@ -625,13 +625,7 @@ func withdrawPostReactions(tx *gorm.DB, post *model.RemotePost, accountID string
 			inboxes = append(inboxes, followers...)
 		}
 		pending := pendingDelivery{accountID: r.AccountID, activity: reactionEnvelope(&r, post, true), inboxes: inboxes, namedInboxes: map[string]string{post.AuthorID: inbox}}
-		delivery, err := pending.prepareWithBlocks(func(hosts []string) (map[string]bool, error) {
-			blocked := map[string]bool{}
-			for _, host := range hosts {
-				blocked[host] = blocks.host(host)
-			}
-			return blocked, nil
-		})
+		delivery, err := pending.prepareWithBlocks(blocks.blockedHostsAmong)
 		if err != nil {
 			return err
 		}
