@@ -1,9 +1,3 @@
-{{define "site/article_body"}}
-{{with .Data.article_blocks}}
-  {{range .}}{{if .Poll}}{{template "site/topic_poll" (dict "article" .Poll "tr" $.Tr "reference" .)}}{{else}}{{.HTML|localEmojiHTML}}{{end}}{{end}}
-{{else}}{{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|localEmojiHTML}}{{end}}
-{{end}}
-
 {{define "site/topic_poll"}}
 {{if and .article.TopicPoll .article.Public .article.IsTopic}}
 {{$p := .article.TopicPoll}}{{$view := or (and .reference .reference.View) (.Queries.TopicPoll .article)}}

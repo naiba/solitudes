@@ -182,6 +182,9 @@ func TestArticleCitationMetadataAndServerRenderedCaptions(t *testing.T) {
 				t.Fatal(err)
 			}
 			story := &model.Article{Title: `A "quoted" story`, Slug: "image-story", Content: `![Description](/photo.png "Caption & source")`, Version: 3, DisableComment: true, SibilingArticle: &model.SibilingArticle{}}
+			// A signed-in reader can see an earlier image than an anonymous
+			// crawler. Every kind of preview must still use the public image.
+			story.Content = "```access:members\n![Members](/members.png)\n```\n\n" + story.Content
 			app := newTestRouter(testHTTPOptions{Views: engine})
 			app.Use(trans)
 			app.Get("/:slug", func(writer http.ResponseWriter, httpRequest *http.Request) error {
@@ -193,6 +196,7 @@ func TestArticleCitationMetadataAndServerRenderedCaptions(t *testing.T) {
 				if article.Public() {
 					preview = article.ContentFor(nil, nil)
 				}
+				article.Content = article.ContentFor(&model.Account{Role: model.RoleAdmin}, nil)
 				return renderPage(writer, httpRequest, http.StatusOK, "site/article", injectSiteData(writer, httpRequest, viewData{
 					"article": &article, "og_type": "article", "noindex": !article.Public(), "preview_content": preview,
 				}))
@@ -217,6 +221,9 @@ func TestArticleCitationMetadataAndServerRenderedCaptions(t *testing.T) {
 				if doc.Find("#article-body figure figcaption").Text() != "Caption & source" {
 					t.Fatal("caption not server rendered")
 				}
+				if doc.Find(`#article-body[data-author-markdown] img[src="/members.png"]`).Length() != 1 {
+					t.Fatal("expected the restricted image inside the authorized article body")
+				}
 				image := "/photo.png"
 				if private {
 					image = "https://example.test/logo.png"
@@ -237,6 +244,9 @@ func TestArticleCitationMetadataAndServerRenderedCaptions(t *testing.T) {
 						return
 					}
 					found++
+					if data["image"] != image {
+						t.Errorf("BlogPosting image=%v, want %q", data["image"], image)
+					}
 					if data["@id"] != "https://example.test/image-story#article" || data["version"] != "3" || data["headline"] != story.Title {
 						t.Fatalf("citation identity: %+v", data)
 					}

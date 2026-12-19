@@ -25,7 +25,8 @@
   },
   "headline": "{{.Data.article.Title}}",
   "url": "https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}",
-  "image": "{{firstImage .Data.article.Content (printf "https://%s/logo.png" .Conf.Site.Domain)}}",
+  {{/* A signed-in reader's first image may be in a restricted fragment. */}}
+  "image": "{{firstImage .Data.preview_content (printf "https://%s/logo.png" .Conf.Site.Domain)}}",
   "author": {
     "@type": "Person",
     "name": "{{.Data.article.Author.Nickname}}",
@@ -108,7 +109,12 @@
         {{end}}
         <a class="u-url" href="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}" hidden aria-hidden="true" tabindex="-1"></a>
         <div class="content e-content" data-reading-content data-author-markdown id="article-body">
-            {{template "site/article_body" .}}
+            {{/* Keep both Markdown paths in the same author-only rendering scope. */}}
+            {{with .Data.article_blocks}}
+                {{range .}}{{if .Poll}}{{template "site/topic_poll" (dict "article" .Poll "tr" $.Tr "reference" .)}}{{else}}{{.HTML|localEmojiHTML}}{{end}}{{end}}
+            {{else}}
+                {{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|localEmojiHTML}}
+            {{end}}
         </div>
         {{template "site/topic_poll" (dict "article" .Data.article "Queries" .Queries "tr" .Tr)}}
         {{if .Data.article.IsBook}}

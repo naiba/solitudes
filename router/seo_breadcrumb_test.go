@@ -60,7 +60,7 @@ func TestThemeBreadcrumbStructuredData(t *testing.T) {
 						{"tag", "/tags/C%23%2FGo%3F/", "website", viewData{"tag": "C#/Go?"}, []string{language.home, language.tags, "C#/Go?"}, []string{"/", "/tags/", "/tags/C%23%2FGo%3F/"}},
 						{"posts", "/posts/", "website", nil, []string{language.home, language.posts}, []string{"/", "/posts/"}},
 						{"search", "/search/", "website", nil, []string{language.home, language.search}, []string{"/", "/search/"}},
-						{"article", storyPath, "article", viewData{"article": story}, []string{language.home, language.posts, story.Title}, []string{"/", "/posts/", storyPath}},
+						{"article", storyPath, "article", viewData{"article": story, "preview_content": story.ContentFor(nil, nil)}, []string{language.home, language.posts, story.Title}, []string{"/", "/posts/", storyPath}},
 						{"article_page", storyPath, "website", viewData{"article": story}, []string{language.home, story.Title}, []string{"/", storyPath}},
 					} {
 						for _, noindex := range []bool{false, true} {

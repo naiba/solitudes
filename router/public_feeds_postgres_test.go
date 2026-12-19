@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"golang.org/x/sync/singleflight"
@@ -303,6 +304,7 @@ func TestPostgresPublicFeedPollReferences(t *testing.T) {
 func TestPostgresAnonymousArticleMedia(t *testing.T) {
 	s := newFollowingTestSite(t, "indie")
 	s.pages.Get("/@{username}/{filter}", authorSubscription)
+	s.pages.Get("/{slug}", article)
 	example := "```access:members\n![hidden](/private.png)\n```\n\n`![code](/example.png)`"
 	for _, withPhoto := range []bool{false, true} {
 		body := example
@@ -322,7 +324,39 @@ func TestPostgresAnonymousArticleMedia(t *testing.T) {
 		if (object.Image != nil) != withPhoto || object.Image != nil && (object.Image.Type != "Image" || object.Image.URL != publicBaseURL()+"/peak.png") {
 			t.Errorf("photo=%v: unexpected ActivityPub cover %+v", withPhoto, object.Image)
 		}
-		code, page, _ := s.page(t, "GET", "/@ada/media", "author-session", nil)
+		// Check the real handler with a session that can read the first
+		// image. The share cards and BlogPosting must agree with each other.
+		code, page, _ := s.page(t, "GET", articlePathOf(&s.post), "author-session", nil)
+		doc, err := goquery.NewDocumentFromReader(strings.NewReader(page))
+		if code != 200 || err != nil || doc.Find(`#article-body img[src="/private.png"]`).Length() != 1 {
+			t.Fatalf("author could not read the restricted image: status=%d err=%v", code, err)
+		}
+		want := publicBaseURL() + "/logo.png"
+		if withPhoto {
+			want = "/peak.png"
+		}
+		for _, selector := range []string{`meta[property="og:image"]`, `meta[name="twitter:image"]`} {
+			if got := doc.Find(selector).AttrOr("content", ""); got != want {
+				t.Errorf("%s=%q, want %q", selector, got, want)
+			}
+		}
+		posts := 0
+		doc.Find(`script[type="application/ld+json"]`).Each(func(_ int, script *goquery.Selection) {
+			var data map[string]any
+			if err := json.Unmarshal([]byte(script.Text()), &data); err != nil {
+				t.Fatal(err)
+			}
+			if data["@type"] == "BlogPosting" {
+				posts++
+				if data["image"] != want {
+					t.Errorf("structured image=%v, want %q", data["image"], want)
+				}
+			}
+		})
+		if posts != 1 {
+			t.Fatalf("found %d BlogPosting objects, want one", posts)
+		}
+		code, page, _ = s.page(t, "GET", "/@ada/media", "author-session", nil)
 		if code != 200 || strings.Contains(page, "private.png") || strings.Contains(page, "example.png") ||
 			strings.Contains(page, s.post.Title) != withPhoto || strings.Contains(page, publicBaseURL()+"/peak.png") != withPhoto {
 			t.Errorf("photo=%v: media page returned %d, title=%v, cover=%v", withPhoto, code, strings.Contains(page, s.post.Title), strings.Contains(page, "/peak.png"))
