@@ -913,6 +913,10 @@ test('account columns remain compact across roles and screen widths', async ({pa
   ]) {
     await signIn(page, email, password);
     await expect(page.getByTestId('account-authorizations')).toBeVisible();
+    if (role === 'member') {
+      await expect(page.getByTestId('account-profile-username')).toHaveCount(0);
+      await expect(page.locator('#reader-poll-url')).toBeVisible();
+    }
     for (const width of [1440,390]) {
       await page.setViewportSize({width,height:1000});
       const left = await page.getByTestId('account-profile-column').boundingBox();
@@ -936,11 +940,17 @@ test('account columns remain compact across roles and screen widths', async ({pa
           expect(Math.abs(right!.x - left!.x)).toBeLessThan(1);
           expect(Math.abs(right!.width - left!.width)).toBeLessThan(1);
         } else {
-          // The biography field takes up the difference, so both service columns end together.
+          // The profile and security controls should finish at similar heights.
           expect(spread(await contentBottoms(page, '[data-testid="account-profile-column"], [data-testid="account-security-column"]')), `${role} service columns`).toBeLessThanOrEqual(48);
           const links = (await page.locator('#account-applications').boundingBox())!;
           expect(links.y, 'application links form a band below both columns').toBeGreaterThanOrEqual(Math.max(left!.y + left!.height, right!.y + right!.height));
         }
+      }
+      if (role === 'member' && siteTheme === 'folio') {
+        const applications = (await page.locator('#account-applications').boundingBox())!;
+        const poll = (await page.locator('#reader-poll').boundingBox())!;
+        expect(poll.y).toBeGreaterThanOrEqual(applications.y + applications.height);
+        expect(poll.width).toBeCloseTo(applications.width, 0);
       }
       for (const column of ['account-profile-column','account-security-column']) {
         const cards = await page.getByTestId(column).locator('.account-card').all();
@@ -950,7 +960,14 @@ test('account columns remain compact across roles and screen widths', async ({pa
         }
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      if (process.env.SOLITUDES_ACCOUNT_SCREENSHOTS) await page.screenshot({path:path.join(process.env.SOLITUDES_ACCOUNT_SCREENSHOTS,`${siteTheme}-${role}-${width}.png`),fullPage:true,animations:'disabled'});
+      if (process.env.SOLITUDES_ACCOUNT_SCREENSHOTS) {
+        for (const colorScheme of ['light', 'dark'] as const) {
+          await page.emulateMedia({ colorScheme });
+          // Folio reads the system preference when the document loads.
+          await page.reload({ waitUntil: 'domcontentloaded' });
+          await page.screenshot({path:path.join(process.env.SOLITUDES_ACCOUNT_SCREENSHOTS,`${siteTheme}-${role}-${width}-${colorScheme}.png`),fullPage:true,animations:'disabled'});
+        }
+      }
     }
     await page.getByTestId('account-logout').click();
   }
@@ -1085,7 +1102,7 @@ test('member app durable authorization survives credential removal and requires 
   const row = page.locator(`[data-testid="authorization-row"][data-client-id="${clientID}"]`);
   await visitBeforeConfirmationLoads('/account/oidc/authorizations', row.getByTestId('authorization-revoke'));
   await expect(row).toContainText(applicationName);
-  await expect(row.locator(`a[href="/users/${process.env.E2E_READER_ID}"]`)).toBeVisible();
+  await expect(row.locator(`a[href="${readerProfile}"]`)).toBeVisible();
   await expect(row).toContainText('email');
   for (const width of [1440,390]) {
     await page.setViewportSize({width,height:900});
@@ -1141,6 +1158,8 @@ const adminTheme = process.env.E2E_ADMIN_THEME || 'default';
 const adminEmail = process.env.E2E_ADMIN_EMAIL;
 const adminPassword = process.env.E2E_ADMIN_PASSWORD;
 const readerEmail = process.env.E2E_READER_EMAIL;
+const readerProfile = '/@' + process.env.E2E_READER_USERNAME;
+const roleReaderEmail = process.env.E2E_ROLE_READER_EMAIL;
 const readerPassword = process.env.E2E_READER_PASSWORD;
 const editorEmail = process.env.E2E_EDITOR_EMAIL;
 const oidcClientID = process.env.E2E_OIDC_CLIENT_ID;
@@ -1998,6 +2017,7 @@ test('Cactus shows each reader avatar beside the name on the home page and in th
       expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) {
         expect(row).toMatchObject({ width: 24, height: 24 });
+        if (row.path === readerProfile) expect(row.source).toBe('https://api.dicebear.com/9.x/lorelei/svg?seed=' + process.env.E2E_READER_ID);
         if (row.path.startsWith('/users/')) expect(row.source).toBe('https://api.dicebear.com/9.x/lorelei/svg?seed=' + row.path.slice(7));
         expect(row.gap).toBeGreaterThan(0);
         expect(row.offset).toBeLessThan(1);
@@ -2355,13 +2375,13 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
   await page.goto('/readers/', { waitUntil: 'domcontentloaded' });
   await expect(readerActivity()).toHaveCount(1);
   await expect(readerActivity().locator('img')).toHaveCount(0);
-  await expect(readerActivity().getByTestId('reader-circle-activity-author')).toHaveAttribute('href', /^\/users\//);
+  await expect(readerActivity().getByTestId('reader-circle-activity-author')).toHaveAttribute('href', readerProfile);
   await expect(readerActivity().getByTestId('reader-circle-activity-link')).toHaveAttribute('href', /^\/visual-editor-post\?thread=[^#]+#comment-/);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   const memberHomeComment = page.getByTestId('home-recent-comment').filter({ hasText: commentText });
   await expect(memberHomeComment).toHaveCount(1);
   await expect(memberHomeComment.locator('img')).toHaveCount(0);
-  await expect(memberHomeComment.getByTestId('home-comment-author')).toHaveAttribute('href', /^\/users\//);
+  await expect(memberHomeComment.getByTestId('home-comment-author')).toHaveAttribute('href', readerProfile);
   await expect(memberHomeComment.getByTestId('home-comment-link')).toHaveAttribute('href', /^\/visual-editor-post\?thread=[^#]+#comment-/);
   await expect(page.getByTestId('home-recent-comments')).not.toContainText(readerEmail!);
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
@@ -3973,7 +3993,7 @@ test('public profiles show only public activity and comments distinguish every i
 
   await signIn(page, readerEmail!, readerPassword!, /\/account/);
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('account-public-profile')).toHaveAttribute('href', `/users/${readerID}`);
+  await expect(page.getByTestId('account-public-profile')).toHaveAttribute('href', readerProfile);
   await page.getByTestId('account-profile-nickname').fill('Browser Reader');
   await page.getByTestId('account-profile-bio').fill('<img src=x onerror=alert(1)> Reader bio');
   await page.getByTestId('account-profile-save').click();
@@ -4012,12 +4032,13 @@ test('public profiles show only public activity and comments distinguish every i
   };
   const member = await postAs(`Member identity ${Date.now()}`);
   await expect(member.getByTestId('comment-role')).toHaveCount(0);
-  await expect(member.getByTestId('comment-author-link')).toHaveAttribute('href', `/users/${readerID}`);
+  await expect(member.getByTestId('comment-author-link')).toHaveAttribute('href', readerProfile);
   await expect(member).not.toContainText('Spoofed Administrator');
   await page.goto(`/users/${readerID}`, { waitUntil: 'domcontentloaded' });
+  expect(new URL(page.url()).pathname).toBe(readerProfile);
   // A preview permission is indexable; only noindex should exclude public profiles.
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'max-image-preview:large');
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', new RegExp(`/users/${readerID}$`));
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `https://${new URL(page.url()).host}${readerProfile}`);
   await expect(page.getByTestId('public-profile-comment').first()).toContainText('Member identity');
   await expect(page.getByTestId('public-profile-comment-article').first()).toContainText(articleTitle!);
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
@@ -4066,8 +4087,11 @@ test('admin navigation, authoring, identity, users, and OIDC controls share sele
 test('publish button creates an article from the default admin workspace', async ({ page }) => {
   test.skip(!adminEmail || !adminPassword, 'Set isolated E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD.');
   await signIn(page);
-  // The editor is CDN-hosted. Stub only its editor widget so the browser test
-  // exercises Solitudes' real publish button and HTTP route while offline.
+  // Exercise the real publish request even when the editor has no poll toolbar.
+  await page.route('**/jquery.min.js', route => route.fulfill({
+    path: path.resolve('node_modules/jquery/dist/jquery.min.js'),
+    headers: { 'access-control-allow-origin': '*' },
+  }));
   await page.route(/https:\/\/cdn\.jsdelivr\.net\/npm\/vditor@[^/]+\/dist\/index\.min\.js/, route =>
     route.fulfill({ contentType: 'application/javascript', body: `window.Vditor = class {
       constructor(id, options) {
@@ -4087,8 +4111,13 @@ test('publish button creates an article from the default admin workspace', async
   await page.getByTestId('publish-title').fill('Browser UI post');
   await page.getByTestId('publish-slug').fill(slug);
   await page.evaluate(() => (window as any).__testEditor.setValue('Published using the real button'));
-  await page.getByTestId('publish-submit').click();
-  await expect.poll(async () => (await page.request.get('/' + slug)).status()).toBe(200);
+  await expect(page.locator('[data-type="topic-poll"]')).toHaveCount(0);
+  const [published] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/admin/publish'),
+    page.getByTestId('publish-submit').click(),
+  ]);
+  expect(published.status()).toBe(200);
+  expect((await page.request.get('/' + slug)).status()).toBe(200);
   if (adminTheme === 'default') {
     // Default redirects to the new article; wait for its own navigation to
     // finish instead of racing it with a second page.goto().
@@ -4098,37 +4127,50 @@ test('publish button creates an article from the default admin workspace', async
     await page.goto('/' + slug, { waitUntil: 'domcontentloaded' });
   }
   await expect(page.getByTestId('site-article')).toContainText('Browser UI post');
+  await expect(page.getByTestId('site-article')).toContainText('Published using the real button');
 });
 
 test('admin can change a reader role from the default admin workspace', async ({ page }) => {
-  test.skip(!adminEmail || !adminPassword || !readerEmail || !followerEmail, 'Requires isolated admin, reader and following fixtures.');
+  test.skip(!adminEmail || !adminPassword || !roleReaderEmail || !followerEmail, 'Requires isolated admin, reader and following fixtures.');
   await signIn(page);
-  await page.goto('/admin/users', { waitUntil: 'domcontentloaded' });
-  const roleSelect = (email: string) => page.locator('tr').filter({ hasText: email }).getByTestId('user-role-select');
-  // The select shows the chosen role before anything is saved, so each role
-  // is checked on a fresh copy of the list.
-  const saveRole = async (email: string, role: string) => {
-    await roleSelect(email).selectOption(role);
-    const saved = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/role'));
-    await page.locator('tr').filter({ hasText: email }).getByTestId('user-role-save').click();
-    expect((await saved).status()).toBe(303);
-    await page.goto('/admin/users', { waitUntil: 'domcontentloaded' });
-    await expect(roleSelect(email)).toHaveValue(role);
+  // Other themes register accounts in the same database. The account being
+  // changed may no longer be on the first page after the redirect.
+  const findAccount = async (email: string) => {
+    await page.goto('/admin/users?q=' + encodeURIComponent(email), { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('admin-user-row')).toHaveCount(1);
+    await expect(page.getByTestId('admin-user-row')).toContainText(email);
   };
-  await saveRole(readerEmail!, 'editor');
-  await saveRole(readerEmail!, 'user');
-  // Making an author with a fediverse account a reader pauses that account,
-  // so the admin confirms first; declining keeps the role.
-  await roleSelect(followerEmail!).selectOption('user');
-  const dialogShown = page.waitForEvent('dialog');
-  const clicked = page.locator('tr').filter({ hasText: followerEmail! }).getByTestId('user-role-save').click();
-  const dialog = await dialogShown;
-  expect(dialog.type()).toBe('confirm');
-  expect(dialog.message()).toMatch(/fediverse|联邦宇宙/);
-  await dialog.dismiss();
-  await clicked;
-  await page.goto('/admin/users', { waitUntil: 'domcontentloaded' });
-  await expect(roleSelect(followerEmail!)).toHaveValue('editor');
+  const role = page.getByTestId('user-role-select');
+  const save = page.getByTestId('user-role-save');
+  const demote = async (confirm: boolean) => {
+    await role.selectOption('user');
+    const dialogShown = page.waitForEvent('dialog');
+    const clicked = save.click();
+    const dialog = await dialogShown;
+    if (confirm) await dialog.accept();
+    else await dialog.dismiss();
+    await clicked;
+    expect(dialog.type()).toBe('confirm');
+    expect(dialog.message()).toMatch(/fediverse|联邦宇宙/);
+  };
+  // A verified reader already has a handle. Returning to the reader role
+  // after promotion requires acknowledging the pause of the author's actor.
+  const roleSaved = () => page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/role'));
+  await findAccount(roleReaderEmail!);
+  await expect(role).toHaveValue('user');
+  await role.selectOption('editor');
+  const [promoted] = await Promise.all([roleSaved(), save.click()]);
+  expect(promoted.status()).toBe(303);
+  await findAccount(roleReaderEmail!);
+  await expect(role).toHaveValue('editor');
+  const [demoted] = await Promise.all([roleSaved(), demote(true)]);
+  expect(demoted.status()).toBe(303);
+  await findAccount(roleReaderEmail!);
+  await expect(role).toHaveValue('user');
+  await findAccount(followerEmail!);
+  await demote(false);
+  await findAccount(followerEmail!);
+  await expect(role).toHaveValue('editor');
 });
 
 test('admin creates and disables an OIDC client via the UI', async ({ page }) => {
@@ -4294,7 +4336,7 @@ for (const publicClient of [true, false]) {
         code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'}));
       if (scope !== 'openid') {
         await expect(page).toHaveURL(/\/login\?return_to=/);
-        await expect(page.getByTestId('oidc-application-owner')).toHaveAttribute('href', `/users/${process.env.E2E_READER_ID}`);
+        await expect(page.getByTestId('oidc-application-owner')).toHaveAttribute('href', readerProfile);
         await page.getByTestId('auth-email').fill(editorEmail!);
         await page.getByTestId('auth-password').fill(readerPassword!);
         await page.getByTestId('auth-captcha').fill('0');
@@ -4890,13 +4932,18 @@ test('administrator moderates nicknames and bans accounts with active sessions',
   await page.goto(verification);
   await signIn(page, email, password, /\/account(?:\?|$)/);
   const profile = await page.getByTestId('account-public-profile').getAttribute('href');
-  expect(profile).toMatch(/^\/users\//);
+  expect(profile).toMatch(/^\/@reader_[0-9a-f]{20}$/);
   const adminContext = await browser.newContext({ baseURL: new URL(page.url()).origin });
   try {
     const admin = await adminContext.newPage();
     await admin.goto('/login');
     await signIn(admin, adminEmail!, adminPassword!);
-    await admin.goto('/admin'+profile);
+    // The public handle can change. Moderation addresses accounts by ID.
+    await admin.goto('/admin/users?q=' + encodeURIComponent(email));
+    const row = admin.getByTestId('admin-user-row').filter({ hasText: email });
+    await row.getByTestId('admin-user-detail').click();
+    await expect(admin).toHaveURL(/\/admin\/users\/[0-9a-f-]{36}$/);
+    const accountID = new URL(admin.url()).pathname.split('/').pop()!;
     for (const width of [1280,390]) {
       await admin.setViewportSize({width,height:900});
       await expect(admin.getByTestId('user-profile-form')).toBeVisible();
@@ -4927,8 +4974,10 @@ test('administrator moderates nicknames and bans accounts with active sessions',
     const rejected = page.waitForResponse(r => r.url().endsWith('/login') && r.request().method() === 'POST');
     await page.getByTestId('auth-submit').click();
     expect((await rejected).status()).toBe(401);
-    await admin.goto('/admin/audit?action=user.disable&user_id='+profile!.split('/').pop());
+    await admin.goto('/admin/audit?action=user.disable&user_id=' + accountID);
     await expect(admin.getByTestId('audit-event')).toHaveCount(1);
+    await expect(admin.getByTestId('audit-event').locator('.identity-metrics')).toContainText(accountID);
+    await expect(admin.getByTestId('audit-event').locator(`a[href="/admin/users/${process.env.E2E_ADMIN_ID}"]`)).toBeVisible();
   } finally { await adminContext.close(); }
 });
 
@@ -6223,7 +6272,10 @@ test('members follow other sites, reply, like and boost from the reading page', 
   await expect(posts).toHaveCount(4);
   // Newest arrival first: the boost, then Lin's post, then the feed entry (an excerpt).
   await expect(posts.first().getByTestId('remote-post-boost')).toContainText('Lin Remote');
-  await expect(posts.first().locator('details summary')).toHaveText('Film spoilers');
+  // Quoting has a separate disclosure on this same post.
+  const warning = posts.first().locator('details.remote-post-warning');
+  await expect(warning).toHaveJSProperty('open', false);
+  await expect(warning.locator(':scope > summary')).toHaveText('Film spoilers');
   await expect(posts.nth(3).locator('.remote-post-excerpt')).toContainText('Three years ago');
   await expect(posts.nth(3).getByTestId('remote-post-like')).toHaveCount(0);
 

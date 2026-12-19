@@ -173,7 +173,8 @@ const topicPollEditor = (() => {
         if (close) close.disabled = locked;
         if (draft) {
             if (document.getElementById('inputID')?.value) locked = true;
-            document.querySelector('[data-type="topic-poll"]').disabled = locked;
+            // The editor may be rebuilding its toolbar when a post is saved.
+            document.querySelectorAll('[data-type="topic-poll"]').forEach(button => button.disabled = locked);
             summary.querySelectorAll('button').forEach(button => button.disabled = locked);
         }
     }

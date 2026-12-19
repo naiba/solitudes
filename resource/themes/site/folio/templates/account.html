@@ -29,23 +29,6 @@
         <p class="circle-privacy" id="directory-privacy">{{.Tr.T "reader_circle_privacy"}} <a href="/readers/">{{.Tr.T "reader_circle"}}</a></p>
       </form>
     </section>
-    {{if .Data.reader_actor}}
-    <section class="account-card" id="reader-poll">
-      <h2>{{.Tr.T "reader_poll_title"}}</h2>
-      <form action="/account/poll" method="post">
-        <label for="reader-poll-url">{{.Tr.T "reader_poll_url"}}</label>
-        <input id="reader-poll-url" name="url" type="url" required maxlength="2048" placeholder="https://…" {{with .Data.reader_poll}}value="{{.Post.ObjectID}}"{{end}}>
-        <button type="submit">{{.Tr.T "reader_poll_open"}}</button>
-      </form>
-      <p class="circle-privacy">{{.Tr.T "reader_poll_privacy"}}</p>
-      {{with .Data.reader_poll}}
-      <p><strong>{{.Post.AuthorHandle}}</strong></p>
-      {{if .Post.Summary}}<p>{{.Post.Summary}}</p>{{end}}
-      <p>{{.Text}}</p>
-      {{template "site/remote_poll" (dict "poll" .Poll "id" .Post.ID "Tr" $.Tr)}}
-      {{end}}
-    </section>
-    {{end}}
     </div>
     <div class="account-column" data-testid="account-security-column">
     <section class="account-card" id="account-security"><h2>{{.Tr.T "security"}}</h2>
@@ -87,6 +70,24 @@
     <a href="/account/oidc/authorizations" data-testid="account-authorizations"><strong>{{.Tr.T "authorized_applications"}} →</strong><span>{{.Tr.T "authorized_apps_hint"}}</span></a>
     <a href="/account/oidc/clients" data-testid="account-oidc-clients"><strong>{{.Tr.T "manage_clients"}} →</strong><span>{{.Tr.T "owned_clients_hint"}}</span></a>
   </nav></section>
+  {{/* A loaded poll can grow with every choice. Keep it below both settings columns. */}}
+  {{if .Data.reader_actor}}
+  <section class="account-card" id="reader-poll">
+    <h2>{{.Tr.T "reader_poll_title"}}</h2>
+    <form action="/account/poll" method="post">
+      <label for="reader-poll-url">{{.Tr.T "reader_poll_url"}}</label>
+      <input id="reader-poll-url" name="url" type="url" required maxlength="2048" placeholder="https://…" {{with .Data.reader_poll}}value="{{.Post.ObjectID}}"{{end}}>
+      <button type="submit">{{.Tr.T "reader_poll_open"}}</button>
+    </form>
+    <p class="circle-privacy">{{.Tr.T "reader_poll_privacy"}}</p>
+    {{with .Data.reader_poll}}
+    <p><strong>{{.Post.AuthorHandle}}</strong></p>
+    {{if .Post.Summary}}<p>{{.Post.Summary}}</p>{{end}}
+    <p>{{.Text}}</p>
+    {{template "site/remote_poll" (dict "poll" .Poll "id" .Post.ID "Tr" $.Tr)}}
+    {{end}}
+  </section>
+  {{end}}
 </main>
 <script src="/static/site/folio/js/account.js?v=confirmation-readiness"></script>
 {{template "site/footer" .}}

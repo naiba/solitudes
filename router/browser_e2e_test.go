@@ -81,6 +81,10 @@ func TestBrowserThemeMatrix(t *testing.T) {
 	reader := model.Account{Email: "browser-reader@example.com", Nickname: "Browser Reader", PasswordHash: string(hash),
 		Bio:  "记录阅读、写作与生活中的小发现。喜欢慢慢读，也喜欢和大家交流。",
 		Role: model.RoleUser, EmailVerifiedAt: &now}
+	// Demoting a publisher may suspend their actor. Keep role changes
+	// separate from the member used for profiles, comments and consent.
+	roleReader := model.Account{Email: "browser-role@example.com", Nickname: "Role change reader",
+		Role: model.RoleUser, EmailVerifiedAt: &now, DirectoryHidden: true}
 	editor := model.Account{Email: "browser-editor@example.com", Nickname: "Browser Editor", PasswordHash: string(hash),
 		Role: model.RoleEditor, EmailVerifiedAt: &now}
 	// An editor with a username, so with a fediverse account, who follows
@@ -88,10 +92,18 @@ func TestBrowserThemeMatrix(t *testing.T) {
 	followerName := "follower_reader"
 	follower := model.Account{Email: "browser-follower@example.com", Nickname: "Browser Follower", PasswordHash: string(hash),
 		Role: model.RoleEditor, EmailVerifiedAt: &now, Username: &followerName, CreatedAt: now.Add(-30 * 24 * time.Hour)}
-	for _, account := range []*model.Account{&admin, &reader, &editor, &follower} {
+	for _, account := range []*model.Account{&admin, &reader, &editor, &follower, &roleReader} {
 		if err := db.Create(account).Error; err != nil {
 			t.Fatal(err)
 		}
+	}
+	// Use the same handle assignment as startup. Previously the first theme
+	// only acquired a handle halfway through the run, during a role change.
+	if err := model.InitializeReaderIdentities(db, reader.ID, roleReader.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Take(&reader, "id = ?", reader.ID).Error; err != nil || !reader.ReaderIdentity || reader.Username == nil {
+		t.Fatalf("expected a verified reader with a handle: %v", err)
 	}
 	externalApp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -480,6 +492,8 @@ func TestBrowserThemeMatrix(t *testing.T) {
 					"E2E_ADMIN_EMAIL="+admin.Email,
 					"E2E_ADMIN_PASSWORD=test-browser-password",
 					"E2E_READER_EMAIL="+reader.Email,
+					"E2E_READER_USERNAME="+*reader.Username,
+					"E2E_ROLE_READER_EMAIL="+roleReader.Email,
 					"E2E_READER_PASSWORD=test-browser-password",
 					"E2E_OAUTH_EMAIL="+oauthAccount.Email,
 					"E2E_OAUTH_SESSION="+oauthSession,

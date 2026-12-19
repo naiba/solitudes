@@ -153,12 +153,8 @@
 .account-settings .account-card { background: none; border: 0; border-top: 2px solid var(--text); border-radius: 0; padding: 1.5rem 0; }
 .account-settings .account-card h2 { font-family: var(--font-heading); font-size: 1.8rem; font-weight: 500; }
 .account-settings .account-columns { gap: 3rem; }
-/* Two service columns of like weight: the profile form on one side, signing in
-   on the other. Passkeys and connected accounts are parts of signing in, so
-   they are subsections under one rule rather than three sections that made
-   that column tower over the form. The application links are a band below
-   both. The biography field may take up a line or two of difference, within
-   the bounds of a sensible text box; it is not there to fill a hole. */
+/* Passkeys and connected accounts share the sign-in column. The introduction,
+   applications and remote polls can grow independently below both columns. */
 .account-settings > #account-applications { margin-top: 1.5rem; }
 .account-settings [data-testid="account-security-column"] { gap: 0; }
 .account-settings [data-testid="account-security-column"] > .account-card ~ .account-card { padding: 1.1rem 0; border-top: 1px solid var(--community-border); }
@@ -167,13 +163,10 @@
   .account-settings .account-columns { align-items: stretch; }
   .account-settings #account-profile, .account-settings #account-profile > form { display: flex; flex: 1 1 auto; flex-direction: column; }
   .account-settings #account-profile > form > * { flex: none; }
-  .account-settings #account-profile > form > textarea { flex: 1 1 auto; max-height: 13rem; }
-  /* A reader's form is shorter than signing in beside it: it has no fediverse
-     notes. The reader circle preference stands at its foot, level with the end
-     of that column, and keeps its usual distance below the username. */
+  /* The reader's fixed handle and an author's editable username have different
+     heights. Align the directory preference with the end of the sign-in column. */
   .account-settings #account-profile > form > #username-hint { margin-bottom: 2.6rem; }
   .account-settings #account-profile > form > .circle-preference { margin-top: auto; }
-  .account-settings #account-profile > form > button { align-self: flex-start; }
   .account-settings > #account-applications .account-application-links { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 3rem; }
   .account-settings > #account-applications .account-application-links a + a { border-top: 0; }
 }
