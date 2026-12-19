@@ -67,6 +67,13 @@ func (p *preparedDelivery) currentRows(tx *gorm.DB) ([]model.FediverseDelivery, 
 		if err != nil {
 			return nil, err
 		}
+		if p.previousMentions != nil {
+			// Use the same locked follower list for the delivery kind and
+			// the broadcast below, before locking outstanding copies.
+			if err := p.createForNewMentions(rows, inboxes); err != nil {
+				return nil, err
+			}
+		}
 		for _, inbox := range inboxes {
 			if row, ok := origins[origin(inbox)]; ok && validateFetchURL(inbox) == nil {
 				add(row, inbox, "")
@@ -285,4 +292,61 @@ func (p *preparedDelivery) withdrawDeliveredNotes(tx *gorm.DB, rows []model.Fedi
 		}
 	}
 	return rows, nil
+}
+
+// Edits can change personal routes independently of follower broadcasts.
+// Revoke outstanding copies (including failed ones) in the save transaction.
+// In-flight copies already have withdrawal receipts for the old audience.
+func (p *preparedDelivery) reconcileArticleMentions(tx *gorm.DB, rows []model.FediverseDelivery) error {
+	current := make(map[string]model.FediverseDelivery, len(rows))
+	for _, row := range rows {
+		current[row.Inbox] = row
+	}
+	var outstanding []model.FediverseDelivery
+	if err := tx.Where("account_id=? AND object_id=? AND activity IN ('Create Article','Create Note','Update Article','Update Note') AND cardinality(named_recipients)>0", p.accountID, p.objectID).Clauses(lockForUpdate).Order("created_at,id").Find(&outstanding).Error; err != nil {
+		return err
+	}
+	for _, old := range outstanding {
+		route, keep := current[old.Inbox]
+		if !keep {
+			if err := tx.Delete(&old).Error; err != nil {
+				return err
+			}
+		} else if !slices.Equal(old.NamedRecipients, route.NamedRecipients) {
+			if err := tx.Model(&old).Update("named_recipients", route.NamedRecipients).Error; err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// A newly addressed server may discard an Update for an unknown object.
+// Send a Create to new personal destinations with a distinct activity ID.
+func (p *preparedDelivery) createForNewMentions(rows []model.FediverseDelivery, followers []string) error {
+	known := map[string]bool{}
+	for _, actor := range p.previousMentions {
+		known[actor] = true
+	}
+	var payload []byte
+	for i, row := range rows {
+		if len(row.NamedRecipients) == 0 || slices.Contains(followers, row.Inbox) || slices.ContainsFunc(row.NamedRecipients, func(id string) bool { return known[id] }) {
+			continue
+		}
+		if payload == nil {
+			var create activitypub.Object
+			if err := json.Unmarshal([]byte(row.Payload), &create); err != nil {
+				return err
+			}
+			create["type"], create["id"] = "Create", newActivityID(p.accountID)
+			var err error
+			payload, err = json.Marshal(create)
+			if err != nil {
+				return err
+			}
+		}
+		rows[i].Activity = "Create " + strings.TrimPrefix(row.Activity, "Update ")
+		rows[i].Payload = string(payload)
+	}
+	return nil
 }

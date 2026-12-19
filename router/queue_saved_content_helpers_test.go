@@ -44,7 +44,7 @@ func federateComment(commentID, kind string) error {
 // sites, for tests that change articles directly; a save queues it in its
 // own transaction (see articleChangeWork).
 func announceArticleChange(before, after model.Article) error {
-	work, err := articleChangeWork(before, after, false)
+	work, err := articleChangeWork(before, &after, false)
 	if err != nil {
 		return err
 	}

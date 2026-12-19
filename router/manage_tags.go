@@ -101,7 +101,7 @@ func retag(name, rename string) error {
 			article.RawTags = strings.Join(tags, ",")
 			article.Tags = tags
 			article.UpdatedAt = editedAt
-			update, err := articleDelivery(&article, "Update")
+			update, err := prepareArticleDelivery(&article, "Update", false)
 			if err != nil {
 				log.Printf("retag %s: %v", article.ID, err)
 				return errArticleNotAnnounced

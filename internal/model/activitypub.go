@@ -125,7 +125,7 @@ type FediverseBlock struct {
 	CleanedAt *time.Time
 }
 
-// DeliveredNote tracks named public reply recipients from POST through withdrawal.
+// DeliveredNote tracks named public post and reply recipients from POST through withdrawal.
 // Each attempt has its own ID. A failed attempt releases only its record.
 // A parent's removal can change the audience before this generation is withdrawn.
 type DeliveredNote struct {

@@ -666,6 +666,20 @@ func publicFederatedArticle(articleID string) (*model.Article, error) {
 	if !article.Public() || article.TemplateID != solitudes.ArticleTemplateID || !isFederated(&article.Author) {
 		return nil, gorm.ErrRecordNotFound
 	}
+	// A block added after publication must also remove the address from
+	// public fetches and the copies sent to other recipients on retry.
+	if len(article.FederationMentions) > 0 {
+		blocks, err := loadFediverseBlockList()
+		if err != nil {
+			return nil, err
+		}
+		for handle, id := range article.FederationMentions {
+			_, host, _ := strings.Cut(strings.TrimPrefix(handle, "@"), "@")
+			if blocks.actor(id) || blocks.url("https://"+host) {
+				delete(article.FederationMentions, handle)
+			}
+		}
+	}
 	return &article, nil
 }
 
@@ -691,6 +705,14 @@ func federatedArticleHTML(article *model.Article, content string) string {
 // articleObject describes an article as an ActivityStreams Article. The
 // content is the anonymous reader's view, like every machine representation.
 func articleObject(article *model.Article) map[string]any {
+	obj := articleBodyObject(article)
+	if len(article.FederationMentions) > 0 {
+		linkArticleMentions(obj, func(handle string) string { return article.FederationMentions[handle] })
+	}
+	return obj
+}
+
+func articleBodyObject(article *model.Article) map[string]any {
 	content := article.ContentFor(nil, accessNotice)
 	if article.IsTopic() {
 		return shortPostObject(article, content)

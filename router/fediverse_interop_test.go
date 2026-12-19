@@ -639,6 +639,39 @@ func TestFediverseInteropWithGoToSocial(t *testing.T) {
 		return followers == 0
 	})
 
+	// No follow in either direction. Searching for the URI could fetch the
+	// object on demand, so require an unsolicited mention notification.
+	for _, post := range []struct{ slug, tags string }{{"short-greeting", "Topic"}, {"article-greeting", "music"}} {
+		mention := model.Article{Title: "Hello from Ada", Slug: post.slug, Content: "Hello @alice@" + interopGTSHost + "!", TemplateID: solitudes.ArticleTemplateID, Visibility: model.VisibilityPublic, AuthorID: &site.author.ID, RawTags: post.tags}
+		if err := site.db.Create(&mention).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := federateArticle(&mention, "Create"); err != nil {
+			t.Fatal(err)
+		}
+		var mentionedStatus string
+		eventually(t, "alice receives a mention without following ada in "+post.slug, func() bool {
+			var notices []struct {
+				Type   string
+				Status gtsStatus
+			}
+			gts.getJSON(t, "/api/v1/notifications", &notices)
+			for _, n := range notices {
+				if n.Type == "mention" && n.Status.URI == articleObjectIDOf(&mention) && n.Status.Visibility == "public" && strings.Contains(n.Status.Content, "Hello") {
+					mentionedStatus = n.Status.ID
+					return mentionedStatus != ""
+				}
+			}
+			return false
+		})
+		if err := federateArticle(&mention, "Delete"); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "the mentioned copy is withdrawn for "+post.slug, func() bool {
+			return gts.getJSON(t, "/api/v1/statuses/"+mentionedStatus, nil) == http.StatusNotFound
+		})
+	}
+
 	// Following the other way: ada follows alice from the blog, reads her
 	// posts, replies, likes and boosts, then unfollows.
 	if notice, err := followSource(context.Background(), &site.author, "@alice@"+interopGTSHost); err != nil || notice != "follow_requested" {

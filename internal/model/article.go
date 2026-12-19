@@ -61,6 +61,9 @@ type Article struct {
 	// published again under the same ids, they were dropped there. Past 0,
 	// the ids carry the generation (see articleObjectID).
 	FederationGeneration int `gorm:"not null;default:0" form:"-" json:"-"`
+	// Verified public handles for this revision. Serving or retrying an
+	// object must never perform discovery or silently change its audience.
+	FederationMentions map[string]string `gorm:"serializer:json;type:jsonb" form:"-" json:"-"`
 	// CommentsClosedAt is when comments were last closed. Fediverse replies
 	// and Webmentions still arrive afterwards; those received later are held
 	// (HeldWhileClosed) and shown once comments open again.

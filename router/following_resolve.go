@@ -72,7 +72,7 @@ func resolveFollowTarget(ctx context.Context, input string) (*followCandidate, e
 		if strings.EqualFold(host, siteHost()) {
 			return nil, errFollowLocal
 		}
-		actorURL, err := webfingerActor(ctx, match[1], host)
+		actorURL, _, err := webfingerActor(ctx, match[1], host)
 		if err != nil {
 			return nil, errFollowNotFound
 		}
@@ -167,12 +167,12 @@ func readFollowAddress(ctx context.Context, address string) (activitypub.Object,
 	return nil, page, nil
 }
 
-// webfingerActor asks the handle's server for its actor address.
-func webfingerActor(ctx context.Context, user, host string) (string, error) {
+// webfingerActor asks the handle's server for its actor address and canonical subject.
+func webfingerActor(ctx context.Context, user, host string) (string, string, error) {
 	address := webfingerBase(host) + "/.well-known/webfinger?resource=" + url.QueryEscape("acct:"+user+"@"+host)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	request.Header.Set("Accept", "application/jrd+json, application/json")
 	request.Header.Set("User-Agent", fediverseUserAgent())
@@ -180,24 +180,25 @@ func webfingerActor(ctx context.Context, user, host string) (string, error) {
 	defer client.CloseIdleConnections()
 	response, err := guardedFetch(client, false).Do(request)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("webfinger answered %d", response.StatusCode)
+		return "", "", fmt.Errorf("webfinger answered %d", response.StatusCode)
 	}
 	var document struct {
-		Links []struct{ Rel, Type, Href string } `json:"links"`
+		Subject string
+		Links   []struct{ Rel, Type, Href string } `json:"links"`
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, 256<<10)).Decode(&document); err != nil {
-		return "", err
+		return "", "", err
 	}
 	for _, link := range document.Links {
 		if link.Rel == "self" && (strings.Contains(link.Type, "activity+json") || strings.Contains(link.Type, "ld+json")) && validateFetchURL(link.Href) == nil {
-			return link.Href, nil
+			return link.Href, document.Subject, nil
 		}
 	}
-	return "", errors.New("webfinger names no actor")
+	return "", "", errors.New("webfinger names no actor")
 }
 
 func actorCandidate(ctx context.Context, actorURL string) (*followCandidate, error) {

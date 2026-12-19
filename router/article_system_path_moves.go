@@ -84,7 +84,7 @@ func prepareArticleMove(move model.ArticleMove) (func(tx *gorm.DB) error, error)
 		return store, nil
 	}
 	article.Slug = move.To
-	update, err := articleDelivery(&article, "Update")
+	update, err := prepareArticleDelivery(&article, "Update", false)
 	if err != nil {
 		return nil, err
 	}

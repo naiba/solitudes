@@ -150,7 +150,7 @@ func deleteArticleOnce(account *model.Account, id string, record moderationRecor
 		log.Printf("delete article %s: %v", withdrawn.ID, err)
 		return errArticleNotAnnounced
 	}
-	work, err := articleChangeWork(withdrawn, model.Article{}, true)
+	work, err := articleChangeWork(withdrawn, &model.Article{}, true)
 	if err != nil {
 		log.Printf("delete article %s: %v", withdrawn.ID, err)
 		return errArticleNotAnnounced
@@ -231,12 +231,12 @@ var errArticleChangedMeanwhile = newHTTPError(http.StatusConflict, "the article 
 // is deleted (deleted), withdrawn with its comments. The sites it links
 // to, or linked to, get Webmentions. Queued after the save, with failures
 // logged, an article published here could be missing everywhere else.
-func articleChangeWork(before, after model.Article, deleted bool) (*outgoingWork, error) {
+func articleChangeWork(before model.Article, after *model.Article, deleted bool) (*outgoingWork, error) {
 	work := &outgoingWork{}
 	// Whether it is (was) on other servers (see federatesAsArticle): an
 	// article that became a page is withdrawn like one made private.
 	wasPublic := before.ID != "" && federatesAsArticle(&before)
-	nowPublic := federatesAsArticle(&after)
+	nowPublic := federatesAsArticle(after)
 	var withdrawn *model.Article
 	switch {
 	case deleted:
@@ -246,13 +246,13 @@ func articleChangeWork(before, after model.Article, deleted bool) (*outgoingWork
 			withdrawn = &before
 		}
 	case nowPublic && !wasPublic:
-		created, err := articleDelivery(&after, "Create")
+		created, err := articleDelivery(after, "Create")
 		if err != nil {
 			return nil, err
 		}
 		work.deliver(created)
 		if before.ID != "" {
-			comments, err := republishedComments(&after)
+			comments, err := republishedComments(after)
 			if err != nil {
 				return nil, err
 			}
@@ -261,7 +261,8 @@ func articleChangeWork(before, after model.Article, deleted bool) (*outgoingWork
 			}
 		}
 	case nowPublic:
-		updated, err := articleDelivery(&after, "Update")
+		after.FederationMentions = before.FederationMentions
+		updated, err := articleDelivery(after, "Update")
 		if err != nil {
 			return nil, err
 		}
@@ -270,7 +271,7 @@ func articleChangeWork(before, after model.Article, deleted bool) (*outgoingWork
 		// Withdrawn under the ids other servers know: those of the
 		// generation it had (the save took the next one, see
 		// publishHandler), as the article it was (a page is never sent).
-		gone := after
+		gone := *after
 		gone.FederationGeneration, gone.TemplateID = before.FederationGeneration, before.TemplateID
 		withdrawn = &gone
 	}
@@ -298,7 +299,7 @@ func articleChangeWork(before, after model.Article, deleted bool) (*outgoingWork
 			notifications, err = prepareArticleWebmentions(&before, true)
 		}
 	case after.Public():
-		notifications, err = prepareArticleWebmentions(&after, false)
+		notifications, err = prepareArticleWebmentions(after, false)
 	case wasVisible:
 		// A simultaneous rename must not disclose the new private address.
 		notifications, err = prepareArticleWebmentions(&before, true)
@@ -455,7 +456,7 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 			return errArticleNotAnnounced
 		}
 	}
-	work, err := articleChangeWork(originalArticle, planned, false)
+	work, err := articleChangeWork(originalArticle, &planned, false)
 	if err != nil {
 		log.Printf("save article %s: %v", newArticle.ID, err)
 		return errArticleNotAnnounced
@@ -530,6 +531,7 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 			}
 		}
 
+		newArticle.FederationMentions = planned.FederationMentions
 		if err := tx.Session(&gorm.Session{NowFunc: func() time.Time { return planned.UpdatedAt }}).Save(&newArticle).Error; err != nil {
 			return fmt.Errorf("failed to save article: %w", err)
 		}

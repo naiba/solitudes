@@ -170,7 +170,7 @@ func TestPostgresWebmentionPublicSourceHistory(t *testing.T) {
 		after := before
 		after.Slug = "secret"
 		after.Visibility = model.VisibilityMembers
-		work, err := articleChangeWork(before, after, false)
+		work, err := articleChangeWork(before, &after, false)
 		if err != nil {
 			t.Fatal(err)
 		}

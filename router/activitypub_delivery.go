@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -45,6 +46,9 @@ type preparedDelivery struct {
 	withdrawn                 []string
 	rows                      []model.FediverseDelivery
 	resolveFollowers          bool
+	// Non-nil on edits that must reconcile named destinations. An empty
+	// map means this edit adds the first mentions.
+	previousMentions map[string]string
 	// replaces names the account's activities this one replaces, queued
 	// or failed (see profileUpdateDelivery), with or without rows.
 	replaces string
@@ -177,7 +181,7 @@ func (p *preparedDelivery) storeIn(tx *gorm.DB) error {
 			return err
 		}
 	}
-	if kind == "Delete" && strings.HasPrefix(objectID, commentObjectID("")) && activitypub.Object(activity).IsPublic() {
+	if kind == "Delete" && (strings.HasPrefix(objectID, commentObjectID("")) || strings.HasPrefix(objectID, articleObjectID(""))) && activitypub.Object(activity).IsPublic() {
 		rows, err = p.withdrawDeliveredNotes(tx, rows)
 		if err != nil {
 			return err
@@ -189,6 +193,11 @@ func (p *preparedDelivery) storeIn(tx *gorm.DB) error {
 	// carries the whole object); a failed Create takes the new content.
 	// Deliveries still waiting are left: they go before this one.
 	if kind == "Update" && objectID != "" {
+		if p.previousMentions != nil {
+			if err := p.reconcileArticleMentions(tx, rows); err != nil {
+				return err
+			}
+		}
 		if err := tx.Where("account_id = ? AND object_id = ? AND failed AND split_part(activity, ' ', 1) = 'Update'", accountID, objectID).
 			Delete(&model.FediverseDelivery{}).Error; err != nil {
 			return err
@@ -204,6 +213,9 @@ func (p *preparedDelivery) storeIn(tx *gorm.DB) error {
 				continue
 			}
 			queued["object"] = activity["object"]
+			if strings.HasPrefix(objectID, articleObjectID("")) {
+				queued["cc"] = activity["cc"]
+			}
 			rewritten, err := json.Marshal(queued)
 			if err != nil {
 				return err
@@ -226,7 +238,7 @@ func (p *preparedDelivery) storeIn(tx *gorm.DB) error {
 	if err := tx.CreateInBatches(&rows, 500).Error; err != nil {
 		return err
 	}
-	if kind == "Create" && objectID != "" {
+	if (kind == "Create" || p.previousMentions != nil) && objectID != "" {
 		if err := replaceDiscardedCreate(tx, objectID); err != nil {
 			return err
 		}
@@ -293,7 +305,7 @@ func newActivityID(accountID string) string {
 	return actorID(accountID) + "#activities/" + uuid.NewString()
 }
 
-// federateArticle tells the author's followers that an article was
+// federateArticle tells followers and mentioned accounts that an article was
 // published ("Create"), edited ("Update") or withdrawn ("Delete"). Pages,
 // restricted articles and authors without a fediverse identity are skipped.
 //
@@ -305,7 +317,14 @@ func federateArticle(article *model.Article, kind string) error {
 	if err != nil || prepared == nil {
 		return err
 	}
-	if err := solitudes.System.DB.Transaction(prepared.storeIn); err != nil {
+	if err := solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
+		if kind != "Delete" && (len(prepared.previousMentions) > 0 || len(article.FederationMentions) > 0) {
+			if err := tx.Model(article).Select("FederationMentions").UpdateColumns(article).Error; err != nil {
+				return err
+			}
+		}
+		return prepared.storeIn(tx)
+	}); err != nil {
 		return err
 	}
 	wakeDeliveryWorker()
@@ -315,6 +334,10 @@ func federateArticle(article *model.Article, kind string) error {
 // articleDelivery prepares an article's activity (see federateArticle), nil
 // when there is nothing to send.
 func articleDelivery(article *model.Article, kind string) (*preparedDelivery, error) {
+	return prepareArticleDelivery(article, kind, true)
+}
+
+func prepareArticleDelivery(article *model.Article, kind string, discover bool) (*preparedDelivery, error) {
 	if article.AuthorID == nil || article.TemplateID != solitudes.ArticleTemplateID {
 		return nil, nil
 	}
@@ -337,11 +360,10 @@ func articleDelivery(article *model.Article, kind string) (*preparedDelivery, er
 	if err != nil {
 		return nil, err
 	}
-	// A Delete is queued with no follower left too: it takes back what is
-	// still queued about the article (see preparedDelivery.storeIn).
-	if len(inboxes) == 0 && kind != "Delete" {
-		return nil, nil
-	}
+	// A mention can be the only route. Deletes also cancel outstanding
+	// deliveries and consume receipts after the last follower has left.
+	previous := article.FederationMentions
+	var named map[string]string
 	activity := map[string]any{"@context": "https://www.w3.org/ns/activitystreams", "id": newActivityID(author.ID),
 		"type": kind, "actor": actorID(author.ID), "to": []string{activitypub.PublicAudience}, "cc": []string{actorID(author.ID) + "/followers"}}
 	if kind == "Delete" {
@@ -350,15 +372,44 @@ func articleDelivery(article *model.Article, kind string) (*preparedDelivery, er
 		if !article.Public() {
 			return nil, nil
 		}
-		activity["object"] = deliveryArticleObject(article, kind)
+		if len(inboxes) == 0 && len(previous) == 0 && (!discover || strings.Count(article.Content, "@") < 2) {
+			return nil, nil
+		}
+		obj := articleBodyObject(article)
+		named, err = prepareArticleMentions(article, obj, discover)
+		if err != nil {
+			return nil, err
+		}
+		for _, inbox := range named {
+			inboxes = append(inboxes, inbox)
+		}
+		activity["object"], activity["cc"] = completeArticleObject(article, obj, kind), obj["cc"]
 	}
-	return prepareFollowerDelivery(author.ID, inboxes, activity)
+	pending := pendingDelivery{accountID: author.ID, inboxes: inboxes, namedInboxes: named, activity: activity}
+	delivery, err := pending.prepare()
+	if err != nil {
+		return nil, err
+	}
+	if kind == "Update" && (len(previous) > 0 || len(named) > 0) {
+		// Removing the last mention must still cancel its outstanding copies.
+		if delivery == nil {
+			delivery = &preparedDelivery{accountID: author.ID, objectID: articleObjectIDOf(article), kind: kind, activity: activity}
+		}
+		delivery.previousMentions = previous
+		if previous == nil {
+			delivery.previousMentions = map[string]string{}
+		}
+	}
+	return delivery, nil
 }
 
 // A complete Update must clear fields absent after a format change.
 // Omission means keep the old value to a partial Update receiver.
 func deliveryArticleObject(article *model.Article, kind string) map[string]any {
-	obj := articleObject(article)
+	return completeArticleObject(article, articleObject(article), kind)
+}
+
+func completeArticleObject(article *model.Article, obj map[string]any, kind string) map[string]any {
 	if kind == "Update" {
 		// Mastodon also needs an explicit edit time within the first minute.
 		obj["updated"] = article.UpdatedAt.UTC().Format(activityEditTime)
@@ -827,7 +878,15 @@ func (r *deliveryRefusals) allowQueuedDelivery(d *model.FediverseDelivery) bool 
 		if json.Unmarshal([]byte(d.Payload), &a) != nil {
 			return false
 		}
-		a["object"] = deliveryArticleObject(article, a.Type())
+		obj := deliveryArticleObject(article, a.Type())
+		// An old envelope must not authorize a removed mention on a retry.
+		a["object"], a["cc"] = obj, obj["cc"]
+		// At a shared destination only the addresses still on this copy
+		// may acquire withdrawal receipts, even if another user follows us.
+		if len(d.NamedRecipients) > 0 {
+			cc := activitypub.IDs(obj["cc"])
+			d.NamedRecipients = slices.DeleteFunc(d.NamedRecipients, func(id string) bool { return !slices.Contains(cc, id) })
+		}
 		payload, err := json.Marshal(a)
 		if err != nil {
 			return false
@@ -1355,7 +1414,9 @@ func profileMovedMeanwhile(read, locked *model.Account) bool {
 // removal can replace the queue row during the POST, and withdrawal itself
 // may commit before the response. Never hold a database lock across HTTP.
 func reserveNoteWithdrawal(d *model.FediverseDelivery) (*model.DeliveredNote, error) {
-	if d.Activity != "Create Note" || len(d.NamedRecipients) == 0 || !strings.HasPrefix(d.ObjectID, commentObjectID("")) {
+	comment := strings.HasPrefix(d.ObjectID, commentObjectID("")) && d.Activity == "Create Note"
+	article := strings.HasPrefix(d.ObjectID, articleObjectID("")) && (strings.HasPrefix(d.Activity, "Create ") || strings.HasPrefix(d.Activity, "Update "))
+	if len(d.NamedRecipients) == 0 || (!comment && !article) {
 		return nil, nil
 	}
 	var a activitypub.Object
