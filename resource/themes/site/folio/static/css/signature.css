@@ -85,6 +85,8 @@ html { font-synthesis-style: none; }
 .folio-nav a { transition: color .2s ease; }
 .folio-nav a::after { height: 2px; bottom: 6px; transition: width .3s var(--ease); }
 .folio-nav a[aria-current="page"] { color: var(--accent); }
+/* The mobile menu lives outside the desktop navigation. */
+.mobile-menu nav a[aria-current="page"] { color: var(--accent); text-decoration: underline; text-underline-offset: .25em; }
 .folio-nav a[aria-current="page"]::after { width: 100%; }
 /* On the front page the bar holds only the sections, so it centres over the nameplate. */
 @media (min-width: 768px) {

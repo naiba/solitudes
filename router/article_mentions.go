@@ -13,6 +13,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 	"golang.org/x/net/html"
 
+	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/activitypub"
 	"github.com/naiba/solitudes/pkg/egress"
@@ -135,69 +136,116 @@ func prepareArticleMentions(article *model.Article, obj map[string]any, discover
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	inboxes := map[string]string{}
-	localHost := inboxHost(publicBaseURL())
 	var storageErr error
 	linkArticleMentions(obj, func(handle string) string {
-		if storageErr != nil {
-			return ""
-		}
-		user, host, _ := strings.Cut(handle[1:], "@")
-		domain, port, hasPort := strings.Cut(host, ":")
-		if hasPort {
-			if num, err := strconv.ParseUint(port, 10, 16); err != nil || num == 0 {
-				return ""
-			}
-		}
-		if _, err := model.NormalizeBlockHost(domain); err != nil || blocks.host(domain) || strings.EqualFold(domain, localHost) {
+		if storageErr != nil || !allowedMention(handle, blocks) {
 			return ""
 		}
 		id := prior[handle]
-		if id == "" {
-			if !discover || ctx.Err() != nil {
+		var actor *model.RemoteActor
+		if id != "" {
+			if !allowedMentionActor(id, blocks) {
 				return ""
 			}
-			// A typed mention must not silently follow a different canonical
-			// account or an insecure actor URL returned by an HTTPS server.
-			var subject string
-			id, subject, err = webfingerActor(ctx, user, host)
-			if err != nil || (subject != "" && !strings.EqualFold(subject, "acct:"+handle[1:])) ||
-				(strings.HasPrefix(webfingerBase(host), "https://") && !strings.HasPrefix(id, "https://")) {
-				return ""
+			actor, storageErr = cachedRemoteActor(id)
+		} else if discover {
+			var fetchErr error
+			job := model.ArticleMentionRetry{Handle: handle}
+			actor, fetchErr, storageErr = discoverMention(ctx, &job, blocks)
+			if retryDocumentFetch(fetchErr) {
+				deferMention(article, job, fetchErr, time.Now())
 			}
 		}
-		if blocks.actor(id) || strings.EqualFold(localHost, inboxHost(id)) {
-			return ""
-		}
-		if prior[handle] == "" {
-			// WebFinger may delegate to a different server. Verify the actor at
-			// its own origin before accepting a personal inbox or identifying it.
-			document, _, err := signedFetch(ctx, id)
-			if err != nil || !actorTypes[document.Type()] || !strings.EqualFold(document.String("preferredUsername"), user) {
-				return ""
-			}
-			if _, err := storeRemoteActorDocument(id, document); err != nil {
-				// A failed local write must abort the save. Invalid remote
-				// data leaves this handle as plain text.
-				if egress.IsLocal(err) {
-					storageErr = err
-				}
-				return ""
-			}
-		}
-		actor, err := cachedRemoteActor(id)
-		if err != nil {
-			storageErr = err
-			return ""
-		}
-		if actor == nil {
+		if actor == nil || storageErr != nil {
 			return ""
 		}
 		if article.FederationMentions == nil {
 			article.FederationMentions = map[string]string{}
 		}
-		article.FederationMentions[handle] = id
-		inboxes[id] = actor.Inbox
-		return id
+		article.FederationMentions[handle] = actor.ID
+		inboxes[actor.ID] = actor.Inbox
+		return actor.ID
 	})
 	return inboxes, storageErr
+}
+
+func allowedMention(handle string, blocks *fediverseBlockList) bool {
+	_, host, _ := strings.Cut(handle[1:], "@")
+	domain, port, hasPort := strings.Cut(host, ":")
+	if hasPort {
+		if num, err := strconv.ParseUint(port, 10, 16); err != nil || num == 0 {
+			return false
+		}
+	}
+	_, err := model.NormalizeBlockHost(domain)
+	return err == nil && !blocks.host(domain) && !strings.EqualFold(domain, inboxHost(publicBaseURL()))
+}
+
+func allowedMentionActor(id string, blocks *fediverseBlockList) bool {
+	return !blocks.actor(id) && !strings.EqualFold(inboxHost(publicBaseURL()), inboxHost(id))
+}
+
+// Keep remote unavailability distinct from a failed local write: a failed
+// write must abort the save. Invalid documents leave the handle as text.
+func discoverMention(ctx context.Context, job *model.ArticleMentionRetry, blocks *fediverseBlockList) (actor *model.RemoteActor, fetchErr, storageErr error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err, nil
+	}
+	handle := job.Handle
+	user, host, _ := strings.Cut(handle[1:], "@")
+	id, subject, err := webfingerActor(ctx, user, host)
+	if err != nil {
+		return nil, err, nil
+	}
+	if (subject != "" && !strings.EqualFold(subject, "acct:"+handle[1:])) ||
+		(strings.HasPrefix(webfingerBase(host), "https://") && !strings.HasPrefix(id, "https://")) || !allowedMentionActor(id, blocks) {
+		return nil, nil, nil
+	}
+	// An actor lookup can fail after WebFinger already named the owner.
+	// Never send the old publication to a subsequent owner of this handle.
+	if job.ActorID != "" && job.ActorID != id {
+		return nil, nil, nil
+	}
+	job.ActorID = id
+	// WebFinger must still confirm this handle. Reuse only a document we
+	// verified here, while its exact cache revision and trusted inbox survive.
+	cache := solitudes.System.Cache
+	key := "verified-mention:" + id
+	if cache != nil {
+		if stamp, ok := cache.Get(key); ok {
+			actor, err := cachedRemoteActor(id)
+			if err != nil {
+				return nil, nil, err
+			}
+			if actor != nil && stamp == actor.FetchedAt.UnixMicro() && strings.EqualFold(actor.PreferredUsername, user) {
+				return actor, nil, nil
+			}
+		}
+	}
+	document, _, err := signedFetch(ctx, id)
+	if err != nil {
+		return nil, err, nil
+	}
+	if !actorTypes[document.Type()] || !strings.EqualFold(document.String("preferredUsername"), user) {
+		return nil, nil, nil
+	}
+	stored, err := storeRemoteActorDocument(id, document)
+	if err != nil {
+		if egress.IsLocal(err) {
+			return nil, nil, err
+		}
+		return nil, nil, nil
+	}
+	actor, err = cachedRemoteActor(id)
+	if err != nil || actor == nil {
+		return nil, nil, err
+	}
+	// A concurrent refresh or deletion can invalidate our verification.
+	if actor.FetchedAt.UnixMicro() != stored.FetchedAt.UnixMicro() || !strings.EqualFold(actor.PreferredUsername, user) {
+		return nil, nil, nil
+	}
+	if cache != nil {
+		cache.Set(key, actor.FetchedAt.UnixMicro(), 10*time.Minute)
+	}
+	return actor, nil, err
 }

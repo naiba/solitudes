@@ -481,7 +481,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 	// ActivityPub: other servers sign their requests, there is no session.
 	// The two discovery documents sit under /.well-known next to the OIDC
 	// provider's; chi prefers these literal routes to its wildcard.
-	// Switched off in the settings, every one of them answers 404.
+	// A site-wide pause returns 503 so peers do not treat it as deletion.
 	app.Get("/.well-known/webfinger", serveEndpoint(requireActivityPub, webfinger))
 	app.Get("/.well-known/nodeinfo", serveEndpoint(requireActivityPub, nodeinfoDiscovery))
 	app.Get("/nodeinfo/2.1", serveEndpoint(requireActivityPub, nodeinfo))
@@ -493,6 +493,8 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 	app.Post("/inbox", serveEndpoint(requireActivityPub, fediverseInbox))
 	app.Get("/ap/articles/{id}", serveEndpoint(requireActivityPub, fediverseArticle))
 	app.Get("/ap/articles/{id}/{generation}", serveEndpoint(requireActivityPub, fediverseArticle))
+	app.Get("/ap/articles/{id}/activity", serveEndpoint(requireActivityPub, fediverseArticleCreate))
+	app.Get("/ap/articles/{id}/{generation}/activity", serveEndpoint(requireActivityPub, fediverseArticleCreate))
 	app.Get("/ap/comments/{id}", serveEndpoint(requireActivityPub, fediverseComment))
 	app.Get("/ap/comments/{id}/{generation}", serveEndpoint(requireActivityPub, fediverseComment))
 	app.Group(func(site chi.Router) {
@@ -718,13 +720,13 @@ func applicationError(writer http.ResponseWriter, httpRequest *http.Request, e e
 
 // Serve web service
 func Serve() {
-	moveArticlesOffSystemPaths()
 	syncFederationStates()
 	go runWebmentionWorker()
 	go runOutgoingWebmentionWorker()
 	go runImageCacheMaintenance()
 	go runRemoteContentMaintenance()
 	go runDeliveryWorker()
+	go runMentionDiscovery()
 	go runFeedPoller()
 	go runThreadFetcher()
 	if err := (&http.Server{Addr: ":8080", Handler: newApp(), ReadHeaderTimeout: 10 * time.Second}).ListenAndServe(); err != nil {

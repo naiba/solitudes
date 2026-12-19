@@ -91,7 +91,28 @@ const maxRemoteCommentRunes = 5000
 
 // newFediverseClient builds the HTTP client for remote servers. Tests swap it
 // for one that reaches local test servers; production refuses private addresses.
-var newFediverseClient = publicFetchClient
+var newFediverseClient = sharedFediverseClient
+
+// Keep the proxy-aware transport across WebFinger, actor and feed reads.
+// Individual callers can close their client without draining the shared
+// pool. proxyTransport rotates it whenever proxy settings change.
+var remotePool = publicFetchClient()
+
+func sharedFediverseClient() *http.Client {
+	c := *remotePool
+	c.Transport = requestTransport(remotePool.Transport.RoundTrip)
+	return &c
+}
+
+// A 15-second client deadline used to cut short the feed worker's
+// 30-second budget. Keep the default for calls without a bounded context.
+func remoteReadClient(ctx context.Context) *http.Client {
+	c := *newFediverseClient()
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= 30*time.Second {
+		c.Timeout = 0
+	}
+	return &c
+}
 
 // isFederated reports whether an account is an active ActivityPub actor.
 // The fediverse presence of this site serves its writers: editors and
@@ -221,7 +242,7 @@ func signedFetch(ctx context.Context, rawURL string) (activitypub.Object, int, e
 	}
 	request.Header.Set("Accept", activitypub.ContentType+", application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\"")
 	request.Header.Set("User-Agent", fediverseUserAgent())
-	client := newFediverseClient()
+	client := remoteReadClient(ctx)
 	defer client.CloseIdleConnections()
 	response, err := signedDocument(client, request, key.PrivateKeyPEM, false)
 	if err != nil {
@@ -536,9 +557,15 @@ func instanceActor(writer http.ResponseWriter, httpRequest *http.Request) error 
 	})
 }
 
-// fediverseCollection answers the outbox, followers and following of an
-// actor with their totals only: the items are not needed to follow or
-// interact, and listing followers would expose who follows whom.
+// Count actors, not delivery inboxes. Several followers can share one inbox.
+func fediverseFollowerCount(ctx context.Context, accountID string) (int64, error) {
+	var count int64
+	err := solitudes.System.DB.WithContext(ctx).Model(&model.FediverseFollower{}).Where("account_id = ?", accountID).Count(&count).Error
+	return count, err
+}
+
+// The outbox lists public activities. Follower and following membership
+// stays private even when the account publishes its totals.
 func fediverseCollection(writer http.ResponseWriter, httpRequest *http.Request) error {
 	account, err := actorAccountByID(routeParam(httpRequest, "id"))
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -552,10 +579,9 @@ func fediverseCollection(writer http.ResponseWriter, httpRequest *http.Request) 
 	var total int64
 	switch kind {
 	case "followers":
-		err = solitudes.System.DB.Model(&model.FediverseFollower{}).Where("account_id = ?", account.ID).Count(&total).Error
+		total, err = fediverseFollowerCount(httpRequest.Context(), account.ID)
 	case "outbox":
-		err = solitudes.System.DB.Model(&model.Article{}).Where("author_id = ? AND visibility = ? AND template_id = ?",
-			account.ID, model.VisibilityPublic, solitudes.ArticleTemplateID).Count(&total).Error
+		return publicOutbox(writer, httpRequest, account)
 	case "following":
 		// Only accepted federated relationships count. Keep the membership private.
 		err = solitudes.System.DB.Model(&model.FollowedSource{}).Where("account_id=? AND kind=? AND state=?", account.ID, model.FollowKindFediverse, model.FollowStateActive).Count(&total).Error
@@ -673,14 +699,18 @@ func publicFederatedArticle(articleID string) (*model.Article, error) {
 		if err != nil {
 			return nil, err
 		}
-		for handle, id := range article.FederationMentions {
-			_, host, _ := strings.Cut(strings.TrimPrefix(handle, "@"), "@")
-			if blocks.actor(id) || blocks.url("https://"+host) {
-				delete(article.FederationMentions, handle)
-			}
-		}
+		filterArticleMentions(&article, blocks)
 	}
 	return &article, nil
+}
+
+func filterArticleMentions(article *model.Article, blocks *fediverseBlockList) {
+	for handle, id := range article.FederationMentions {
+		_, host, _ := strings.Cut(strings.TrimPrefix(handle, "@"), "@")
+		if blocks.actor(id) || blocks.url("https://"+host) {
+			delete(article.FederationMentions, handle)
+		}
+	}
 }
 
 // federatesAsArticle reports whether an article is shown to the fediverse
@@ -773,6 +803,15 @@ func absoluteSiteURL(raw string) string {
 }
 
 func fediverseArticle(writer http.ResponseWriter, httpRequest *http.Request) error {
+	return servePublicArticle(writer, httpRequest, false)
+}
+
+func fediverseArticleCreate(writer http.ResponseWriter, httpRequest *http.Request) error {
+	writer.Header().Set("Cache-Control", "no-store")
+	return servePublicArticle(writer, httpRequest, true)
+}
+
+func servePublicArticle(writer http.ResponseWriter, httpRequest *http.Request, create bool) error {
 	article, err := publicFederatedArticle(routeParam(httpRequest, "id"))
 	// Remote readers may interpret a 404 as a withdrawal.
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -784,6 +823,9 @@ func fediverseArticle(writer http.ResponseWriter, httpRequest *http.Request) err
 	}
 	if status := generationStatus(routeParam(httpRequest, "generation"), article); status != http.StatusOK {
 		return writeStatus(writer, status)
+	}
+	if create {
+		return writeActivityJSON(writer, http.StatusOK, withContext(articleCreateActivity(articleObject(article))))
 	}
 	if !wantsActivityJSON(httpRequest) {
 		return redirectResponse(writer, httpRequest, siteurl.ArticlePath(article.Slug), http.StatusFound)

@@ -18,7 +18,7 @@
     <ul class="public-profile-links" data-testid="public-profile-links">{{range .Data.profile_links}}<li><a href="{{.}}" class="u-url" rel="me nofollow noopener" target="_blank">{{profileLinkLabel .}}</a></li>{{end}}</ul>
   </section>{{end}}
   {{/* Written by the site, not by the person: set apart from their bio. */}}
-  {{if .Data.fediverse_handle}}<section class="public-profile-follow" aria-labelledby="profile-follow-title"><h2 id="profile-follow-title"><i class="fa-solid fa-globe" aria-hidden="true"></i> {{.Tr.T "follow_on_fediverse"}}</h2>
+  {{if .Data.fediverse_handle}}<section class="public-profile-follow" aria-labelledby="profile-follow-title"><h2 id="profile-follow-title"><i class="fa-solid fa-globe" aria-hidden="true"></i> {{.Tr.T "follow_on_fediverse"}}{{with .Data.follower_count}} · <span data-testid="profile-follower-count">{{if eq . "1"}}{{$.Tr.T "profile_one_follower"}}{{else}}{{$.Tr.T "profile_followers" .}}{{end}}</span>{{end}}</h2>
     <p>{{.Tr.T "follow_on_fediverse_hint" .Data.profile.Nickname}}</p>
     <p class="public-profile-handle"><code data-testid="public-profile-handle">{{.Data.fediverse_handle}}</code><button type="button" data-copy-text="{{.Data.fediverse_handle}}" aria-live="polite" data-copy-failed-label="{{.Tr.T "copy_handle_manually"}}" data-copied-label="{{.Tr.T "copied"}}">{{.Tr.T "copy"}}</button></p>
   </section>{{end}}

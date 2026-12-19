@@ -45,9 +45,8 @@ type Comment struct {
 	// on its article were closed: kept, not shown, not counted, until the
 	// article takes comments again.
 	HeldWhileClosed bool `gorm:"not null;default:false" form:"-"`
-	// Markdown marks a comment written as Markdown (every comment written on
-	// the site since Markdown comments). Older comments and fediverse
-	// replies are plain text and keep showing exactly as written.
+	// Markdown is a content format. Plain text, including fediverse replies,
+	// must never be interpreted as user-supplied Markdown.
 	Markdown bool `gorm:"not null;default:false" form:"-"`
 	// Private marks a direct message or private reply. Its remote audience
 	// is fixed at sending. Only the author and administrators can view it

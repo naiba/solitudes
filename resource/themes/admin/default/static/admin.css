@@ -73,6 +73,16 @@
 .stat-label i { color: var(--text-tertiary); }
 .stat-value { font-size: 30px; font-weight: 650; line-height: 1.2; }
 .stat-note { margin-top: 6px; font-size: 12px; color: var(--text-tertiary); }
+.runtime-health { margin: 0 0 24px; padding: 0 20px; font-size: 13px; overflow-wrap: anywhere; }
+.runtime-health[open] { padding-bottom: 14px; }
+.runtime-health summary { cursor: pointer; padding: 16px 0; font-size: 15px; font-weight: 600; }
+.runtime-health p, .runtime-health dt, .health-source span { color: var(--text-secondary); }
+.runtime-health dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; margin: 14px 0; }
+.runtime-health dl div { background: var(--bg-secondary); border-radius: 6px; padding: 12px; }
+.runtime-health dd { margin: 6px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.runtime-health h3 { font-size: 14px; margin: 20px 0 8px; }
+.health-source { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border-color); font-variant-numeric: tabular-nums; }
+@media (max-width: 950px) { .health-source { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; } }
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 20px; align-items: start; }
 .dashboard-side .wf-card { margin-bottom: 20px; }
 .dashboard-identity { margin: 28px 0; }

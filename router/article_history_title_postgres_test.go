@@ -124,40 +124,6 @@ func TestPostgresPublishSnapshotsTitleWithContent(t *testing.T) {
 	}
 }
 
-func TestPostgresHistoryTitleMigrationDoesNotInventOldTitles(t *testing.T) {
-	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}); err != nil {
-		t.Fatal(err)
-	}
-	a := model.Article{Title: "Latest title is not historical evidence", Slug: "migrated-history", Version: 2}
-	if err := db.Create(&a).Error; err != nil {
-		t.Fatal(err)
-	}
-	// Reproduce the deployed schema before historical titles were stored.
-	if err := db.Exec(`CREATE TABLE article_histories (
-		article_id uuid NOT NULL, editor_id uuid, version bigint NOT NULL,
-		"desc" text, content text, created_at timestamptz
-	)`).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Exec(`INSERT INTO article_histories (article_id, version, content, created_at) VALUES (?, 1, 'Original body', ?)`, a.ID, a.CreatedAt).Error; err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if err := db.AutoMigrate(&model.ArticleHistory{}); err != nil {
-			t.Fatal(err)
-		}
-		var missing bool
-		if err := db.Raw(`SELECT title IS NULL FROM article_histories WHERE article_id = ? AND version = 1`, a.ID).Scan(&missing).Error; err != nil || !missing {
-			t.Fatalf("migration invented an old title: %v", err)
-		}
-		var history model.ArticleHistory
-		if err := db.Take(&history, "article_id = ? AND version = 1", a.ID).Error; err != nil || history.Title != "" || history.Content != "Original body" {
-			t.Fatalf("migration changed the historical source: %+v %v", history, err)
-		}
-	}
-}
-
 func TestPostgresHistoricalTitleRenderingAndMissingTitle(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
 	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}); err != nil {

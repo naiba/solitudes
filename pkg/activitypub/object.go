@@ -146,8 +146,6 @@ func HTMLToText(html string, limit int) string {
 // type and its object's type, as "Create Note") and the object it is
 // about. An Undo is about what the activity it withdraws is about (the
 // post liked or boosted, the account followed), as that activity is.
-// The queue and the migration of the rows queued before these keys were
-// stored both use it, so they agree.
 func DeliveryKey(activity map[string]any) (name, objectID string) {
 	kind, _ := activity["type"].(string)
 	name = kind

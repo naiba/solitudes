@@ -3,7 +3,10 @@ package router
 import (
 	"context"
 	"errors"
+	"io"
 	"log"
+	"net"
+	"net/url"
 	"time"
 
 	"gorm.io/gorm"
@@ -88,9 +91,18 @@ func pollFeed(source *model.FeedSource) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	feed, final, etag, lastModified, _, err := fetchFeed(ctx, source.URL, source.ETag, source.LastModified)
-	// A validator belongs to one document. Repair old copies even when
-	// the unconditional fetch fails, but never advance to a different
-	// destination on a 304 alone. Retry at most once per poll.
+	// Retry only a broken GET before response headers. Status, policy,
+	// certificate and parsing failures keep their original attribution.
+	var request *url.Error
+	var connection *net.OpError
+	repeated := ctx.Err() == nil && errors.As(err, &request) && !errors.Is(err, egress.ErrNoProxy) &&
+		(errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || request.Timeout() || errors.As(err, &connection))
+	if repeated {
+		feed, final, etag, lastModified, _, err = fetchFeed(ctx, source.URL, source.ETag, source.LastModified)
+	}
+	// Validators belong to a single document. Clear them on a redirect
+	// change even when an unconditional fetch fails. Never advance to a
+	// different destination on a 304 alone. Retry at most once per poll.
 	var destinations []string
 	destination := ""
 	// The response identifies its document even on a bad status, body or parse.
@@ -103,7 +115,7 @@ func pollFeed(source *model.FeedSource) {
 		if err != nil || feed != nil {
 			break
 		}
-		if attempt != 0 {
+		if repeated || attempt != 0 {
 			err = errors.New("feed returned 304 without a validator")
 			break
 		}

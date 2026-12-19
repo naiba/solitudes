@@ -245,8 +245,13 @@ func newDatabase(conf *model.Config) (*gorm.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
-	db, err := gorm.Open(postgres.New(postgres.Config{Conn: connections}), &gorm.Config{Logger: databaselog.New(os.Stdout, conf.Debug)})
+	if err := waitForPostgres(connections); err != nil {
+		connections.Close()
+		return nil, fmt.Errorf("failed to open database: %w", err)
+	}
+	db, err := gorm.Open(postgres.New(postgres.Config{Conn: connections}), &gorm.Config{DisableAutomaticPing: true, Logger: databaselog.New(os.Stdout, conf.Debug)})
 	if err != nil {
+		connections.Close()
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
 	// Text from other sites is stored as valid UTF-8 without NUL, wherever
@@ -327,7 +332,16 @@ func newSystem(c *model.Config, d *gorm.DB, h *cache.Cache,
 }
 
 func migrate() error {
-	return initializeDatabase(System.DB)
+	if err := initializeDatabase(System.DB); err != nil {
+		return err
+	}
+	if err := reconcileArticleComments(System.DB); err != nil {
+		return fmt.Errorf("reconcile article comments: %w", err)
+	}
+	if err := recoverSearchDocuments(); err != nil {
+		log.Printf("Search recovery failed: %v", err)
+	}
+	return nil
 }
 
 func initializeDatabase(db *gorm.DB) error {
@@ -343,24 +357,11 @@ func initializeDatabase(db *gorm.DB) error {
 		return fmt.Errorf("failed to create uuid-ossp extension: %w", err)
 	}
 	// RemotePost comes before Comment: comments of reply pages refer to it.
-	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCConsent{}, &model.DatabaseMigration{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.Article{}, &model.ArticleHistory{}, &model.RedirectRule{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.Comment{}, &model.FeedVisit{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
+	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCConsent{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.Article{}, &model.ArticleHistory{}, &model.RedirectRule{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.Comment{}, &model.FeedVisit{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
 		&model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{}, &model.OutgoingCharge{}, &model.FormSubmission{}); err != nil {
 		return fmt.Errorf("failed to auto migrate models: %w", err)
 	}
-	// Articles closed before closing times were recorded count as closed
-	// from now: what they already show stays, later responses are held.
-	if err := db.Exec("UPDATE articles SET comments_closed_at = now() WHERE disable_comment AND comments_closed_at IS NULL").Error; err != nil {
-		return fmt.Errorf("record when comments were closed: %w", err)
-	}
-	if err := model.MigrateDatabasePolicy(db); err != nil {
-		return err
-	}
-	if err := model.MigrateOIDCConsent(db); err != nil {
-		return fmt.Errorf("migrate persistent OIDC consent: %w", err)
-	}
-	// Articles whose slug became a system path are moved when the server
-	// starts (router.Serve), where other sites can be told.
-	return nil
+	return model.MigrateDatabasePolicy(db)
 }
 
 func maintainDatabase() {

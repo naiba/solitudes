@@ -313,13 +313,14 @@ func newActivityID(accountID string) string {
 // nothing to queue. A save queues it in its own transaction instead (see
 // articleDelivery and articleChangeWork).
 func federateArticle(article *model.Article, kind string) error {
+	hadMentions := len(article.FederationMentions) > 0 || article.MentionNextAttemptAt != nil || article.MentionFailures != 0
 	prepared, err := articleDelivery(article, kind)
-	if err != nil || prepared == nil {
+	if err != nil {
 		return err
 	}
 	if err := solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
-		if kind != "Delete" && (len(prepared.previousMentions) > 0 || len(article.FederationMentions) > 0) {
-			if err := tx.Model(article).Select("FederationMentions").UpdateColumns(article).Error; err != nil {
+		if hadMentions || len(article.FederationMentions) > 0 || article.MentionNextAttemptAt != nil {
+			if err := tx.Model(article).Select("FederationMentions", "MentionRetries", "MentionNextAttemptAt", "MentionFailures").UpdateColumns(article).Error; err != nil {
 				return err
 			}
 		}
@@ -334,6 +335,7 @@ func federateArticle(article *model.Article, kind string) error {
 // articleDelivery prepares an article's activity (see federateArticle), nil
 // when there is nothing to send.
 func articleDelivery(article *model.Article, kind string) (*preparedDelivery, error) {
+	article.MentionRetries, article.MentionNextAttemptAt, article.MentionFailures = nil, nil, 0
 	return prepareArticleDelivery(article, kind, true)
 }
 
@@ -364,8 +366,13 @@ func prepareArticleDelivery(article *model.Article, kind string, discover bool) 
 	// deliveries and consume receipts after the last follower has left.
 	previous := article.FederationMentions
 	var named map[string]string
-	activity := map[string]any{"@context": "https://www.w3.org/ns/activitystreams", "id": newActivityID(author.ID),
-		"type": kind, "actor": actorID(author.ID), "to": []string{activitypub.PublicAudience}, "cc": []string{actorID(author.ID) + "/followers"}}
+	var activity map[string]any
+	if kind != "Create" {
+		activity = withContext(map[string]any{
+			"id": newActivityID(author.ID), "type": kind, "actor": actorID(author.ID),
+			"to": []string{activitypub.PublicAudience}, "cc": []string{actorID(author.ID) + "/followers"},
+		})
+	}
 	if kind == "Delete" {
 		activity["object"] = map[string]any{"id": articleObjectIDOf(article), "type": "Tombstone"}
 	} else {
@@ -383,7 +390,11 @@ func prepareArticleDelivery(article *model.Article, kind string, discover bool) 
 		for _, inbox := range named {
 			inboxes = append(inboxes, inbox)
 		}
-		activity["object"], activity["cc"] = completeArticleObject(article, obj, kind), obj["cc"]
+		if kind == "Create" {
+			activity = withContext(articleCreateActivity(obj))
+		} else {
+			activity["object"], activity["cc"] = completeArticleObject(article, obj, kind), obj["cc"]
+		}
 	}
 	pending := pendingDelivery{accountID: author.ID, inboxes: inboxes, namedInboxes: named, activity: activity}
 	delivery, err := pending.prepare()
@@ -1150,7 +1161,9 @@ func deliverActivity(client *http.Client, delivery *model.FediverseDelivery) (re
 		}
 		return true, time.Time{}
 	}
+	started := time.Now()
 	status, err := postActivity(client, delivery)
+	elapsed := time.Since(started)
 	// Once the POST was written, losing the response leaves delivery
 	// uncertain. Keep its recipients for Delete even if this row was replaced.
 	var uncertain unacknowledgedPost
@@ -1163,6 +1176,7 @@ func deliverActivity(client *http.Client, delivery *model.FediverseDelivery) (re
 	// See outgoing_failures.go: this site's failures only put the
 	// delivery off, until the grace has passed.
 	putOff, since := takeLocalFailure(err, delivery.LocalFailureSince, time.Now())
+	recordDelivery(elapsed, err == nil && status < 300, putOff)
 	if putOff {
 		retryAt = time.Now().Add(localFailureRetryDelay)
 		if !save(map[string]any{"next_attempt_at": retryAt, "last_status": 0, "last_error": err.Error(),

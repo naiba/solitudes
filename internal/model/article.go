@@ -64,6 +64,11 @@ type Article struct {
 	// Verified public handles for this revision. Serving or retrying an
 	// object must never perform discovery or silently change its audience.
 	FederationMentions map[string]string `gorm:"serializer:json;type:jsonb" form:"-" json:"-"`
+	// Pending discovery belongs to this publication. A replacement save or
+	// deletion cancels it without leaving an independent job behind.
+	MentionRetries       []ArticleMentionRetry `gorm:"serializer:json;type:jsonb" form:"-" json:"-"`
+	MentionNextAttemptAt *time.Time            `gorm:"index:idx_article_mentions_due,where:mention_next_attempt_at IS NOT NULL" form:"-" json:"-"`
+	MentionFailures      int                   `gorm:"not null;default:0" form:"-" json:"-"`
 	// CommentsClosedAt is when comments were last closed. Fediverse replies
 	// and Webmentions still arrive afterwards; those received later are held
 	// (HeldWhileClosed) and shown once comments open again.
@@ -177,4 +182,14 @@ func (a Article) CommentsClosedDate() time.Time {
 		return time.Time{}
 	}
 	return *a.CommentsClosedAt
+}
+
+// ArticleMentionRetry contains only a handle visible to anonymous readers.
+type ArticleMentionRetry struct {
+	Handle string
+	// Once WebFinger succeeds, retries cannot switch to a new owner.
+	ActorID           string
+	Attempts          int
+	LocalFailureSince *time.Time
+	Next              time.Time
 }

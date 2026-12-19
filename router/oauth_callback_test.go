@@ -36,6 +36,7 @@ func TestOAuthCallbackProxyFailureConsumesStateWithoutRejectingIdentity(t *testi
 		if err := db.Create(&model.OAuthAttempt{ID: provider, Provider: provider, StateHash: secretHash(state), ExpiresAt: time.Now().Add(time.Minute)}).Error; err != nil {
 			t.Fatal(err)
 		}
+		snapshot := operationSnapshot()
 		before := len(proxy.Targets())
 		for _, want := range []int{503, 400} {
 			r := httptest.NewRequest("GET", "/auth/"+provider+"/callback?state="+state+"&code=local-code", nil)
@@ -45,6 +46,9 @@ func TestOAuthCallbackProxyFailureConsumesStateWithoutRejectingIdentity(t *testi
 			if w.Code != want || strings.Contains(w.Body.String(), "local-") {
 				t.Errorf("%s: status %d, want %d, body %q", provider, w.Code, want, w.Body.String())
 			}
+		}
+		if c := operationSnapshot(); c.ProviderUnavailable != snapshot.ProviderUnavailable+1 || c.IdentityRejected != snapshot.IdentityRejected || c.IdentityVerified != snapshot.IdentityVerified {
+			t.Errorf("misclassified exchange or counted a replay: %+v", c)
 		}
 		if got := proxy.Targets()[before:]; len(got) != 1 || got[0] != host {
 			t.Errorf("%s exchange attempts %v, want just one", provider, got)

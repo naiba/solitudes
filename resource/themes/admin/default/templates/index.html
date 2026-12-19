@@ -14,6 +14,41 @@
         <div class="section-heading"><h2>{{.Tr.T "identity_management"}}</h2><a href="/admin/audit">{{.Tr.T "security_audit"}} →</a></div>
         {{template "admin/identity_stats" .}}
     </section>
+    <details class="wf-card runtime-health" data-testid="runtime-health">
+        <summary>{{.Tr.T "health.title"}}</summary>
+        {{with .Data.health}}
+        <p>{{$.Tr.T "health.window"}}</p>
+        <dl>
+            <div><dt>{{$.Tr.T "health.delivery"}}</dt><dd>{{.Delivered}} / {{.Deferred}} / {{.Rejected}}</dd></div>
+            <div><dt>{{$.Tr.T "health.rate"}}</dt><dd>{{.DeliverySummary}}</dd></div>
+            <div><dt>{{$.Tr.T "health.signature"}}</dt><dd>{{.Verified}} / {{.Malformed}} / {{.BadSignature}} / {{.KeyUnavailable}}</dd></div>
+            <div><dt>{{$.Tr.T "health.identity"}}</dt><dd>{{.IdentityVerified}} / {{.ProviderUnavailable}} / {{.IdentityRejected}}</dd></div>
+        </dl>
+        {{if .Proxy}}
+        <dl>
+            <div><dt>{{$.Tr.T "health.tunnel"}}</dt><dd>{{.TunnelOK}} / {{.TunnelFail}}</dd></div>
+            <div><dt>{{$.Tr.T "health.dns"}}</dt><dd>{{.DNSOK}} / {{.DNSFail}}</dd></div>
+        </dl>
+        {{else}}<p>{{$.Tr.T "health.no_proxy"}}</p>{{end}}
+        {{if .Available}}
+        <dl>
+            <div><dt>{{$.Tr.T "health.queue"}}</dt><dd>{{.Pending}} / {{.Failed}}</dd></div>
+            <div><dt>{{$.Tr.T "health.mentions"}}</dt><dd>{{.Resolving}} / {{.Unresolved}}</dd></div>
+        </dl>
+        {{if .Feeds}}
+        <h3>{{$.Tr.T "health.feeds"}}</h3>
+        {{range .Feeds}}
+        <div class="health-source">
+            <strong>{{.Host}}</strong>
+            <span>{{$.Tr.T "health.failures"}} {{.Failures}}{{if .Deferred}} · {{$.Tr.T "health.deferred"}}{{end}}</span>
+            <span>{{$.Tr.T "health.last"}} {{.Last}}</span>
+            <span>{{$.Tr.T "health.next"}} {{.Next}}</span>
+        </div>
+        {{end}}
+        {{end}}
+        {{else}}<p role="status">{{$.Tr.T "health.unavailable"}}</p>{{end}}
+        {{end}}
+    </details>
     <div class="dashboard-grid">
         <div class="wf-card">
             <div class="wf-card-header">{{.Tr.T "quick_topic_publish"}}</div>

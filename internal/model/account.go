@@ -26,7 +26,7 @@ type Account struct {
 	// paragraph; other servers get it rendered as HTML.
 	Bio string `gorm:"type:text" json:"bio,omitempty"`
 	// Username is the stable public handle: /@username and @username@domain
-	// in the fediverse. Optional for accounts created before it existed.
+	// in the fediverse. Accounts can opt in by choosing a username.
 	Username *string `gorm:"uniqueIndex;default:NULL" json:"username,omitempty"`
 	// Links are the owner's other profiles, one URL per line, published with
 	// rel="me" so other sites can verify the identity.

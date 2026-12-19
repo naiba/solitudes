@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"log"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -65,6 +67,16 @@ func publicUserProfile(writer http.ResponseWriter, httpRequest *http.Request) er
 const publicProfileColumns = "id, nickname, bio, role, created_at, username, links, federation_paused_at, disabled_at"
 
 func renderPublicProfile(writer http.ResponseWriter, httpRequest *http.Request, account model.Account, articlePage, commentPage int) error {
+	handle := fediverseHandleIfFederated(&account)
+	var followerCount string
+	if handle != "" {
+		// A missing count must not read as zero or hide the public profile.
+		if count, err := fediverseFollowerCount(httpRequest.Context(), account.ID); err != nil {
+			log.Printf("count profile followers: %v", err)
+		} else {
+			followerCount = strconv.FormatInt(count, 10)
+		}
+	}
 	publicArticles := solitudes.System.DB.Model(&model.Article{}).Where("author_id = ? AND visibility = 'public'", account.ID)
 	var articleTotal int64
 	if err := publicArticles.Session(&gorm.Session{}).Count(&articleTotal).Error; err != nil {
@@ -126,7 +138,7 @@ func renderPublicProfile(writer http.ResponseWriter, httpRequest *http.Request, 
 	return renderPage(writer, httpRequest, http.StatusOK, "site/user_profile", injectSiteData(writer, httpRequest, viewData{
 		"delivery_problems": problems,
 		"title":             account.Nickname, "desc": usercontent.IntroductionSummary(account.Bio, 160), "profile": account, "noindex": noindex,
-		"profile_links": profileLinks(account.Links), "fediverse_handle": fediverseHandleIfFederated(&account),
+		"profile_links": profileLinks(account.Links), "fediverse_handle": handle, "follower_count": followerCount,
 		// Readers write the introduction: only safe user markup survives.
 		"introduction_html": profileIntroductionHTML(&account),
 		"articles":          articles, "comments": comments,

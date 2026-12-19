@@ -50,7 +50,7 @@ type settingsRequest struct {
 	AdminTheme   string  `json:"admin_theme,omitempty" form:"admin_theme"`
 	ThemeConfig  *string `json:"theme_config,omitempty" form:"theme_config"`
 	// The protocol switches are pointers: a client that does not send them
-	// (an older admin page, a script) leaves them as they are.
+	// leaves them unchanged during a partial update.
 	ActivityPubEnabled *bool `json:"activitypub_enabled,omitempty" form:"activitypub_enabled"`
 	WebmentionEnabled  *bool `json:"webmention_enabled,omitempty" form:"webmention_enabled"`
 	// EgressProxy is a pointer for the same reason; "" removes the proxy.

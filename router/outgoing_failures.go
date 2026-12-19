@@ -27,7 +27,8 @@ import (
 // other result.
 //
 // The paths: deliveries (deliverActivity), Webmentions checked
-// (verifyWebmention) and sent (sendOutgoingWebmention), feeds (pollFeed)
+// (verifyWebmention) and sent (sendOutgoingWebmention), deferred mentions
+// (deferMention), feeds (pollFeed)
 // and discussions (fetchPendingThreads) follow this rule. The inbox
 // returns 503 for local failures. The image proxy can still serve cached
 // content (200) or report a known missing image (404). Otherwise a local

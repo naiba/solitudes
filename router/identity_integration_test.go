@@ -56,7 +56,6 @@ func newIdentityTestDB(t *testing.T) *gorm.DB {
 		`CREATE TABLE o_id_c_signing_keys (id TEXT PRIMARY KEY, key_der BLOB, active BOOL, created_at datetime)`,
 		`CREATE TABLE o_id_c_consents (account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, client_id TEXT NOT NULL REFERENCES o_id_c_clients(id) ON DELETE CASCADE, scopes TEXT NOT NULL, created_at datetime, updated_at datetime, PRIMARY KEY (account_id, client_id))`,
 		`CREATE INDEX idx_o_id_c_consents_client_id ON o_id_c_consents (client_id)`,
-		`CREATE TABLE database_migrations (name TEXT PRIMARY KEY, completed_at datetime NOT NULL)`,
 		`CREATE TABLE o_id_c_crypto_keys (id TEXT PRIMARY KEY, key BLOB)`,
 	} {
 		if err := db.Exec(ddl).Error; err != nil {

@@ -208,11 +208,22 @@ func inboxSigner(ctx context.Context, id string) (actor *model.RemoteActor, fetc
 
 // verifyActivitySender checks the HTTP signature and that the signer is the
 // actor of the activity: a valid key of one actor must not speak for another.
-func verifyActivitySender(ctx context.Context, httpRequest *http.Request, body []byte, activity activitypub.Object) (*model.RemoteActor, error) {
+func verifyActivitySender(ctx context.Context, httpRequest *http.Request, body []byte, activity activitypub.Object) (_ *model.RemoteActor, result error) {
 	parameters, err := activitypub.ParseSignature(httpRequest)
 	if err != nil {
+		countOperation(&operations.samples.Malformed)
 		return nil, err
 	}
+	defer func() {
+		switch {
+		case result == nil:
+			countOperation(&operations.samples.Verified)
+		case errors.Is(result, errUnverifiedActivity):
+			countOperation(&operations.samples.BadSignature)
+		default:
+			countOperation(&operations.samples.KeyUnavailable)
+		}
+	}()
 	actorURL := activitypub.ID(activity["actor"])
 	// The signer is the activity's actor only if that actor's own document
 	// publishes the signing key (checked below). Do not derive the owner from
@@ -724,8 +735,8 @@ func applyRemoteEditOnce(object activitypub.Object, sender *model.RemoteActor) e
 		if err != nil {
 			return err
 		}
-		// A replay barrier can predate separate moderation markers. Its
-		// presence alone is never evidence of a new remote deletion.
+		// A replay barrier prevents republication. It does not authorize
+		// deleting another copy of the object.
 		if blocked {
 			return nil
 		}

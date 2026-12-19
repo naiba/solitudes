@@ -37,7 +37,7 @@ func PruneFederationRecords(ctx context.Context, db *gorm.DB, now time.Time) (in
 
 // DiscardedCreate distinguishes an abandoned parent from one delivered
 // successfully. Keep digests until withdrawal or a replacement Create
-// for that inbox, including copies rebuilt on promotion or migration.
+// for that inbox, including copies rebuilt when the author regains publishing access.
 type DiscardedCreate struct {
 	ObjectDigest []byte `gorm:"primaryKey;type:bytea"`
 	InboxDigest  []byte `gorm:"primaryKey;type:bytea"`

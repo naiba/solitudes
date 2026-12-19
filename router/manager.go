@@ -73,12 +73,18 @@ func manager(writer http.ResponseWriter, httpRequest *http.Request) error {
 			LIMIT 4
 		`, oneDayAgo).Scan(&rssSubscribers).Error
 	})
+	var health runtimeHealth
+	g.Go(func() error {
+		health = readRuntimeHealth(httpRequest.Context())
+		return nil
+	})
 	_ = g.Wait()
 
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 
 	return renderPage(writer, httpRequest, http.StatusOK, "admin/index", injectSiteData(writer, httpRequest, viewData{
+		"health":     health,
 		"overview":   overview,
 		"title":      requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator).T("dashboard"),
 		"articleNum": articleNum,

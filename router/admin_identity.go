@@ -123,6 +123,8 @@ func adminUsersQuery(db *gorm.DB) *gorm.DB {
 }
 
 func adminClientsQuery(db *gorm.DB) *gorm.DB {
+	// Show incomplete records for revocation. A missing owner does not
+	// grant ownership to the administrator viewing this page.
 	facts := model.LoginFactsSQL + " AS logins WHERE action = 'oidc.login' AND client_id = c.id"
 	return db.Table("o_id_c_clients AS c").Select(`c.*, COALESCE(a.nickname, '') AS owner_name, COALESCE(a.email, '') AS owner_email,
 	 (SELECT COALESCE(SUM(login_count), 0) FROM ` + facts + `) AS login_count,

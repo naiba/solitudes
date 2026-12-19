@@ -80,9 +80,9 @@ func TestPostgresAdministratorInitialization(t *testing.T) {
 	if err := initializeDatabase(db); err != nil {
 		t.Fatal(err)
 	}
-	var consentMigrationCount int64
-	if err := db.Table("database_migrations").Where("name = ?", "oidc_persistent_consent").Count(&consentMigrationCount).Error; err != nil || consentMigrationCount != 1 {
-		t.Fatalf("startup did not complete the empty consent migration: count=%d error=%v", consentMigrationCount, err)
+	var consentCount int64
+	if err := db.Model(&model.OIDCConsent{}).Count(&consentCount).Error; err != nil || consentCount != 0 {
+		t.Fatalf("expected an empty consent store at setup: count=%d error=%v", consentCount, err)
 	}
 	if err := requireAdministrator(db); err == nil {
 		t.Fatal("uninitialized server must not start")

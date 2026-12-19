@@ -280,60 +280,6 @@ func TestPostgresQueuesDoNotRepeatAWriteThatFailed(t *testing.T) {
 	}
 }
 
-func TestPostgresArticlesMovedOffSystemPathsAreAnnounced(t *testing.T) {
-	site := newFollowingTestSite(t, "indie")
-	if err := site.db.Create(&model.FediverseFollower{AccountID: site.author.ID, ActorID: "https://remote.example/users/x", Inbox: "https://remote.example/inbox"}).Error; err != nil {
-		t.Fatal(err)
-	}
-	movedArticle := model.Article{Title: "Following", Slug: "following", Content: "See [this](https://linked.example/post).", TemplateID: solitudes.ArticleTemplateID,
-		Version: 1, Visibility: model.VisibilityPublic, AuthorID: &site.author.ID}
-	if err := site.db.Create(&movedArticle).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := site.db.Create(&model.SentWebmention{ArticleID: movedArticle.ID, Target: "https://linked.example/post"}).Error; err != nil {
-		t.Fatal(err)
-	}
-	before := movedArticle.UpdatedAt
-	if err := site.db.AutoMigrate(&model.RedirectRule{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := site.db.Create(&model.RedirectRule{SourcePath: "/article-following", TargetPath: "/other"}).Error; err != nil {
-		t.Fatal(err)
-	}
-	moveArticlesOffSystemPaths()
-	if err := site.db.Take(&movedArticle, "id = ?", movedArticle.ID).Error; err != nil {
-		t.Errorf("query: %v", err)
-	}
-	if movedArticle.Slug != "article-following-2" {
-		t.Fatalf("slug %q", movedArticle.Slug)
-	}
-	site.pages.Use(registeredRedirect)
-	site.pages.Get("/{slug}", article)
-	if code, body, loc := site.page(t, "GET", "/"+movedArticle.Slug, "", nil); code != 200 || loc != "" || !strings.Contains(body, "linked.example/post") {
-		t.Errorf("moved article: status=%d location=%q", code, loc)
-	}
-	var deliveries []model.FediverseDelivery
-	if err := site.db.Find(&deliveries, "account_id = ?", site.author.ID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if len(deliveries) != 1 || !strings.Contains(deliveries[0].Payload, "\"Update\"") || !strings.Contains(deliveries[0].Payload, "/article-following") {
-		t.Fatalf("followers were not told the new address: %+v", deliveries)
-	}
-	updates := queuedPayloads(t, site.db, "Update", articleObjectID(movedArticle.ID))
-	if len(updates) != 1 || !movedArticle.UpdatedAt.After(before) || updatedOf(t, updates[0]).Unix() != movedArticle.UpdatedAt.Unix() {
-		t.Fatalf("edit time %v before %v updates %v", movedArticle.UpdatedAt, before, updates)
-	}
-	for _, source := range []string{publicBaseURL() + "/following", publicBaseURL() + "/article-following-2"} {
-		var queued int64
-		if err := site.db.Model(&model.OutgoingWebmention{}).Where("source = ? AND target = ?", source, "https://linked.example/post").Count(&queued).Error; err != nil {
-			t.Errorf("query: %v", err)
-		}
-		if queued != 1 {
-			t.Errorf("no Webmention from %s to the linked site", source)
-		}
-	}
-}
-
 func TestPostgresAuthorsDemotedWhileActivityPubWasOffArePausedWhenItIsBack(t *testing.T) {
 	site := newFollowingTestSite(t, "indie")
 	var mu sync.Mutex

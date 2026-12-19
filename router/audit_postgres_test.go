@@ -28,7 +28,7 @@ import (
 func auditTestDB(t *testing.T) (*gorm.DB, model.Account, model.Account) {
 	t.Helper()
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.OIDCClient{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCConsent{}, &model.DatabaseMigration{}); err != nil {
+	if err := db.AutoMigrate(&model.OIDCClient{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCConsent{}); err != nil {
 		t.Fatal(err)
 	}
 	previous := solitudes.System
@@ -368,6 +368,10 @@ func TestPostgresAuditManagementPages(t *testing.T) {
 	if err := db.Create(&client).Error; err != nil {
 		t.Fatal(err)
 	}
+	unassigned := model.OIDCClient{ID: "unassigned", Name: "Unassigned application", RedirectURIsJSON: "[]"}
+	if err := db.Create(&unassigned).Error; err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 27; i++ {
 		id, err := uuid.GenerateUUID()
 		if err != nil {
@@ -400,6 +404,23 @@ func TestPostgresAuditManagementPages(t *testing.T) {
 			app.Get("/admin/oidc/clients", requireAdmin, oidcClientsPage)
 			app.Get("/admin/oidc/clients/:id", requireAdmin, adminClientDetail)
 			app.Get("/admin/audit", requireAdmin, auditPage)
+			// Missing ownership metadata must never imply administrator ownership.
+			for _, route := range []string{"/admin/oidc/clients?q=unassigned", "/admin/oidc/clients/" + unassigned.ID} {
+				for lang, label := range map[string]string{"zh": "归属未知", "en": "Unknown owner"} {
+					req := httptest.NewRequest("GET", route, nil)
+					req.Header.Set("Accept-Language", lang)
+					response, err := testRequest(app, req)
+					if err != nil {
+						t.Fatal(err)
+					}
+					body, err := io.ReadAll(response.Body)
+					response.Body.Close()
+					if err != nil || response.StatusCode != 200 || !strings.Contains(string(body), unassigned.Name) ||
+						!strings.Contains(string(body), label) || strings.Contains(string(body), `data-testid="admin-client-owner"`) {
+						t.Errorf("%s %s: expected unassigned client with unknown owner, status %d, read error %v", lang, route, response.StatusCode, err)
+					}
+				}
+			}
 			for _, route := range []string{"/admin/users", "/admin/users?q=Reader", "/admin/users/" + reader.ID, "/admin/oidc/clients?owner_id=" + reader.ID, "/admin/oidc/clients/" + client.ID, "/admin/audit", "/admin/oidc/clients?page=2&owner_id=" + reader.ID} {
 				response, err := testRequest(app, httptest.NewRequest("GET", route, nil))
 				if err != nil {
@@ -412,6 +433,9 @@ func TestPostgresAuditManagementPages(t *testing.T) {
 				}
 				if strings.Contains(route, "page=2") && strings.Count(string(body), `data-testid="admin-client-row"`) != 3 {
 					t.Fatal("application pagination lost or duplicated records")
+				}
+				if route == "/admin/oidc/clients/"+client.ID && !strings.Contains(string(body), `href="/admin/users/`+reader.ID+`" data-testid="admin-client-owner"`) {
+					t.Error("missing link to the registered owner")
 				}
 				if response.StatusCode != 200 {
 					t.Fatalf("%s: status %d", route, response.StatusCode)

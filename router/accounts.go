@@ -101,15 +101,13 @@ func multilineFormText(text string) string {
 	return strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 }
 
-// checkProfileDraft refuses a profile the form may not save. storedBio is
-// the bio as it is now: its length is checked only when the form changes
-// it. An unchanged over-limit bio must not prevent a nickname edit.
-func checkProfileDraft(draft profileDraft, storedBio string) error {
+// Use one limit for every saved profile, including administrator edits.
+func checkProfileDraft(draft profileDraft) error {
 	if draft.Nickname == "" || utf8.RuneCountInString(draft.Nickname) > 80 || strings.ContainsAny(draft.Nickname, "\r\n\x00") {
 		return refuseProfile(http.StatusBadRequest, "profile_error_nickname_invalid")
 	}
-	// Compare browser line endings consistently with the form and startup.
-	if draft.Bio != multilineFormText(storedBio) && utf8.RuneCountInString(draft.Bio) > model.MaxBioRunes || strings.ContainsRune(draft.Bio, '\x00') {
+	// The draft already has normalized browser line endings.
+	if utf8.RuneCountInString(draft.Bio) > model.MaxBioRunes || strings.ContainsRune(draft.Bio, '\x00') {
 		return refuseProfile(http.StatusBadRequest, "profile_error_bio_invalid")
 	}
 	if draft.Username != "" && !usernamePattern.MatchString(draft.Username) {
@@ -123,7 +121,7 @@ func checkProfileDraft(draft profileDraft, storedBio string) error {
 }
 
 func saveAccountProfile(writer http.ResponseWriter, httpRequest *http.Request, account *model.Account, draft profileDraft) error {
-	if err := checkProfileDraft(draft, account.Bio); err != nil {
+	if err := checkProfileDraft(draft); err != nil {
 		return err
 	}
 	nickname, bio, username, links, visible := draft.Nickname, draft.Bio, draft.Username, draft.Links, draft.DirectoryVisible

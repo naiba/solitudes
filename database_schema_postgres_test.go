@@ -43,18 +43,6 @@ func TestPostgresRepeatedStartupLeavesTheSchemaAlone(t *testing.T) {
 	if err := initializeDatabase(db); err != nil {
 		t.Fatal(err)
 	}
-	// Databases created before the fix carry the old column defaults.
-	for _, statement := range []string{
-		"ALTER TABLE comments ALTER COLUMN email_read_status SET DEFAULT NULL",
-		"ALTER TABLE comments ALTER COLUMN email_tracking_token SET DEFAULT NULL",
-	} {
-		if err := db.Exec(statement).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := initializeDatabase(db); err != nil {
-		t.Fatal(err)
-	}
 	recorder := &migrationStatementRecorder{Interface: logger.Discard}
 	if err := initializeDatabase(db.Session(&gorm.Session{Logger: recorder})); err != nil {
 		t.Fatal(err)
@@ -62,9 +50,7 @@ func TestPostgresRepeatedStartupLeavesTheSchemaAlone(t *testing.T) {
 	if len(recorder.statements) == 0 {
 		t.Fatal("the statement recorder saw nothing")
 	}
-	// gorm creates an index a model declares whenever it is missing: an
-	// index still declared after the start dropped it as unused
-	// (obsoleteIndexes) was built and dropped again at every start.
+	// Repeated startup must not build and immediately discard an index.
 	created, dropped := map[string]bool{}, map[string]bool{}
 	indexName := regexp.MustCompile(`(?i)^(CREATE (?:UNIQUE )?INDEX|DROP INDEX)(?: CONCURRENTLY)?(?: IF (?:NOT )?EXISTS)? "?([a-z0-9_]+)"?`)
 	for _, statement := range recorder.statements {
@@ -87,37 +73,14 @@ func TestPostgresRepeatedStartupLeavesTheSchemaAlone(t *testing.T) {
 	}
 }
 
-func TestPostgresStartupRemovesUnusedIndexesAndColumns(t *testing.T) {
+func TestPostgresStartupCreatesQueueIndexes(t *testing.T) {
 	db := administratorTestDB(t)
 	if err := initializeDatabase(db); err != nil {
 		t.Fatal(err)
 	}
-	obsolete := map[string]string{
-		"idx_email": "comments (email)", "idx_nickname_email": "comments (nickname, email)", "idx_feed_visits_ip": "feed_visits (ip)",
-	}
-	for name, definition := range obsolete {
-		if err := db.Exec("CREATE INDEX IF NOT EXISTS " + name + " ON " + definition).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := db.Exec("ALTER TABLE article_histories ADD COLUMN IF NOT EXISTS \"desc\" text").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := initializeDatabase(db); err != nil {
-		t.Fatal(err)
-	}
-	var left []string
-	if err := db.Raw("SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname IN ?", keysOf(obsolete)).Scan(&left).Error; err != nil {
-		t.Fatal(err)
-	}
-	if len(left) != 0 {
-		t.Errorf("unused indexes survived the migration: %v", left)
-	}
-	if db.Migrator().HasColumn(&model.ArticleHistory{}, "desc") {
-		t.Error("article_histories.desc, written and read by nothing, survived the migration")
-	}
 	// The queues are found through indexes of their waiting rows only.
 	for name, want := range map[string]string{
+		"idx_article_mentions_due":                "(mention_next_attempt_at) WHERE (mention_next_attempt_at IS NOT NULL)",
 		"idx_webmention_article_source_target":    "(article_id, source, target)",
 		"idx_followed_source_account_kind_target": "(account_id, kind, target)",
 		"idx_remote_posts_thread_fetch_due":       "(updated_at) WHERE thread_fetch_pending",
@@ -134,14 +97,6 @@ func TestPostgresStartupRemovesUnusedIndexesAndColumns(t *testing.T) {
 			t.Errorf("index %s = %q, want it to end with %q", name, definition, want)
 		}
 	}
-}
-
-func keysOf(values map[string]string) []string {
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	return keys
 }
 
 // What a followed post brought (its origins, recipients and the reactions

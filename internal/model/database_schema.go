@@ -72,12 +72,6 @@ func MigrateDatabasePolicy(db *gorm.DB) error {
 				}
 			}
 		}
-		if err := bindVerificationLinksToTheirAddress(tx); err != nil {
-			return err
-		}
-		if err := normalizeProfileLineBreaks(tx); err != nil {
-			return err
-		}
 		for _, ddl := range []string{
 			`CREATE INDEX IF NOT EXISTS idx_articles_author_page ON articles (author_id, created_at DESC, id DESC)`,
 			`CREATE INDEX IF NOT EXISTS idx_articles_page ON articles (created_at DESC, id DESC)`,
@@ -127,24 +121,8 @@ func MigrateDatabasePolicy(db *gorm.DB) error {
 				return fmt.Errorf("database index migration: %w", err)
 			}
 		}
-		for _, name := range obsoleteIndexes {
-			if err := tx.Exec("DROP INDEX IF EXISTS " + name).Error; err != nil {
-				return fmt.Errorf("drop unused index %s: %w", name, err)
-			}
-		}
-		// article_histories.desc was never written nor read.
-		if tx.Migrator().HasColumn("article_histories", "desc") {
-			if err := tx.Exec(`ALTER TABLE article_histories DROP COLUMN "desc"`).Error; err != nil {
-				return fmt.Errorf("drop unused revision column: %w", err)
-			}
-		}
 		return nil
 	})
-}
-
-// obsoleteIndexes are dropped from databases created before they went.
-var obsoleteIndexes = []string{
-	"idx_email", "idx_nickname_email", "idx_feed_visits_ip",
 }
 
 func currentDatabaseSchema(db *gorm.DB) (string, error) {

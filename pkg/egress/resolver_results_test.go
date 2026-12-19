@@ -42,18 +42,13 @@ func TestResolverFailureAndCacheLifetime(t *testing.T) {
 			}))
 			defer server.Close()
 			host := tc.name + ".example"
-			cacheMu.Lock()
-			delete(cache, host)
-			cacheMu.Unlock()
+			s := &settings{resolverClient: server.Client(), resolver: server.URL}
 			start := time.Now()
-			addresses, err := resolve(t.Context(), &settings{resolverClient: server.Client(), resolver: server.URL}, host)
+			addresses, err := resolve(t.Context(), s, host)
 			if IsLocal(err) != tc.local || (err != nil) != (tc.ttl < 0) || (len(addresses) == 0) != (tc.ttl < 0) {
 				t.Errorf("%v %v local=%t", addresses, err, IsLocal(err))
 			}
-			cacheMu.Lock()
-			entry, cached := cache[host]
-			delete(cache, host)
-			cacheMu.Unlock()
+			entry, cached := s.cache[host]
 			duration := time.Duration(tc.ttl) * time.Second
 			if cached != (tc.ttl > 0) || cached && (entry.expires.Before(start.Add(duration)) || entry.expires.After(time.Now().Add(duration))) {
 				t.Errorf("cached %t expires %s", cached, entry.expires.Sub(start))
@@ -76,18 +71,14 @@ func TestMixedPublicDialOutcomes(t *testing.T) {
 		s.health.checkedAt = time.Now()
 		s.health.reachable = true
 		previous := current.Swap(s)
-		cacheMu.Lock()
-		cache["several.test"] = cachedAddresses{addresses: []netip.Addr{netip.MustParseAddr("93.184.215.14"), netip.MustParseAddr("2606:2800:220:1:248:1893:25c8:1946")}, expires: time.Now().Add(time.Minute)}
-		cacheMu.Unlock()
+		s.cache = map[string]cachedAddresses{}
+		s.cache["several.test"] = cachedAddresses{addresses: []netip.Addr{netip.MustParseAddr("93.184.215.14"), netip.MustParseAddr("2606:2800:220:1:248:1893:25c8:1946")}, expires: time.Now().Add(time.Minute)}
 		conn, err := DialPublic(t.Context(), "tcp", "several.test:80")
 		if conn != nil {
 			conn.Close()
 		}
 		current.Store(previous)
 		proxy.Close()
-		cacheMu.Lock()
-		delete(cache, "several.test")
-		cacheMu.Unlock()
 		var unreachable *net.OpError
 		if statuses == [2]int{502, 502} && !errors.As(err, &unreachable) {
 			t.Errorf("an unanswered destination must remain a network failure: %v", err)

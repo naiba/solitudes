@@ -70,9 +70,8 @@ type Config struct {
 		ThemeConfig   map[string]interface{} `yaml:"theme_config"`
 	}
 
-	// Federation switches the IndieWeb protocols off for the whole site. Both
-	// are on by default: the zero value keeps an existing configuration
-	// federating after an upgrade.
+	// Both federation protocols are enabled by default and can be
+	// disabled independently for the entire site.
 	Federation struct {
 		ActivityPubDisabled bool `yaml:"activitypub_disabled"`
 		WebmentionDisabled  bool `yaml:"webmention_disabled"`

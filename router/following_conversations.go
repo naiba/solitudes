@@ -108,9 +108,7 @@ func loadPrivateItems(account *model.Account) ([]privateItem, error) {
 		heads := make([]messageHead, 0, len(ids))
 		err = scanRows(db.Model(&model.RemotePost{}).Select("id,object_id, author_id, author_name, author_handle, author_url, in_reply_to, addressees, visibility, thread_root_id").
 			Where("id IN ? AND deleted_at IS NULL", ids), func(rows *sql.Rows) error {
-			// These text columns may hold NULL (rows written before they had
-			// defaults, or by hand): read as empty, as gorm reads them. Read
-			// into plain strings, one NULL failed the whole page.
+			// Match GORM when scanning nullable text in raw rows.
 			var head messageHead
 			var authorID, authorName, authorHandle, authorURL, inReplyTo, addressees, visibility sql.NullString
 			if err := rows.Scan(&head.ID, &head.ObjectID, &authorID, &authorName, &authorHandle, &authorURL, &inReplyTo, &addressees, &visibility, &head.ThreadRootID); err != nil {
@@ -773,9 +771,7 @@ func replyInConversation(writer http.ResponseWriter, httpRequest *http.Request) 
 		}
 	}
 	if answered == nil {
-		// The page comes back with the text kept and the conversation as
-		// it is now (see showDraftAgain): answered 400, a reply written on
-		// a page opened before the form named its message was lost.
+		// Keep the draft if the selected message disappeared.
 		return showDraftAgain(writer, httpRequest, formValue(httpRequest, "content"), "private_conversation_changed", privateConversationPage, nil, "")
 	}
 	content := multilineFormText(formValue(httpRequest, "content"))

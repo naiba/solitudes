@@ -51,7 +51,7 @@ type backlinkTargets struct {
 }
 
 // InspectLinks uses the receiver's URL identity for both the backlink and
-// its response type. External document and migration keys stay unchanged.
+// its response type. External document keys keep their escaped paths.
 func InspectLinks(body []byte, source *url.URL, urls []string, same func(string, string) bool) *Mention {
 	document, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	if err != nil {
@@ -161,7 +161,7 @@ func DocumentHost(u *url.URL) string {
 	return host
 }
 
-// DocumentKey preserves the escaped path for external documents and migration keys.
+// DocumentKey preserves the escaped path for external documents.
 func DocumentKey(u *url.URL) string {
 	host := DocumentHost(u)
 	path := u.EscapedPath()

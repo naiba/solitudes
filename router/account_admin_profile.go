@@ -57,7 +57,7 @@ func saveUserProfileEdit(writer http.ResponseWriter, httpRequest *http.Request, 
 		}
 		return false, err
 	}
-	if err := checkProfileDraft(draft, read.Bio); err != nil {
+	if err := checkProfileDraft(draft); err != nil {
 		return false, err
 	}
 	nickname, email, bio, username, links := draft.Nickname, draft.Email, draft.Bio, draft.Username, draft.Links

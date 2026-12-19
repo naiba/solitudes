@@ -14,10 +14,7 @@ import (
 	"github.com/naiba/solitudes/pkg/translator"
 )
 
-// Both site themes honour the cross-theme `solitudes_theme` preference. Cactus
-// has one light and one dark palette and offers the reader three choices:
-// follow the device, light, or dark. It once had a `cactus.colorscheme`
-// setting with six palettes, most of which could not follow the device at all.
+// All site themes use the same visitor preference before first paint.
 func TestSiteThemesExposeVisitorColorScheme(t *testing.T) {
 	t.Chdir("..")
 	render := func(t *testing.T, theme string, themeConfig viewData) (*goquery.Document, string) {
@@ -26,38 +23,35 @@ func TestSiteThemesExposeVisitorColorScheme(t *testing.T) {
 	}
 
 	t.Run("cactus", func(t *testing.T) {
-		// A leftover setting from an older installation changes nothing.
-		for _, themeConfig := range []viewData{{}, {"cactus.colorscheme": "dracula"}} {
-			doc, source := render(t, "cactus", themeConfig)
-			group := doc.Find(`[data-testid="site-theme-toggle"]`)
-			if group.Length() != 1 || strings.TrimSpace(group.AttrOr("aria-label", "")) == "" {
-				t.Fatalf("want one labelled colour scheme switch, got %d", group.Length())
+		doc, source := render(t, "cactus", viewData{})
+		group := doc.Find(`[data-testid="site-theme-toggle"]`)
+		if group.Length() != 1 || strings.TrimSpace(group.AttrOr("aria-label", "")) == "" {
+			t.Fatalf("want one labelled colour scheme switch, got %d", group.Length())
+		}
+		choices := group.Find("button[data-theme-choice]").Map(func(_ int, choice *goquery.Selection) string {
+			if strings.TrimSpace(choice.Text()) == "" {
+				t.Errorf("choice %q has no translated label", choice.AttrOr("data-theme-choice", ""))
 			}
-			choices := group.Find("button[data-theme-choice]").Map(func(_ int, choice *goquery.Selection) string {
-				if strings.TrimSpace(choice.Text()) == "" {
-					t.Errorf("choice %q has no translated label", choice.AttrOr("data-theme-choice", ""))
-				}
-				return choice.AttrOr("data-theme-choice", "")
-			})
-			if strings.Join(choices, ",") != "auto,light,dark" {
-				t.Errorf("choices = %v, want auto, light, dark", choices)
-			}
-			if pressed := group.Find(`button[aria-pressed="true"]`); pressed.Length() != 1 || pressed.AttrOr("data-theme-choice", "") != "auto" {
-				t.Error("following the device is the choice shown as current until the script reads a stored one")
-			}
-			// The stored choice must be applied in <head>, before the stylesheet paints.
-			head, _ := doc.Find("head").Html()
-			script := strings.Index(head, "localStorage.getItem('solitudes_theme')")
-			stylesheet := strings.Index(head, "/static/site/cactus/css/color-scheme.css")
-			if script < 0 || stylesheet < 0 || script > stylesheet {
-				t.Fatalf("stored preference must be read before color-scheme.css loads (script=%d stylesheet=%d)", script, stylesheet)
-			}
-			if doc.Find(`link[href*="/static/site/cactus/css/theme-"]`).Length() != 0 {
-				t.Error("no per-palette stylesheet is linked any more")
-			}
-			if !strings.Contains(source, "isDarkPalette()") {
-				t.Error("diagram rendering must follow the painted palette, not the theme id")
-			}
+			return choice.AttrOr("data-theme-choice", "")
+		})
+		if strings.Join(choices, ",") != "auto,light,dark" {
+			t.Errorf("choices = %v, want auto, light, dark", choices)
+		}
+		if pressed := group.Find(`button[aria-pressed="true"]`); pressed.Length() != 1 || pressed.AttrOr("data-theme-choice", "") != "auto" {
+			t.Error("following the device is the choice shown as current until the script reads a stored one")
+		}
+		// The stored choice must be applied in <head>, before the stylesheet paints.
+		head, _ := doc.Find("head").Html()
+		script := strings.Index(head, "localStorage.getItem('solitudes_theme')")
+		stylesheet := strings.Index(head, "/static/site/cactus/css/color-scheme.css")
+		if script < 0 || stylesheet < 0 || script > stylesheet {
+			t.Fatalf("stored preference must be read before color-scheme.css loads (script=%d stylesheet=%d)", script, stylesheet)
+		}
+		if doc.Find(`link[href*="/static/site/cactus/css/theme-"]`).Length() != 0 {
+			t.Error("no per-palette stylesheet is linked any more")
+		}
+		if !strings.Contains(source, "isDarkPalette()") {
+			t.Error("diagram rendering must follow the painted palette, not the theme id")
 		}
 		metadata, err := os.ReadFile("resource/themes/site/cactus/metadata.json")
 		if err != nil {

@@ -14,12 +14,7 @@ import (
 	"github.com/naiba/solitudes/internal/model"
 )
 
-// An existing bio over the limit does not
-// stop the profile from being saved: the other fields save while the bio
-// stays as it is, and both forms say it is to be shortened. Every save
-// was refused, even of the nickname alone, by its owner and by
-// administrators.
-func TestPostgresABioOverTheLimitDoesNotStopTheProfileSaves(t *testing.T) {
+func TestPostgresProfileBioLimitAppliesToEverySave(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
 	previous := solitudes.System
 	t.Cleanup(func() { solitudes.System = previous })
@@ -66,10 +61,10 @@ func TestPostgresABioOverTheLimitDoesNotStopTheProfileSaves(t *testing.T) {
 	if status, body := send(http.MethodGet, "/account", "member-session", nil); status != http.StatusOK || !strings.Contains(body, "account-profile-bio-over-limit") {
 		t.Fatalf("the member's form does not ask to shorten the bio: %d", status)
 	}
-	if status, _ := send(http.MethodPost, "/account/profile", "member-session", url.Values{"nickname": {"Renamed"}, "bio": {long}, "directory_visible": {"on"}}); status != http.StatusSeeOther {
+	if status, _ := send(http.MethodPost, "/account/profile", "member-session", url.Values{"nickname": {"Renamed"}, "bio": {long}, "directory_visible": {"on"}}); status != http.StatusBadRequest {
 		t.Fatalf("saving the nickname of a profile whose bio is over the limit: %d", status)
 	}
-	if got := stored(); got.Nickname != "Renamed" || got.Bio != long {
+	if got := stored(); got.Nickname != "Member" || got.Bio != long {
 		t.Fatalf("after the save: %q, bio kept %v", got.Nickname, got.Bio == long)
 	}
 	if status, body := send(http.MethodPost, "/account/profile", "member-session", url.Values{"nickname": {"Renamed"}, "bio": {long + " more"}, "directory_visible": {"on"}}); status != http.StatusBadRequest ||
@@ -86,17 +81,10 @@ func TestPostgresABioOverTheLimitDoesNotStopTheProfileSaves(t *testing.T) {
 		t.Fatalf("the administrator's form does not say the bio is over the limit: %d", status)
 	}
 	if status, _ := send(http.MethodPost, "/admin/users/"+member.ID+"/profile", "admin-session", url.Values{"nickname": {"By The Admin"}, "email": {member.Email},
-		"bio": {long}, "username": {""}, "links": {""}, "directory_visible": {"on"}}); status != http.StatusSeeOther || stored().Nickname != "By The Admin" {
+		"bio": {long}, "username": {""}, "links": {""}, "directory_visible": {"on"}}); status != http.StatusBadRequest || stored().Nickname != "Renamed" {
 		t.Fatalf("an administrator saving the nickname of a profile whose bio is over the limit: %d", status)
 	}
-	// Saved by the deployed version, which kept the browser's CRLF line
-	// breaks: the same bio, sent back unchanged, is not taken for changed.
-	crlf := strings.Repeat("A line of text.\r\n", 340)
-	if err := db.Model(&model.Account{}).Where("id = ?", member.ID).Update("bio", crlf).Error; err != nil {
-		t.Fatal(err)
-	}
-	if status, _ := send(http.MethodPost, "/account/profile", "member-session", url.Values{"nickname": {"Renamed Again"}, "bio": {crlf}, "directory_visible": {"on"}}); status != http.StatusSeeOther ||
-		stored().Nickname != "Renamed Again" {
-		t.Fatalf("saving the nickname of a profile whose long bio has CRLF line breaks: %d", status)
+	if status, _ := send(http.MethodPost, "/admin/users/"+member.ID+"/profile", "admin-session", url.Values{"nickname": {"By The Admin"}, "email": {member.Email}, "bio": {strings.Repeat("字", model.MaxBioRunes)}}); status != http.StatusSeeOther || stored().Nickname != "By The Admin" {
+		t.Fatalf("admin at the limit: %d", status)
 	}
 }

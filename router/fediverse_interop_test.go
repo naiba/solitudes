@@ -351,6 +351,8 @@ func TestFediverseInteropWithGoToSocial(t *testing.T) {
 	solitudes.System.Config().Site.Domain = interopBlogHost
 	site.app.Get("/ap/actor", instanceActor)
 	site.app.Get("/ap/actor/:collection", instanceActorCollection)
+	site.app.Get("/ap/articles/:id/activity", fediverseArticleCreate)
+	site.app.Get("/ap/articles/:id/:generation/activity", fediverseArticleCreate)
 	site.app.Get("/ap/users/:id/:collection", fediverseCollection)
 	site.app.Get("/.well-known/nodeinfo", nodeinfoDiscovery)
 	site.app.Get("/nodeinfo/2.1", nodeinfo)

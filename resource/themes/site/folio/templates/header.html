@@ -126,7 +126,7 @@
     <link rel="stylesheet" href="/static/site/folio/css/reading.css?v=2.3.0">
     <link rel="stylesheet" href="/static/site/folio/css/layout.css?v=comments-closed">
     <link rel="stylesheet" href="/static/site/folio/css/community.css?v=private-conversation-rules">
-    <link rel="stylesheet" href="/static/site/folio/css/signature.css?v=2.3.0">
+    <link rel="stylesheet" href="/static/site/folio/css/signature.css?v=current-page">
     {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/folio/css/compare.css?v=2.3.0">{{end}}
     {{/* Other sites discover where to send replies (W3C Webmention). The
          article handler also sends this as an HTTP Link header. */}}
@@ -284,13 +284,14 @@
         </div>
         <nav>
             <ul>
+                {{/* The mobile dialog has a separate navigation tree and needs its own current page. */}}
                 {{range index .Theme "folio.headermenus"}}
-                <li><a href="{{.link}}" {{if .black}}target="_blank" rel="noopener noreferrer"{{end}}>{{if .icon}}<i class="{{.icon}}"></i> {{end}}{{.name}}</a></li>
+                <li><a href="{{.link}}" {{if .black}}target="_blank" rel="noopener noreferrer"{{end}} {{if and .icon (not .name)}}aria-label="{{.link}}" title="{{.link}}"{{end}}{{if or (eq .link $.Path) (eq (printf "%s/" .link) $.Path)}} aria-current="page"{{end}}>{{if .icon}}<i class="{{.icon}}"></i> {{end}}{{.name}}</a></li>
                 {{end}}
-                <li><a href="/readers/" data-testid="site-reader-circle-nav-mobile">{{.Tr.T "reader_circle"}}</a></li>
-                {{if and .Account .Account.Role.CanPublish}}<li><a href="/following" data-testid="site-following-nav-mobile">{{.Tr.T "following_nav"}}{{with $privateUnread}} <span class="following-unread" data-testid="site-private-unread-mobile" aria-label="{{$.Tr.T "following_unread" (printf "%d" .)}}">{{.}}</span>{{end}}</a></li>{{end}}
-                <li><a href="{{if .Account}}/account{{else}}/login{{end}}" data-testid="site-account-nav-mobile">{{if .Account}}{{.Tr.T "my_account"}}{{else}}{{.Tr.T "sign_in"}}{{end}}</a></li>
-                <li><a href="/search/" data-testid="site-search-nav-mobile">{{.Tr.T "search"}}</a></li>
+                <li><a href="/readers/" data-testid="site-reader-circle-nav-mobile"{{if eq .Path "/readers/"}} aria-current="page"{{end}}>{{.Tr.T "reader_circle"}}</a></li>
+                {{if and .Account .Account.Role.CanPublish}}<li><a href="/following" data-testid="site-following-nav-mobile"{{if hasPrefix .Path "/following"}} aria-current="page"{{end}}>{{.Tr.T "following_nav"}}{{with $privateUnread}} <span class="following-unread" data-testid="site-private-unread-mobile" aria-label="{{$.Tr.T "following_unread" (printf "%d" .)}}">{{.}}</span>{{end}}</a></li>{{end}}
+                <li><a href="{{if .Account}}/account{{else}}/login{{end}}" data-testid="site-account-nav-mobile"{{if or (eq .Path "/account") (eq .Path "/login")}} aria-current="page"{{end}}>{{if .Account}}{{.Tr.T "my_account"}}{{else}}{{.Tr.T "sign_in"}}{{end}}</a></li>
+                <li><a href="/search/" data-testid="site-search-nav-mobile"{{if eq .Path "/search/"}} aria-current="page"{{end}}>{{.Tr.T "search"}}</a></li>
                 <li>
                     <button type="button" onclick="window.toggleTheme()" class="theme-toggle-btn" data-testid="site-theme-toggle-mobile" aria-label="{{.Tr.T "toggle_theme"}}" data-theme-label="{{.Tr.T "toggle_theme"}}" data-theme-auto="{{.Tr.T "theme_auto"}}" data-theme-light="{{.Tr.T "theme_light"}}" data-theme-dark="{{.Tr.T "theme_dark"}}">
                         <span class="theme-icon">

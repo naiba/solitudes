@@ -299,26 +299,6 @@ func TestPostgresPollUsesRedirectedFeedBase(t *testing.T) {
 		t.Errorf("%s %v", p.URL, err)
 	}
 }
-func TestPostgresPausedWebmentionSystemMove(t *testing.T) {
-	s := newFollowingTestSite(t, "indie")
-	solitudes.System.Config().Federation.WebmentionDisabled = true
-	defer func() { solitudes.System.Config().Federation.WebmentionDisabled = false }()
-	if err := s.db.AutoMigrate(&model.RedirectRule{}); err != nil {
-		t.Fatal(err)
-	}
-	a := model.Article{Title: "Following", Slug: "following", Content: "[site](https://example.org/story)", TemplateID: solitudes.ArticleTemplateID, Version: 1, Visibility: model.VisibilityPublic, AuthorID: &s.author.ID}
-	if err := s.db.Create(&a).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.Create(&model.SentWebmention{ArticleID: a.ID, Target: "https://example.org/story"}).Error; err != nil {
-		t.Fatal(err)
-	}
-	moveArticlesOffSystemPaths()
-	var rows []model.OutgoingWebmention
-	if err := s.db.Where("article_id=?", a.ID).Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].Source != publicBaseURL()+"/following" {
-		t.Errorf("withdrawal %+v %v", rows, err)
-	}
-}
 func TestPostgresSubscriptionLinkVariants(t *testing.T) {
 	s := newFollowingTestSite(t, "indie")
 	f := &gofeed.Feed{Link: "https://BLOG.example:443/rss?token=secret", Items: []*gofeed.Item{{Title: "entry", Link: "https://CDN.example:443/rss?token=final#entry"}}}

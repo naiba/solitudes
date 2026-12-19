@@ -532,6 +532,7 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 		}
 
 		newArticle.FederationMentions = planned.FederationMentions
+		newArticle.MentionRetries, newArticle.MentionNextAttemptAt, newArticle.MentionFailures = planned.MentionRetries, planned.MentionNextAttemptAt, planned.MentionFailures
 		if err := tx.Session(&gorm.Session{NowFunc: func() time.Time { return planned.UpdatedAt }}).Save(&newArticle).Error; err != nil {
 			return fmt.Errorf("failed to save article: %w", err)
 		}

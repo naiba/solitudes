@@ -14,9 +14,8 @@ import (
 const maxCommentPreviewRunes = 20000
 
 // commentHTML shows a comment on the site. Markdown comments are rendered
-// with the reader allowlist and their links go through the redirect page
-// like every other link readers write; older comments and fediverse
-// replies are plain text, shown as written with their line breaks.
+// with the reader allowlist and their links go through the redirect page.
+// Plain text retains its original line breaks.
 func commentHTML(content string, markdown bool) template.HTML {
 	if !markdown {
 		return template.HTML("<p>" + strings.ReplaceAll(html.EscapeString(strings.TrimSpace(content)), "\n", "<br>") + "</p>")

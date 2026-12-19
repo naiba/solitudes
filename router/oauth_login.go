@@ -172,11 +172,14 @@ func oauthCallback(writer http.ResponseWriter, httpRequest *http.Request) error 
 	// Transport failures say nothing about ownership of the email address.
 	// Never return the raw exchange error, which can include provider data.
 	if providerUnavailable(err) {
+		countOperation(&operations.samples.ProviderUnavailable)
 		return errLoginProviderUnavailable
 	}
 	if err != nil || !identity.Verified || identity.Subject == "" {
+		countOperation(&operations.samples.IdentityRejected)
 		return newHTTPError(http.StatusUnauthorized, "unable to verify external identity and email")
 	}
+	countOperation(&operations.samples.IdentityVerified)
 	account, err := findOrLinkExternalIdentity(&attempt, identity, currentAccount(writer, httpRequest))
 	if err != nil {
 		return err

@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -199,23 +200,23 @@ func TestPostgresEncodedArticleRenameRemainsReadableAndDetectsRevisionLoops(t *t
 	}
 }
 
-func TestPostgresLegacyUnroutableSlugCanBeRepaired(t *testing.T) {
+func TestPostgresUnroutableRedirectSourceRollsBackRename(t *testing.T) {
 	for _, oldSlug := range []string{"POSTS", "chapter/part"} {
 		t.Run(oldSlug, func(t *testing.T) {
 			db, app, story := articleRedirectFixture(t)
 			if err := db.Model(story).Update("slug", oldSlug).Error; err != nil {
 				t.Fatal(err)
 			}
-			if status := publishRedirectArticle(t, app, story, "recovered-story"); status != 200 {
-				t.Fatalf("repair of legacy slug %q failed: %d", oldSlug, status)
+			if status := publishRedirectArticle(t, app, story, "recovered-story"); status != http.StatusBadRequest {
+				t.Fatalf("invalid redirect source %q: got %d", oldSlug, status)
 			}
 			var stored model.Article
-			if err := db.Take(&stored, "id = ?", story.ID).Error; err != nil || stored.Slug != "recovered-story" {
-				t.Fatalf("repair not persisted: %q %v", stored.Slug, err)
+			if err := db.Take(&stored, "id = ?", story.ID).Error; err != nil || stored.Slug != oldSlug {
+				t.Fatalf("failed rename changed the slug: %q %v", stored.Slug, err)
 			}
 			var aliases int64
 			if err := db.Model(&model.RedirectRule{}).Where("article_id = ?", story.ID).Count(&aliases).Error; err != nil || aliases != 0 {
-				t.Fatalf("unroutable legacy source registered: %d %v", aliases, err)
+				t.Fatalf("unroutable source registered: %d %v", aliases, err)
 			}
 		})
 	}

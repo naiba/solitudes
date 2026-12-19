@@ -233,12 +233,10 @@ func syncArticleRedirects(tx *gorm.DB, previous, current *model.Article) error {
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
+	// A rename and its redirect must succeed or roll back together.
 	source, err := normalizedRedirectURL(siteurl.ArticlePath(previous.Slug), true)
 	if err != nil {
-		// Legacy slugs may already be unreachable (reserved routes or embedded
-		// slashes). Allow repairing them without creating an unusable alias or
-		// taking priority over a system page; other existing aliases still follow.
-		return validateRedirectGraph(tx)
+		return err
 	}
 	var existing model.RedirectRule
 	err = tx.Where("source_path = ?", source).Take(&existing).Error

@@ -650,18 +650,6 @@ func changeImageEntry(name string, block, unblock bool) error {
 }
 
 func runImageCacheMaintenance() {
-	// Rebuild coverage for blocks saved before host canonicalization.
-	imageBlockChanges.Lock()
-	if entries, _, err := listImageCache(); err == nil {
-		for _, e := range entries {
-			if e.Blocked && !e.Covering && imageBlockAddress(e.URL) != e.URL {
-				if err := blockImageAddress(imageBlockAddress(e.URL)); err != nil {
-					log.Printf("image block migration: %v", err)
-				}
-			}
-		}
-	}
-	imageBlockChanges.Unlock()
 	// A limit lowered while the site was down applies from the start.
 	pruneImageCache()
 	ticker := time.NewTicker(time.Hour)

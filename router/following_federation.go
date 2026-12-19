@@ -20,8 +20,7 @@ import (
 )
 
 // fediverseCommentContent is a local comment as the HTML other servers
-// show. Markdown comments are rendered with real link addresses; older
-// comments are plain text in paragraphs.
+// show. Markdown uses direct links. Plain text is escaped into paragraphs.
 func fediverseCommentContent(comment *model.Comment) string {
 	if comment.Markdown {
 		return usercontent.CommentHTML(comment.Content, nil)

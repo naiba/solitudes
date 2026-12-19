@@ -135,7 +135,7 @@ func readFollowAddress(ctx context.Context, address string) (activitypub.Object,
 	request.Header.Set("Accept", activitypub.ContentType+", application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\", "+
 		"application/rss+xml;q=0.9, application/atom+xml;q=0.9, application/feed+json;q=0.9, application/xml;q=0.8, text/xml;q=0.8, text/html;q=0.7, */*;q=0.5")
 	request.Header.Set("User-Agent", fediverseUserAgent())
-	client := newFediverseClient()
+	client := remoteReadClient(ctx)
 	defer client.CloseIdleConnections()
 	response, err := signedDocument(client, request, key.PrivateKeyPEM, true)
 	if err != nil {
@@ -176,7 +176,7 @@ func webfingerActor(ctx context.Context, user, host string) (string, string, err
 	}
 	request.Header.Set("Accept", "application/jrd+json, application/json")
 	request.Header.Set("User-Agent", fediverseUserAgent())
-	client := newFediverseClient()
+	client := remoteReadClient(ctx)
 	defer client.CloseIdleConnections()
 	response, err := guardedFetch(client, false).Do(request)
 	if err != nil {
@@ -184,7 +184,7 @@ func webfingerActor(ctx context.Context, user, host string) (string, string, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("webfinger answered %d", response.StatusCode)
+		return "", "", &documentStatusError{address: webfingerBase(host), status: response.StatusCode}
 	}
 	var document struct {
 		Subject string
@@ -333,7 +333,7 @@ func fetchFeed(ctx context.Context, address, etag, lastModified string) (feed *g
 	if lastModified != "" {
 		request.Header.Set("If-Modified-Since", lastModified)
 	}
-	client := newFediverseClient()
+	client := remoteReadClient(ctx)
 	defer client.CloseIdleConnections()
 	response, err := guardedFetch(client, false).Do(request)
 	if err != nil {

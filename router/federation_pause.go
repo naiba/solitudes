@@ -149,11 +149,8 @@ func syncFederationStateOnce(accountID string) error {
 
 // syncFederationStates brings, at start and every hour, every actor in
 // step with its right to publish: one that may not publish but was never
-// paused is paused, one paused that may publish again is resumed. An
-// earlier version let readers opt in to federate; without this their
-// actors would simply vanish (404) for their followers' servers instead
-// of being suspended. A resume whose Update could not be queued is made
-// here too: made again at start only for pauses, it was never retried.
+// paused is paused, one paused that may publish again is resumed. Retry
+// transitions missed while federation was off or the queue was unavailable.
 func syncFederationStates() {
 	// Without a database (the settings tests) there is nobody to pause.
 	if !activityPubEnabled() || solitudes.System.DB == nil {

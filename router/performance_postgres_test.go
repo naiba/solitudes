@@ -35,7 +35,7 @@ func (p *performanceSQL) Trace(_ context.Context, start time.Time, _ func() (str
 // constraints. Create every referenced table even when no fixture uses it.
 func migrateReadingSchema(t testing.TB, db *gorm.DB) {
 	t.Helper()
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCConsent{}, &model.DatabaseMigration{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.FeedVisit{}, &model.FormSubmission{}); err != nil {
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCConsent{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.FeedVisit{}, &model.FormSubmission{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := model.MigrateDatabasePolicy(db); err != nil {

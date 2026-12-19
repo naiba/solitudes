@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"golang.org/x/net/proxy"
+	"golang.org/x/sync/singleflight"
 )
 
 // ErrNoProxy is returned by every outgoing request while no proxy is set.
@@ -84,7 +85,11 @@ type settings struct {
 	resolverClient *http.Client
 	// health is whether the proxy reached the resolver lately (see
 	// proxyReachesResolver).
-	health proxyHealth
+	health       proxyHealth
+	lookups      singleflight.Group
+	cacheMu      sync.Mutex
+	cache        map[string]cachedAddresses
+	tunnels, dns requestObservations
 }
 
 type proxyHealth struct {
@@ -114,7 +119,6 @@ func replaceSettings(next *settings) {
 	if previous := current.Swap(next); previous != nil && previous.resolverClient != nil {
 		previous.resolverClient.CloseIdleConnections()
 	}
-	resetCache()
 }
 
 var current atomic.Pointer[settings]
@@ -345,6 +349,7 @@ func PublicAddress(addr netip.Addr) bool {
 // against every server it was asked for.
 func (s *settings) dial(ctx context.Context, target string) (net.Conn, error) {
 	conn, err := openProxyTunnel(ctx, s.proxy, target)
+	s.tunnels.record(err)
 	if err == nil || IsLocal(err) {
 		return conn, err
 	}
@@ -535,28 +540,41 @@ type cachedAddresses struct {
 	expires   time.Time
 }
 
-var (
-	cacheMu sync.Mutex
-	cache   = map[string]cachedAddresses{}
-)
-
-func resetCache() {
-	cacheMu.Lock()
-	cache = map[string]cachedAddresses{}
-	cacheMu.Unlock()
-}
-
 func resolve(ctx context.Context, settings *settings, host string) ([]netip.Addr, error) {
 	if addr, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
 		return []netip.Addr{addr}, nil
 	}
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	cacheMu.Lock()
-	entry, ok := cache[host]
-	cacheMu.Unlock()
-	if ok && time.Now().Before(entry.expires) {
-		return entry.addresses, nil
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
+	// A visitor giving up must not cancel another worker's lookup. Share
+	// only this proxy's in-flight work, with its own bounded lifetime.
+	result := settings.lookups.DoChan(host, func() (any, error) {
+		settings.cacheMu.Lock()
+		entry, ok := settings.cache[host]
+		settings.cacheMu.Unlock()
+		if ok && time.Now().Before(entry.expires) {
+			return entry.addresses, nil
+		}
+		lookupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		addresses, err := lookupFamilies(lookupCtx, settings, host)
+		settings.dns.record(err)
+		return addresses, err
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case answer := <-result:
+		if answer.Err != nil {
+			return nil, answer.Err
+		}
+		return answer.Val.([]netip.Addr), nil
+	}
+}
+
+func lookupFamilies(ctx context.Context, settings *settings, host string) ([]netip.Addr, error) {
 	// A and AAAA are asked at the same time; answers are still combined in
 	// that order.
 	kinds := []string{"A", "AAAA"}
@@ -607,12 +625,12 @@ func resolve(ctx context.Context, settings *settings, host string) ([]netip.Addr
 	if ttl < 30 || lookupErr != nil {
 		ttl = 30
 	}
-	cacheMu.Lock()
-	if len(cache) > 10000 {
-		cache = map[string]cachedAddresses{}
+	settings.cacheMu.Lock()
+	if settings.cache == nil || len(settings.cache) >= 10000 {
+		settings.cache = map[string]cachedAddresses{}
 	}
-	cache[host] = cachedAddresses{addresses: addresses, expires: time.Now().Add(time.Duration(ttl) * time.Second)}
-	cacheMu.Unlock()
+	settings.cache[host] = cachedAddresses{addresses: addresses, expires: time.Now().Add(time.Duration(ttl) * time.Second)}
+	settings.cacheMu.Unlock()
 	return addresses, nil
 }
 
