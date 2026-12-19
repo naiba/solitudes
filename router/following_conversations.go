@@ -664,6 +664,7 @@ func privateConversationPage(writer http.ResponseWriter, httpRequest *http.Reque
 			continue
 		}
 		view := newRemotePostView(*item.Received)
+		view.markVoted(reactions[item.Received.ID])
 		view.Liked = reactions[item.Received.ID][model.ReactionLike]
 		entries = append(entries, privateMessageView{View: view, Unread: item.Unread})
 	}

@@ -5,7 +5,8 @@
 {{$comments := .Queries.Comments .article.ID 5}}
 {{/* Fediverse replies carry their own label; they used to read as guests. */}}
     <div class="topic-entry" data-testid="topic-entry" data-topic-slug="{{.article.Slug}}">
-        <div class="topic-card" data-testid="topic-bubble"><div class="topic-content app-prose" data-testid="topic-content" data-author-markdown>{{if .article.IsBook}}<i class="fa-solid fa-book"></i> {{end}}{{if not .article.Public}}<i class="fa-solid fa-shield-dog"></i> {{end}}{{(md .article.ID .article.Content)|unsafe}}</div>
+        <div class="topic-card" data-testid="topic-bubble"><div class="topic-content app-prose" data-testid="topic-content" data-author-markdown>{{if .article.IsBook}}<i class="fa-solid fa-book"></i> {{end}}{{if not .article.Public}}<i class="fa-solid fa-shield-dog"></i> {{end}}{{(md .article.ID .article.Content)|localEmojiHTML}}</div>
+        {{template "site/topic_poll" .}}
         {{if $comments}}
         <ul class="topic-comments-preview" role="list" data-testid="topic-comments">
             {{range $comments}}

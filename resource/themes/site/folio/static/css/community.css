@@ -386,12 +386,9 @@
 .comment-markdown code { padding: .05em .3em; border-radius: 3px; background: var(--surface); font-size: .9em; }
 .comment-markdown pre { overflow-x: auto; padding: .6em .8em; border-radius: 4px; background: var(--surface); }
 .comment-markdown pre code { padding: 0; background: none; }
-.comment-markdown-tools { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; margin: .375rem 0; }
-.comment-format-hint { margin: 0; color: var(--muted); font-size: .85rem; line-height: 1.5; }
-.comment-preview-toggle { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: .85rem; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-/* The comment form styles every button in #reply as its submit button;
-   the preview switch stays a text link next to the hint. */
-#reply .comment-preview-toggle { display: inline; width: auto; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--accent); font-weight: 400; }
+.comment-editor { --editor-border: var(--field-border); --editor-focus: var(--accent); background: var(--bg); }
+.comment-form .comment-editor { background: var(--surface); }
+#id_content::placeholder { color: var(--muted); opacity: 1; }
 .comment-preview { font-family: var(--font-prose); font-size: 1.05rem; line-height: 1.7; margin: .5rem 0; padding: .6rem .8rem; border: 1px dashed var(--border); border-radius: 4px; }
 
 /* Images in comments and introductions come through the site's image
@@ -630,3 +627,26 @@
 .private-mode label { display: flex; align-items: flex-start; gap: .45rem; font-size: .85rem; font-weight: 400; color: var(--text); cursor: pointer; }
 .private-mode input { flex: none; width: auto; min-height: 0; margin-top: .2rem; accent-color: var(--accent); }
 .private-failed { margin: 0; font-size: .85rem; font-weight: 600; color: var(--accent); }
+
+/* Short posts share one ballot on lists and article pages. */
+.topic-poll { --poll-accent: var(--accent); margin: 1rem 0; font-size: .95rem; line-height: 1.5; text-align: left; scroll-margin-top: 5rem; }
+.topic-poll form, .topic-poll fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.topic-poll legend { padding: 0; font-weight: 600; }
+.topic-poll label, .topic-poll-option { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .65rem; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: .4rem; margin-top: .5rem; padding: .65rem .8rem; }
+.topic-poll label { cursor: pointer; }
+.topic-poll label:hover, .topic-poll label:has(:checked) { border-color: var(--poll-accent); background: color-mix(in srgb, var(--poll-accent) 7%, transparent); }
+.topic-poll label span, .topic-poll-option span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.topic-poll label input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--poll-accent); }
+.topic-poll progress { width: 100%; height: .45rem; accent-color: var(--poll-accent); }
+.topic-poll-status { display: flex; gap: .5rem 1rem; align-items: center; flex-wrap: wrap; margin-top: .8rem; font-size: .86rem; }
+.topic-poll-status button { font: inherit; color: var(--poll-accent); border: 1px solid; border-radius: .4rem; background: transparent; padding: .45rem 1.2rem; cursor: pointer; }
+.topic-poll-status button:hover { background: color-mix(in srgb, var(--poll-accent) 10%, transparent); }
+
+/* Poll options share the account page with full-width profile inputs. */
+#username-hint code, #reader-poll { overflow-wrap: anywhere; }
+#reader-poll form { display: grid; gap: .6rem; min-width: 0; }
+#reader-poll button { justify-self: start; }
+#reader-poll fieldset { min-width: 0; margin: .5rem 0 0; padding: .8rem; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+#reader-poll .remote-poll label { display: flex; gap: .5rem; align-items: center; padding: .45rem 0; }
+#reader-poll .remote-poll input[name="choice"] { margin: 0; padding: 0; width: 1rem; height: 1rem; min-height: 0; flex: none; }
+#reader-poll .remote-poll button { margin-top: .6rem; }

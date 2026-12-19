@@ -1,0 +1,201 @@
+{{define "admin/poll_references"}}
+{{if not .Data.article.TopicPoll}}
+<dialog id="pollReferences" class="access-dialog" aria-labelledby="pollReferenceTitle">
+    <form method="dialog">
+        <h2 id="pollReferenceTitle">{{.Tr.T "poll_reference_open"}}</h2>
+        <p>{{.Tr.T "poll_reference_help"}}</p>
+        <div class="poll-reference-filters">
+            <input type="search" id="pollReferenceSearch" maxlength="160" autocomplete="off" autofocus
+                   aria-label="{{.Tr.T "poll_reference_search"}}" placeholder="{{.Tr.T "poll_reference_search"}}">
+            <select id="pollReferenceFilter" aria-label="{{.Tr.T "status"}}">
+                <option value="">{{.Tr.T "poll_reference_all"}}</option>
+                <option value="open">{{.Tr.T "poll_reference_open_only"}}</option>
+                <option value="closed">{{.Tr.T "poll_reference_closed"}}</option>
+            </select>
+        </div>
+        <div class="poll-reference-info">
+            <p id="pollReferenceStatus" role="status"></p>
+            <div id="pollReferencePagination" hidden>
+                <button class="admin-button compact" type="button" id="previousPollPage" aria-label="{{.Tr.T "previous_page"}}">←</button>
+                <span id="pollReferencePage"></span>
+                <button class="admin-button compact" type="button" id="nextPollPage" aria-label="{{.Tr.T "next_page"}}">→</button>
+            </div>
+        </div>
+        <div id="pollReferenceChoices"></div>
+        <div id="pollReferenceSelection" hidden>
+            <p>{{.Tr.T "poll_reference_selected"}} <span></span></p>
+            <div id="selectedPolls"></div>
+        </div>
+        <div class="access-dialog-actions flex-wrap">
+            <button class="admin-button" type="button" id="cancelPollReferences">{{.Tr.T "cancel"}}</button>
+            <button id="insertPollReferences" class="admin-button primary" type="button" disabled>{{.Tr.T "poll_reference_insert"}}</button>
+        </div>
+    </form>
+</dialog>
+<script>
+const pollReferenceTools = (() => {
+    // Keep selections independent of a single page of search results.
+    const chosen = new Map();
+    const dialog = document.getElementById('pollReferences');
+    const search = document.getElementById('pollReferenceSearch');
+    const filter = document.getElementById('pollReferenceFilter');
+    const list = document.getElementById('pollReferenceChoices');
+    const status = document.getElementById('pollReferenceStatus');
+    const pagination = document.getElementById('pollReferencePagination');
+    const previous = document.getElementById('previousPollPage');
+    const next = document.getElementById('nextPollPage');
+    const selectionPanel = document.getElementById('pollReferenceSelection');
+    const selected = document.getElementById('selectedPolls');
+    const insert = document.getElementById('insertPollReferences');
+    let page, request, timer, range, source, offset;
+
+    function refreshSelection() {
+        const positions = new Map();
+        selected.replaceChildren();
+        for (const [id, question] of chosen) {
+            positions.set(id, positions.size + 1);
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            const label = document.createElement('span');
+            label.textContent = positions.size + '. ' + question;
+            remove.append(label, ' ×');
+            remove.title = '{{.Tr.T "poll_reference_deselect"}} ' + question;
+            remove.setAttribute('aria-label', remove.title);
+            remove.onclick = () => {
+                chosen.delete(id);
+                refreshSelection();
+            };
+            selected.append(remove);
+        }
+        for (const row of list.children) {
+            row.setAttribute('aria-pressed', String(positions.has(row.value)));
+            row.firstElementChild.textContent = positions.get(row.value) || '';
+        }
+        selectionPanel.querySelector('span').textContent = chosen.size;
+        selectionPanel.hidden = insert.disabled = !chosen.size;
+    }
+    function pollRow(poll) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'poll-reference-row';
+        row.value = poll.id;
+        const order = document.createElement('span');
+        order.setAttribute('aria-hidden', 'true');
+        const text = document.createElement('span');
+        text.textContent = poll.question;
+        const detail = document.createElement('small');
+        detail.className = 'block opacity-75';
+        const state = poll.closed ? '{{.Tr.T "poll_reference_closed"}}' : '{{.Tr.T "poll_reference_open_only"}}';
+        detail.textContent = state + ' · ' + poll.date + ' · /' + poll.slug;
+        text.append(detail);
+        row.append(order, text);
+        row.onclick = () => {
+            if (!chosen.delete(poll.id)) chosen.set(poll.id, poll.question);
+            refreshSelection();
+        };
+        return row;
+    }
+    function stopSearch() {
+        clearTimeout(timer);
+        request?.abort();
+    }
+    function resetResults() {
+        stopSearch();
+        pagination.hidden = true;
+        list.replaceChildren();
+        status.textContent = '{{.Tr.T "poll_reference_loading"}}';
+    }
+    async function load(target) {
+        resetResults();
+        request = new AbortController();
+        const signal = request.signal;
+        const q = search.value.trim();
+        const params = new URLSearchParams({page: target, q, status: filter.value});
+        try {
+            const response = await fetch('/admin/api/polls?' + params, {signal});
+            if (!response.ok) throw new Error(response.statusText);
+            const data = await response.json();
+            if (signal.aborted) return;
+            page = target;
+            list.replaceChildren(...data.polls.map(pollRow));
+            list.scrollTop = 0;
+            refreshSelection();
+            status.textContent = data.total ? '{{.Tr.T "poll_reference_count"}} · ' + data.total :
+                (q || filter.value ? '{{.Tr.T "poll_reference_none"}}' : '{{.Tr.T "poll_reference_empty"}}');
+            document.getElementById('pollReferencePage').textContent = page + ' / ' + data.pages;
+            previous.disabled = page <= 1;
+            next.disabled = page >= data.pages;
+            pagination.hidden = data.pages <= 1;
+        } catch (err) {
+            if (!signal.aborted) status.textContent = '{{.Tr.T "error_occurred"}}';
+        }
+    }
+    function scheduleSearch(event) {
+        // Invalidate a previous response immediately, including while composing
+        // text with an IME or waiting for the next request to start.
+        resetResults();
+        if (!event.isComposing) timer = setTimeout(() => load(1), 250);
+    }
+    // Chromium can finish a composition without a final non-composing input.
+    // It dispatches compositionend but has no oncompositionend property.
+    search.addEventListener('input', scheduleSearch);
+    search.addEventListener('compositionend', scheduleSearch);
+    filter.onchange = () => load(1);
+    dialog.querySelector('form').onsubmit = event => {
+        event.preventDefault();
+        load(1);
+    };
+    previous.onclick = () => load(page - 1);
+    next.onclick = () => load(page + 1);
+    document.getElementById('cancelPollReferences').onclick = () => dialog.close();
+    dialog.addEventListener('close', stopSearch);
+    function openPollReferences() {
+        if (document.getElementById('selTemplate').value !== '1' ||
+            topicPollEditor.active() ||
+            document.getElementById('inputTags').value.split(',').some(tag => tag.trim() === 'Topic')) {
+            alert('{{.Tr.T "poll_reference_article"}}');
+            return;
+        }
+        // Closing a native dialog can reset the textarea caret to zero
+        // when focus returns. Save the end before the dialog takes focus.
+        source = document.querySelector('#editSection textarea.vditor-sv');
+        offset = source && source.getClientRects().length ? source.selectionEnd : null;
+        const selection = window.getSelection();
+        range = selection.rangeCount && document.getElementById('editSection').contains(selection.anchorNode)
+            ? selection.getRangeAt(0).cloneRange() : null;
+        chosen.clear();
+        search.value = filter.value = '';
+        refreshSelection();
+        dialog.showModal();
+        load(1);
+    }
+    insert.addEventListener('click', () => {
+        // Do not copy editable question text into the article. A withdrawn
+        // source must not leave its question in the Markdown or feed.
+        const links = Array.from(chosen.keys(), id =>
+            '[{{.Tr.T "poll_reference_label"}}](/read/' + id + '/poll)');
+        if (!links.length) return;
+        dialog.close();
+        vditor.focus();
+        // Insert after the selection, preserving any highlighted prose.
+        if (offset !== null) {
+            source.setSelectionRange(offset, offset);
+        } else if (range) {
+            range.collapse(false);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
+        vditor.insertMD('\n\n' + links.join('\n\n') + '\n\n');
+    });
+    return [{
+        name: 'embed-polls', tip: '{{.Tr.T "poll_reference_open"}}', className: 'poll-tool',
+        icon: '<svg viewBox="0 0 24 24"><path d="M2 4h9v9H6c0 3 2 4 5 5v3c-6-1-9-4-9-10zm12 0h9v9h-5c0 3 2 4 5 5v3c-6-1-9-4-9-10z"/></svg><span>{{.Tr.T "poll_reference_open"}}</span>',
+        click: openPollReferences,
+    }];
+})();
+</script>
+{{else}}
+<script>const pollReferenceTools = [];</script>
+{{end}}
+{{end}}

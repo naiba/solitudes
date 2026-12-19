@@ -1,10 +1,13 @@
 package router
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -133,26 +136,33 @@ var validFeedFormats = map[string]bool{
 	"atom": true,
 }
 
+func recordFeedVisit(httpRequest *http.Request) {
+	ip := requestIP(httpRequest)
+	if ip == "" {
+		return
+	}
+	// Different formats and workers can poll at once. Serialize the rolling
+	// window per address, including the first visit when there is no row to lock.
+	err := solitudes.System.DB.WithContext(httpRequest.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "feed-visit:"+ip).Error; err != nil {
+			return err
+		}
+		threshold := time.Now().Add(-20 * time.Minute)
+		var recent model.FeedVisit
+		err := tx.Select("id").Take(&recent, "ip = ? AND created_at > ?", ip, threshold).Error
+		// A failed lookup is not evidence of a new subscriber.
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		return tx.Create(&model.FeedVisit{IP: ip}).Error
+	})
+	if err != nil {
+		log.Printf("Failed to record feed visit: %v", err)
+	}
+}
+
 func feedHandler(writer http.ResponseWriter, httpRequest *http.Request) error {
 	format := routeParam(httpRequest, "format")
-
-	// 仅合法 format 才计数
-	if validFeedFormats[format] {
-		ip := requestIP(httpRequest)
-		if ip != "" {
-			threshold := time.Now().Add(-20 * time.Minute)
-			var recent model.FeedVisit
-			err := solitudes.System.DB.Where("ip = ? AND created_at > ?", ip, threshold).
-				Order("created_at DESC").First(&recent).Error
-			if err != nil {
-				// 没有近期记录（含 ErrRecordNotFound），插入新记录
-				visit := model.FeedVisit{IP: ip}
-				if err := solitudes.System.DB.Create(&visit).Error; err != nil {
-					log.Printf("Failed to record feed visit: %v", err)
-				}
-			}
-		}
-	}
 
 	if format == "" {
 		result, err, _ := solitudes.System.SafeCache.Do("feed:subscribers", func() (interface{}, error) {
@@ -176,18 +186,7 @@ func feedHandler(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return err
 	}
 
-	// 使用 singleflight 避免并发刷接口
-	result, err, _ := solitudes.System.SafeCache.Do("feed:"+format, func() (interface{}, error) {
-		return generateFeed(format)
-	})
-	if err != nil {
-		return err
-	}
-
-	feedResult := result.(*feedOutput)
-	writer.Header().Set("Content-Type", feedResult.contentType)
-	_, err = writeResponseString(writer, http.StatusOK, feedResult.body)
-	return err
+	return readSubscription(writer, httpRequest, subscriptionFor(httpRequest))
 }
 
 type feedOutput struct {
@@ -196,34 +195,28 @@ type feedOutput struct {
 }
 
 func generateFeed(format string) (interface{}, error) {
-	feed := &feeds.Feed{
-		Title:       solitudes.System.Config().Site.SpaceName,
-		Link:        &feeds.Link{Href: "https://" + solitudes.System.Config().Site.Domain},
-		Description: solitudes.System.Config().Site.SpaceDesc,
-		Updated:     time.Now(),
-	}
-	var articles []model.Article
-	if err := solitudes.System.DB.Where("visibility = 'public'").Preload("Author").Order("created_at DESC").Limit(20).Find(&articles).Error; err != nil {
-		return nil, fmt.Errorf("failed to fetch articles for feed: %w", err)
-	}
-	feed.Items = publicFeedItems(articles)
+	return (subscription{Format: format}).generate()
+}
 
+func encodeSubscription(f subscription, feed *feeds.Feed, authors map[string]string) (interface{}, error) {
+	format := f.Format
 	switch format {
 	case "atom":
 		// Atom requires a feed author when there are no entries. The site is
 		// the publisher; individual entries still name their actual authors.
 		feed.Author = &feeds.Author{Name: solitudes.System.Config().Site.SpaceName}
 		atomFeed := (&feeds.Atom{Feed: feed}).AtomFeed()
-		for i := range articles {
-			if articles[i].Author.ID != "" && atomFeed.Entries[i].Author != nil {
-				atomFeed.Entries[i].Author.Uri = "https://" + solitudes.System.Config().Site.Domain + profilePath(&articles[i].Author)
+		atomFeed.Id = publicBaseURL() + f.address()
+		for i, item := range feed.Items {
+			if atomFeed.Entries[i].Author != nil {
+				atomFeed.Entries[i].Author.Uri = authors[item.Id]
 			}
 		}
 		body, err := feeds.ToXML(atomFeed)
 		if err != nil {
 			return nil, fmt.Errorf("failed to generate atom feed: %w", err)
 		}
-		return &feedOutput{contentType: "application/xml", body: body}, nil
+		return &feedOutput{contentType: "application/atom+xml; charset=utf-8", body: body}, nil
 	case "rss":
 		rssFeed := (&feeds.Rss{Feed: feed}).RssFeed()
 		rssFeed.Generator = "Solitudes v" + solitudes.BuildVersion + " github.com/naiba/solitudes"
@@ -231,21 +224,28 @@ func generateFeed(format string) (interface{}, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to generate rss feed: %w", err)
 		}
-		return &feedOutput{contentType: "application/xml", body: body}, nil
+		return &feedOutput{contentType: "application/rss+xml; charset=utf-8", body: body}, nil
 	case "json":
 		jsonFeed := (&feeds.JSON{Feed: feed}).JSONFeed()
-		for i := range articles {
-			if articles[i].Author.ID != "" && len(jsonFeed.Items[i].Authors) != 0 {
-				profileURL := "https://" + solitudes.System.Config().Site.Domain + profilePath(&articles[i].Author)
-				jsonFeed.Items[i].Authors[0].Url = profileURL
-				jsonFeed.Items[i].Author.Url = profileURL
+		jsonFeed.FeedUrl = publicBaseURL() + f.address()
+		for i, item := range feed.Items {
+			if len(jsonFeed.Items[i].Authors) > 0 {
+				jsonFeed.Items[i].Authors[0].Url = authors[item.Id]
 			}
 		}
-		body, err := jsonFeed.ToJSON()
+		// JSON Feed requires an items array even when the feed is empty.
+		if jsonFeed.Items == nil {
+			jsonFeed.Items = []*feeds.JSONItem{}
+		}
+		encoded, err := json.Marshal(struct {
+			*feeds.JSONFeed
+			Items []*feeds.JSONItem `json:"items"`
+		}{jsonFeed, jsonFeed.Items})
+		body := string(encoded)
 		if err != nil {
 			return nil, fmt.Errorf("failed to generate json feed: %w", err)
 		}
-		return &feedOutput{contentType: "application/json", body: body}, nil
+		return &feedOutput{contentType: "application/feed+json; charset=utf-8", body: body}, nil
 	default:
 		return nil, fmt.Errorf("unknown feed type: %s", format)
 	}
@@ -262,12 +262,14 @@ func publicFeedItems(articles []model.Article) []*feeds.Item {
 		if authorName == "" {
 			authorName = solitudes.System.Config().Site.SpaceName
 		}
+		// Never derive feed identity from mutable slugs or edit timestamps.
 		items = append(items, &feeds.Item{
+			Id: "urn:uuid:" + articles[i].ID, IsPermaLink: "false",
 			Title:       articles[i].Title,
 			Link:        &feeds.Link{Href: "https://" + solitudes.System.Config().Site.Domain + siteurl.ArticlePath(articles[i].Slug)},
 			Author:      &feeds.Author{Name: authorName},
 			Description: mdExcerpt(articles[i].Content, 200),
-			Content:     luteEngine.MarkdownStr(articles[i].GetIndexID(), articles[i].Content),
+			Content:     model.ResolveHTMLLinks(luteEngine.MarkdownStr(articles[i].GetIndexID(), articles[i].Content), articleReference(&articles[i]), "", ""),
 			Created:     articles[i].CreatedAt,
 			Updated:     articles[i].UpdatedAt,
 		})
@@ -277,6 +279,9 @@ func publicFeedItems(articles []model.Article) []*feeds.Item {
 }
 
 func tags(writer http.ResponseWriter, httpRequest *http.Request) error {
+	if f := subscriptionFor(httpRequest); f.Format != "" && !strings.HasSuffix(requestPath(httpRequest), "/") && routeParam(httpRequest, "page") == "" {
+		return readSubscription(writer, httpRequest, f)
+	}
 	tag, err := url.PathUnescape(routeParam(httpRequest, "tag"))
 	if err != nil || !validTagParam(tag) {
 		return page404(writer, httpRequest)

@@ -64,7 +64,7 @@ func readPreparedAccount(db *gorm.DB, id string, lock bool) (*model.Account, err
 		db = db.Clauses(clause.Locking{Strength: "SHARE"})
 	}
 	var account model.Account
-	if err := db.Select("id", "role", "username", "disabled_at", "federation_paused_at").Take(&account, "id = ?", id).Error; err != nil {
+	if err := db.Select("id", "role", "username", "disabled_at", "federation_paused_at", "reader_identity", "email_verified_at").Take(&account, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
@@ -88,7 +88,7 @@ func accountFingerprint(account *model.Account) string {
 	if account == nil {
 		return "gone"
 	}
-	return fmt.Sprintf("%s %q %t %t", account.Role, derefOrEmpty(account.Username), account.DisabledAt != nil, account.FederationPausedAt != nil)
+	return fmt.Sprintf("%t %t %s %q %t %t", account.ReaderIdentity, account.EmailVerifiedAt != nil, account.Role, derefOrEmpty(account.Username), account.DisabledAt != nil, account.FederationPausedAt != nil)
 }
 
 // errChangedMeanwhile rolls back a save whose prepared state changed
@@ -168,7 +168,7 @@ func commentState(comment *model.Comment) (*preparedState, error) {
 // its comments' activities depend on. The tags are among them: changed by
 // a rename (retag) or a save meanwhile, an Update went out with the tags
 // as they were before, and an editor's save wrote a renamed tag back.
-var preparedArticleColumns = []string{"id", "visibility", "federation_generation", "slug", "updated_at", "author_id", "template_id", "tags", "disable_comment"}
+var preparedArticleColumns = []string{"id", "visibility", "federation_generation", "slug", "updated_at", "author_id", "template_id", "tags", "disable_comment", "pinned"}
 
 // readPreparedArticle reads an article's prepared columns, locked when
 // lock; nil when it is gone.
@@ -194,7 +194,7 @@ func articleFingerprint(article *model.Article) string {
 	if article.AuthorID != nil {
 		author = *article.AuthorID
 	}
-	return fmt.Sprintf("%t %d %q %d %s %d %q", article.Public(), article.FederationGeneration, article.Slug, article.UpdatedAt.UnixMicro(), author,
+	return fmt.Sprintf("%t %t %d %q %d %s %d %q", article.Pinned, article.Public(), article.FederationGeneration, article.Slug, article.UpdatedAt.UnixMicro(), author,
 		article.TemplateID, []string(article.Tags))
 }
 

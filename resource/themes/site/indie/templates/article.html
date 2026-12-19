@@ -77,8 +77,9 @@
         </details>
         {{end}}
         <div class="content e-content" data-reading-content data-author-markdown id="article-body">
-            {{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|unsafe}}
+            {{template "site/article_body" .}}
         </div>
+        {{template "site/topic_poll" (dict "article" .Data.article "Queries" .Queries "tr" .Tr)}}
         {{if .Data.article.IsBook}}
         <section class="book-section" data-testid="book-section" aria-labelledby="book-chapters-title">
             <h2 id="book-chapters-title">{{.Tr.T "chapters"}}</h2>
@@ -158,10 +159,13 @@
         <label for="id_content" class="sr-only">{{.Tr.T "comment_content"}}</label>
         {{/* How replies are notified stays readable while typing; as the
              field's placeholder it vanished with the first keystroke. */}}
-        <p class="comment-form-hint" id="comment-reply-hint">{{.Tr.T "comment_reply_notification_hint"}}</p>
-        <textarea cols="40" rows="6" id="id_content" data-testid="comment-content" aria-describedby="comment-reply-hint comment-format-hint"
-            placeholder='{{.Tr.T "comment_content"}}'></textarea>
-{{template "site/comment_markdown_tools" .}}
+        <p class="comment-form-hint" id="comment-reply-hint">{{.Tr.T "comment_reply_notification_hint"}}{{if .Data.reader_reply}} {{.Tr.T "reader_reply_notice"}}{{end}}</p>
+        <div class="comment-editor">
+            {{template "site/comment_markdown_tools" .}}
+            <textarea cols="40" rows="6" id="id_content" data-testid="comment-content" aria-describedby="comment-reply-hint"
+                placeholder='{{.Tr.T "comment_placeholder"}}'></textarea>
+        </div>
+        {{template "site/comment_preview" .}}
         <input type="hidden" maxlength="64" id="id_nickname">
         <span role="status" id="comment_form_status" data-testid="comment-pending"></span>
         <button type="button" onclick="comment(this)" data-testid="comment-submit" class="base-button">{{.Tr.T "submit"}}</button>

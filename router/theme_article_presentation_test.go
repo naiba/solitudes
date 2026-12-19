@@ -33,7 +33,7 @@ func renderThemeArticle(t *testing.T, theme string, story *model.Article) *goque
 	}
 	comment := &model.Comment{ID: "comment", Article: story, Version: 1, Content: "Comment text"}
 	queries := articleLinkQueries{article: story, topic: story, comment: comment}
-	data := viewData{"article": story, "can_read_history": true, "navigation": pageNavigation{}, "comment_navigation": pageNavigation{}}
+	data := viewData{"article": story, "preview_content": story.ContentFor(nil, nil), "can_read_history": true, "navigation": pageNavigation{}, "comment_navigation": pageNavigation{}}
 	binding := viewData{"Tr": tr, "Conf": conf, "Theme": viewData{}, "Path": "/" + story.Slug, "Data": data, "Queries": queries, "article": story, "tr": tr, "OgType": "article"}
 	var output bytes.Buffer
 	if err := engine.Render(&output, "site/article", binding); err != nil {

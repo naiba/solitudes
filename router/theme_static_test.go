@@ -26,12 +26,21 @@ func (themeStaticTestViews) Render(w io.Writer, name string, _ interface{}, _ ..
 func newThemeStaticTestApp(t *testing.T) *testHTTPRouter {
 	t.Helper()
 
+	previous := solitudes.System
+	site, admin := translator.Catalogs()
+	t.Cleanup(func() {
+		translator.Publish(site, admin)
+		solitudes.System = previous
+	})
 	cfg := &model.Config{}
 	cfg.Site.Theme = "cactus"
 	cfg.Site.ThemeConfig = map[string]interface{}{}
 	cfg.Admin.Theme = "default"
 	solitudes.System = (&solitudes.SysVariable{}).WithConfig(cfg)
-	translator.Init()
+	// Load real 404 translations before moving to the isolated asset tree.
+	t.Chdir("..")
+	translator.Reload(cfg.Site.Theme, cfg.Admin.Theme)
+	t.Chdir(t.TempDir())
 
 	app := newTestRouter(testHTTPOptions{Views: themeStaticTestViews{}})
 	app.Use(trans, auth)
@@ -50,10 +59,9 @@ func writeThemeStaticTestFile(t *testing.T, name, content string) {
 }
 
 func TestThemeStaticHandlerServesThemeAsset(t *testing.T) {
-	t.Chdir(t.TempDir())
+	app := newThemeStaticTestApp(t)
 	writeThemeStaticTestFile(t, "resource/themes/site/cactus/static/css/main.css", "body { color: #123; }")
 
-	app := newThemeStaticTestApp(t)
 	req := httptest.NewRequest(http.MethodGet, "/static/site/cactus/css/main.css", nil)
 	resp, err := testRequest(app, req)
 	if err != nil {
@@ -80,12 +88,11 @@ func TestThemeStaticHandlerServesThemeAsset(t *testing.T) {
 }
 
 func TestThemeStaticHandlerBlocksTraversalOutsideThemeRoot(t *testing.T) {
-	t.Chdir(t.TempDir())
+	app := newThemeStaticTestApp(t)
 	const secretConfig = "database: postgres://secret.example/solitudes"
 	writeThemeStaticTestFile(t, "resource/themes/site/cactus/static/css/main.css", "body {}")
 	writeThemeStaticTestFile(t, "data/conf.yml", secretConfig)
 
-	app := newThemeStaticTestApp(t)
 	req := httptest.NewRequest(http.MethodGet, "/static/site/cactus/../../../../../data/conf.yml", nil)
 	resp, err := testRequest(app, req)
 	if err != nil {
@@ -106,14 +113,13 @@ func TestThemeStaticHandlerBlocksTraversalOutsideThemeRoot(t *testing.T) {
 }
 
 func TestThemeStaticHandlerRejectsInvalidThemeNameAndSymlink(t *testing.T) {
-	t.Chdir(t.TempDir())
+	app := newThemeStaticTestApp(t)
 	writeThemeStaticTestFile(t, "resource/themes/site/cactus/static/css/main.css", "safe")
 	writeThemeStaticTestFile(t, "data/conf.yml", "secret config")
 	if err := os.Symlink(filepath.Join("..", "..", "..", "..", "..", "data", "conf.yml"),
 		"resource/themes/site/cactus/static/config.css"); err != nil {
 		t.Fatal(err)
 	}
-	app := newThemeStaticTestApp(t)
 	for _, requestPath := range []string{
 		"/static/site/%2e%2e/css/main.css",
 		"/static/site/cactus/config.css",

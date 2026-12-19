@@ -52,6 +52,15 @@ func deleteMediaFile(name string, record moderationRecord) error {
 		}
 		return err
 	}
+	// The gallery can be stale and batch requests bypass its button.
+	// Check current and archived bodies again before auditing a deletion.
+	article, err := mediaReference(solitudes.System.DB, cleanName)
+	if err != nil {
+		return err
+	}
+	if article.ID != "" {
+		return newHTTPError(http.StatusConflict, "file still referenced by an article")
+	}
 	if err := record.writeFirst(); err != nil {
 		return err
 	}
@@ -62,6 +71,22 @@ func deleteMediaFile(name string, record moderationRecord) error {
 		return err
 	}
 	return nil
+}
+
+// Match the literal upload path, including any underscores or percent signs
+// in the filename. A failed lookup must never mark an upload as unused.
+func mediaReference(db *gorm.DB, name string) (model.Article, error) {
+	var article model.Article
+	pattern := "%/upload/" + escapeLikePattern(name) + "%"
+	err := db.Select("id, title, slug, version").Where(`content LIKE ? ESCAPE '\'`, pattern).
+		Limit(1).Find(&article).Error
+	if err != nil || article.ID != "" {
+		return article, err
+	}
+	err = db.Table("article_histories AS h").Select("a.id, a.title, a.slug, h.version").
+		Joins("JOIN articles AS a ON a.id = h.article_id").
+		Where(`h.content LIKE ? ESCAPE '\'`, pattern).Limit(1).Find(&article).Error
+	return article, err
 }
 
 type mediaInfo struct {
@@ -109,12 +134,9 @@ func media(writer http.ResponseWriter, httpRequest *http.Request) error {
 		var item mediaInfo
 		item.UploadedAt = f.ModTime()
 		item.Filename = f.Name()
-		if err := solitudes.System.DB.Take(&item.Article, "content like ?", "%/upload/"+item.Filename+"%").Error; err == gorm.ErrRecordNotFound {
-			var ah model.ArticleHistory
-			if solitudes.System.DB.Take(&ah, "content like ?", "%/upload/"+item.Filename+"%").Error == nil {
-				solitudes.System.DB.Take(&item.Article, "id = ?", ah.ArticleID)
-				item.Article.Version = ah.Version
-			}
+		item.Article, err = mediaReference(solitudes.System.DB.WithContext(httpRequest.Context()), item.Filename)
+		if err != nil {
+			return err
 		}
 		innerMedias = append(innerMedias, item)
 	}

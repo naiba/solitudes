@@ -12,26 +12,26 @@
   <article class="reply-entry h-entry" id="comment-{{$root.ID}}" data-testid="reply-entry">
     <div class="reply-byline">
       <a class="reply-author p-author h-card" href="{{profilePath .Data.author}}"><img class="reply-avatar u-photo" src="{{generatedAvatarURL .Data.author.ID}}" alt="" width="40" height="40"><span class="p-name">{{.Data.author.Nickname}}</span></a>
-      <span class="reply-action">{{.Tr.T "replied_to"}} {{$post.AuthorName}}</span>
+      <span class="reply-action">{{.Tr.T "replied_to"}} {{.Data.post.DisplayName}}</span>
       <a class="reply-date u-url" href="/replies/{{$root.ID}}"><time class="dt-published" datetime="{{iso8601 $root.CreatedAt}}">{{tf $root.CreatedAt "2006-01-02 15:04"}}</time></a>
     </div>
     <blockquote class="reply-quote u-in-reply-to h-cite" data-testid="reply-quote">
-      <p class="reply-quote-source"><span class="p-author">{{$post.AuthorName}}</span>{{if $post.AuthorHandle}} <span class="reply-quote-handle">{{$post.AuthorHandle}}</span>{{else if .Data.post.Host}} <span class="reply-quote-handle">{{.Data.post.Host}}</span>{{end}}{{if $post.Title}} · <cite class="p-name">{{$post.Title}}</cite>{{end}}</p>
-      {{if $post.DeletedAt}}<p>{{.Tr.T "reply_quote_deleted"}}</p>{{else if .Data.quote}}<p class="p-content">{{.Data.quote}}</p>{{end}}
+      <p class="reply-quote-source"><span class="p-author">{{.Data.post.DisplayName}}</span>{{if $post.AuthorHandle}} <span class="reply-quote-handle">{{$post.AuthorHandle}}</span>{{else if .Data.post.Host}} <span class="reply-quote-handle">{{.Data.post.Host}}</span>{{end}}{{if $post.Title}} · <cite class="p-name">{{$post.Title}}</cite>{{end}}</p>
+      {{if $post.DeletedAt}}<p>{{.Tr.T "reply_quote_deleted"}}</p>{{else if .Data.quote}}<p class="p-content">{{emojiText .Data.quote $post.Emojis}}</p>{{end}}
       {{if $post.URL}}<a class="u-url" href="{{$post.URL}}" target="_blank" rel="nofollow noopener noreferrer" data-testid="reply-original">{{.Tr.T "following_open_original"}}</a>{{end}}
     </blockquote>
-    <div class="reply-content e-content comment-markdown" data-testid="reply-content">{{commentHTML $root.Content $root.Markdown}}</div>
+    <div class="reply-content e-content comment-markdown" data-testid="reply-content">{{displayedComment $root.Content $root.Markdown $root.Source $root.RemoteEmojis}}</div>
     {{if or .Data.owner .Data.moderator}}<form class="reply-delete" method="post" action="/replies/{{$root.ID}}/delete" onsubmit="return confirm({{.Tr.T "reply_delete_confirm"}})"><button type="submit" data-testid="reply-delete">{{.Tr.T "reply_delete"}}</button></form>{{end}}
   </article>
   {{if .Data.conversation}}<section class="reply-conversation" aria-labelledby="reply-conversation-title">
     <h2 id="reply-conversation-title">{{.Tr.T "reply_conversation"}}</h2>
     <ol>{{range .Data.conversation}}<li id="comment-{{.Comment.ID}}" class="reply-conversation-item" data-testid="reply-conversation-item">
       <div class="reply-byline"><img class="reply-avatar" src="{{or .Avatar (generatedAvatarURL (or .Comment.RemoteAuthorURL (derefString .Comment.AccountID)))}}" alt="" width="32" height="32" loading="lazy" referrerpolicy="no-referrer">
-        {{if .AuthorURL}}<a class="reply-author" href="{{.AuthorURL}}"{{if .Remote}} target="_blank" rel="nofollow noopener noreferrer"{{end}}>{{.AuthorName}}</a>{{else}}<span class="reply-author">{{.AuthorName}}</span>{{end}}
+        {{if .AuthorURL}}<a class="reply-author" href="{{.AuthorURL}}"{{if .Remote}} target="_blank" rel="nofollow noopener noreferrer"{{end}}>{{emojiText .AuthorName .Comment.AuthorEmojis}}</a>{{else}}<span class="reply-author">{{emojiText .AuthorName .Comment.AuthorEmojis}}</span>{{end}}
         {{if .Remote}}<span class="comment-role role-fediverse">{{$.Tr.T "role_fediverse"}}</span>{{end}}
         {{if .ParentName}}<span class="reply-action">{{$.Tr.T "reply_answering" .ParentName}}</span>{{end}}
         <time class="reply-date" datetime="{{iso8601 .Comment.CreatedAt}}">{{tf .Comment.CreatedAt "2006-01-02 15:04"}}</time></div>
-      <div class="reply-content comment-markdown">{{commentHTML .Comment.Content .Comment.Markdown}}</div>
+      <div class="reply-content comment-markdown">{{displayedComment .Comment.Content .Comment.Markdown .Comment.Source .Comment.RemoteEmojis}}</div>
       <p class="reply-item-actions">{{if $.Data.can_reply}}<a href="?reply_to={{.Comment.ID}}#reply-form">{{$.Tr.T "following_reply"}}</a>{{end}}{{if and $.Data.can_message .Remote .Comment.RemoteAuthorURL}}<a href="/following/private?to={{urlquery .Comment.RemoteAuthorURL}}#private-compose" data-testid="reply-conversation-message">{{$.Tr.T "following_message"}}</a>{{end}}{{if .Comment.RemoteURL}}<a href="{{externalLink .Comment.RemoteURL}}" target="_blank" rel="nofollow noopener noreferrer">{{$.Tr.T "following_open_original"}}</a>{{end}}</p>
     </li>{{end}}</ol>
   </section>{{end}}
@@ -40,8 +40,11 @@
     <form method="post" action="/following/posts/{{$post.ID}}/reply" class="following-reply-form" data-testid="reply-form" data-submit-once><input type="hidden" name="submission" value="{{submissionToken}}">
       <input type="hidden" name="reply_to" value="{{.Data.reply_to.ID}}">
       <label for="id_content" class="sr-only">{{.Tr.T "following_reply"}}</label>
-      <textarea id="id_content" name="content" rows="4" maxlength="5000" required aria-describedby="comment-format-hint" data-testid="reply-form-content">{{.Data.draft}}</textarea>
-      {{template "site/comment_markdown_tools" .}}
+      <div class="comment-editor">
+          {{template "site/comment_markdown_tools" .}}
+          <textarea id="id_content" name="content" rows="4" maxlength="5000" required placeholder="{{.Tr.T "reply_placeholder"}}" data-testid="reply-form-content">{{.Data.draft}}</textarea>
+      </div>
+      {{template "site/comment_preview" .}}
       <button type="submit" data-testid="reply-form-submit">{{.Tr.T "following_publish_reply"}}</button>
     </form>
   </section>

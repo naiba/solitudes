@@ -156,7 +156,7 @@ func prepareArticleMentions(article *model.Article, obj map[string]any, discover
 				deferMention(article, job, fetchErr, time.Now())
 			}
 		}
-		if actor == nil || storageErr != nil {
+		if actor == nil || storageErr != nil || slices.Contains(article.Author.BlockedActors, actor.ID) {
 			return ""
 		}
 		if article.FederationMentions == nil {

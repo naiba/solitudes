@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"errors"
 	"html"
 	"slices"
@@ -194,6 +195,7 @@ func conversationCommentObject(comment *model.Comment) (map[string]any, error) {
 	}
 	if !comment.Private {
 		object["url"] = publicBaseURL() + replyPagePath(comment)
+		object["replies"] = publishedCommentID(comment, nil) + "/replies"
 	}
 	var mentions []fediverseMention
 	// A handle is optional display text. The actor ID routes the reply.
@@ -226,6 +228,7 @@ func conversationCommentObject(comment *model.Comment) (map[string]any, error) {
 	if comment.Markdown {
 		object["source"] = map[string]any{"content": comment.Content, "mediaType": "text/markdown"}
 	}
+	addEmojiTags(object)
 	return object, nil
 }
 
@@ -357,6 +360,32 @@ func privateReplyAddressees(replyTo *string, post *model.RemotePost) ([]fedivers
 	return recipients, nil
 }
 
+// A discussion may outlive the cached author. Discover the current inbox
+// after the caller checks access and before taking locks for the submission.
+func interactionAuthor(ctx context.Context, id string) (*model.RemoteActor, error) {
+	if validateFetchURL(id) != nil {
+		return nil, newHTTPError(409)
+	}
+	blocked, err := lookupBlockedActor(id)
+	if err != nil {
+		return nil, err
+	}
+	if blocked {
+		return nil, newHTTPError(403)
+	}
+	actor, err := remoteActor(ctx, id, false)
+	if err != nil {
+		if retryDocumentFetch(err) {
+			return nil, newHTTPError(503)
+		}
+		return nil, newHTTPError(409)
+	}
+	if !trustedInboxes(actor) {
+		return nil, newHTTPError(409)
+	}
+	return actor, nil
+}
+
 // knownMention describes an account to mention, completed from what this
 // site knows of it.
 func knownMention(actor, handle, page, name string) fediverseMention {
@@ -435,7 +464,7 @@ func storeConversationReplyOnce(note activitypub.Object, sender *model.RemoteAct
 		return nil
 	}
 	comment := model.Comment{Nickname: remoteDisplayName(sender), Content: content, Website: sender.URL, Source: "activitypub",
-		RemoteID: &remoteID, RemoteUpdatedAt: revision, RemoteURL: webURLOrEmpty(activitypub.ID(note["url"])), RemoteAuthorURL: sender.ID, RemoteAvatar: sender.Icon,
+		RemoteID: &remoteID, RemoteUpdatedAt: revision, RemoteURL: webURLOrEmpty(activitypub.ID(note["url"])), RemoteAuthorURL: sender.ID, RemoteAvatar: sender.Icon, RemoteEmojis: emojiTags(note), AuthorEmojis: sender.Emojis,
 		RemotePostID: parent.RemotePostID, ReplyTo: &parent.ID, CreatedAt: time.Now()}
 	if comment.RemoteURL == "" {
 		comment.RemoteURL = remoteID
@@ -640,7 +669,8 @@ func accountReactions(db *gorm.DB, accountID string, postIDs []string) (map[stri
 		return reactions, nil
 	}
 	var rows []model.RemoteReaction
-	if err := db.Select("post_id, kind").Where("account_id = ? AND post_id = ANY(?::uuid[])", accountID, pq.Array(postIDs)).Find(&rows).Error; err != nil {
+	if err := db.Raw(`SELECT post_id,kind FROM remote_reactions WHERE account_id=? AND post_id=ANY(?::uuid[])
+ UNION ALL SELECT post_id,'vote' FROM remote_ballots WHERE account_id=? AND post_id=ANY(?::uuid[])`, accountID, pq.Array(postIDs), accountID, pq.Array(postIDs)).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range rows {

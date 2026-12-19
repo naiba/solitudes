@@ -14,7 +14,7 @@
         </div>
         <div class="comment-meta-info">
             <span class="comment-author{{if eq .PublicRole "admin"}} admin{{end}}">
-                {{if .Account}}<a href="{{profilePath .Account}}" data-testid="comment-author-link">{{.PublicName}}</a>{{else if .Website}}<a href="{{.Website | externalLink}}" target="_blank" rel="nofollow noopener">{{.PublicName}}</a>{{else}}<strong>{{.PublicName}}</strong>{{end}}
+                {{if .Account}}<a href="{{profilePath .Account}}" data-testid="comment-author-link">{{emojiText .PublicName .AuthorEmojis}}</a>{{else if .Website}}<a href="{{.Website | externalLink}}" target="_blank" rel="nofollow noopener">{{emojiText .PublicName .AuthorEmojis}}</a>{{else}}<strong>{{emojiText .PublicName .AuthorEmojis}}</strong>{{end}}
                 {{if ne .PublicRole "user"}}<span class="comment-role role-{{.PublicRole}}" data-testid="comment-role">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "fediverse"}}{{$.tr.T "role_fediverse"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>{{end}}
             </span>
             <span class="comment-time">
@@ -29,7 +29,7 @@
         </div>
     </div>
     <div class="comment-body">
-        {{if .Markdown}}<div class="comment-markdown" data-testid="comment-markdown">{{commentHTML .Content .Markdown}}</div>{{else}}<p data-testid="comment-plain">{{.Content}}</p>{{end}}
+        {{if .Markdown}}<div class="comment-markdown" data-testid="comment-markdown">{{displayedComment .Content .Markdown .Source .RemoteEmojis}}</div>{{else}}<p data-testid="comment-plain">{{displayedPlainComment .Content .Source .RemoteEmojis}}</p>{{end}}
     </div>
     <div class="comment-actions">
         {{/* 使用 button 而非 javascript: 链接，确保键盘与读屏语义正确 */}}

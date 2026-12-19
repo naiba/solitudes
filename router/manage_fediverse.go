@@ -82,13 +82,15 @@ func fediverseFollowersPage(writer http.ResponseWriter, httpRequest *http.Reques
 		}
 	}
 	db := solitudes.System.DB
+	// Pending requests belong to the author's approval list. Keep both
+	// the admin totals and their detail rows consistent with the actor.
 	var authors []followedAuthor
-	if err := db.Table("fediverse_followers AS f").Select("a.id, a.nickname, a.username, count(*) AS followers").
+	if err := db.Table("fediverse_followers AS f").Where("NOT f.pending").Select("a.id, a.nickname, a.username, count(*) AS followers").
 		Joins("JOIN accounts AS a ON a.id = f.account_id").Group("a.id, a.nickname, a.username").
 		Order("followers DESC, a.nickname, a.id").Scan(&authors).Error; err != nil {
 		return err
 	}
-	query := db.Table("fediverse_followers AS f").Joins("JOIN accounts AS a ON a.id = f.account_id").
+	query := db.Table("fediverse_followers AS f").Where("NOT f.pending").Joins("JOIN accounts AS a ON a.id = f.account_id").
 		Joins("LEFT JOIN remote_actors AS r ON r.id = f.actor_id")
 	if author != "" {
 		query = query.Where("f.account_id = ?", author)
@@ -130,7 +132,7 @@ func removeFollower(accountID, actor string, record moderationRecord) error {
 	return untilUnchanged(func() error { return removeFollowerOnce(accountID, actor, record) })
 }
 
-func removeFollowerOnce(accountID, actor string, record moderationRecord) error {
+func removeFollowerOnce(accountID, actor string, record moderationRecord, pendingID ...string) error {
 	if _, err := uuid.Parse(accountID); err != nil || actor == "" {
 		return newHTTPError(http.StatusNotFound)
 	}
@@ -141,6 +143,9 @@ func removeFollowerOnce(accountID, actor string, record moderationRecord) error 
 			return newHTTPError(http.StatusNotFound)
 		}
 		return err
+	}
+	if len(pendingID) > 0 && (!follower.Pending || follower.FollowID != pendingID[0]) {
+		return newHTTPError(409)
 	}
 	follow := map[string]any{"type": "Follow", "actor": follower.ActorID, "object": actorID(accountID)}
 	if follower.FollowID != "" {
@@ -178,11 +183,18 @@ func removeFollowerOnce(accountID, actor string, record moderationRecord) error 
 		// Reject named the old one: the follower's server kept the new
 		// follow, and nothing reached it any more. Read again and rejected
 		// as it is now instead.
-		result := tx.Where("account_id = ? AND actor_id = ? AND follow_id = ?", accountID, actor, follower.FollowID).Delete(&model.FediverseFollower{})
+		scope := tx
+		if len(pendingID) > 0 {
+			scope = tx.Where("pending")
+		}
+		result := scope.Where("account_id = ? AND actor_id = ? AND follow_id = ?", accountID, actor, follower.FollowID).Delete(&model.FediverseFollower{})
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
+			if len(pendingID) > 0 {
+				return newHTTPError(409)
+			}
 			return errChangedMeanwhile
 		}
 		if follower.FollowID != "" {

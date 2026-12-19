@@ -26,6 +26,7 @@ import (
 // arrives at its inboxes.
 type followableServer struct {
 	actorGone   bool
+	aliases     map[string][]string
 	inboxByUser map[string]string
 	server      *httptest.Server
 	keys        map[string][2]string
@@ -113,6 +114,7 @@ func newFollowableServer(t *testing.T) *followableServer {
 			f.actorGets[user]++
 			keys, ok := f.keys[user]
 			gone := f.actorGone
+			aliases := f.aliases[user]
 			inbox := firstNonEmpty(f.inboxByUser[user], f.actor(user)+"/inbox")
 			f.mu.Unlock()
 			if !ok && gone {
@@ -124,7 +126,7 @@ func newFollowableServer(t *testing.T) *followableServer {
 				return
 			}
 			w.Header().Set("Content-Type", activitypub.ContentType)
-			json.NewEncoder(w).Encode(map[string]any{"id": f.actor(user), "type": "Person", "preferredUsername": user,
+			json.NewEncoder(w).Encode(map[string]any{"id": f.actor(user), "alsoKnownAs": aliases, "type": "Person", "preferredUsername": user,
 				"name": strings.ToUpper(user[:1]) + user[1:] + " Remote", "inbox": inbox, "url": f.server.URL + "/@" + user,
 				"publicKey": map[string]any{"id": f.actor(user) + "#main-key", "owner": f.actor(user), "publicKeyPem": keys[0]}})
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/notes/") && strings.HasSuffix(r.URL.Path, "/replies"):
@@ -291,6 +293,10 @@ func newFollowingTestSite(t *testing.T, theme string) *followingTestSite {
 		return applicationError(writer, httpRequest, err)
 	}})
 	pages.Use(trans, auth, csrfGuard)
+	pages.Get("/following/library", requireAccount, readerLibrary)
+	pages.Post("/following/library", requireAccount, updateLibrary)
+	pages.Get("/following/library/export", requireAccount, exportSources)
+	pages.Post("/following/library/import", requireAccount, importSources)
 	pages.Get("/following", requireAccount, followingTimeline)
 	pages.Get("/following/sources", requireAccount, followingSourcesPage)
 	pages.Post("/following/sources", requireAccount, followSourceHandler)

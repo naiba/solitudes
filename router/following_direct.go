@@ -193,7 +193,7 @@ func sendPrivateMessage(writer http.ResponseWriter, httpRequest *http.Request) e
 		if err := reserveOutgoing(tx, account, len(groups)); err != nil {
 			return err
 		}
-		if err := confirmMessageRecipients(tx, recipients); err != nil {
+		if err := confirmPrivateRecipients(tx, account.ID, recipients); err != nil {
 			return err
 		}
 		for i := range comments {
@@ -223,6 +223,9 @@ func sendPrivateMessage(writer http.ResponseWriter, httpRequest *http.Request) e
 // asking any server, else by looking it up, within the member's lookups.
 func messageRecipientFor(ctx context.Context, account *model.Account, token string) (*model.RemoteActor, error) {
 	if known := knownRemoteActor(token); known != nil {
+		if personalBlock(account, known.ID) {
+			return nil, errFollowBlocked
+		}
 		if blocked, err := lookupBlockedActor(known.ID); err != nil {
 			return nil, err
 		} else if blocked {
@@ -233,7 +236,11 @@ func messageRecipientFor(ctx context.Context, account *model.Account, token stri
 	if !allowFollowLookup(account.ID, time.Now()) {
 		return nil, errOutgoingLimit
 	}
-	return messageRecipient(ctx, token)
+	actor, err := messageRecipient(ctx, token)
+	if actor != nil && personalBlock(account, actor.ID) {
+		return nil, errFollowBlocked
+	}
+	return actor, err
 }
 
 // knownRemoteActor accepts only an exact actor URI. Handles can move.
@@ -313,6 +320,7 @@ func directMessageObject(comment *model.Comment) (map[string]any, error) {
 	if comment.Markdown {
 		object["source"] = map[string]any{"content": comment.Content, "mediaType": "text/markdown"}
 	}
+	addEmojiTags(object)
 	return object, nil
 }
 
@@ -339,7 +347,7 @@ type sentMessageView struct {
 }
 
 func newSentMessageView(comment *model.Comment) sentMessageView {
-	view := sentMessageView{ID: comment.ID, HTML: commentHTML(comment.Content, comment.Markdown), CreatedAt: comment.CreatedAt,
+	view := sentMessageView{ID: comment.ID, HTML: displayedComment(comment.Content, comment.Markdown, comment.Source, comment.RemoteEmojis), CreatedAt: comment.CreatedAt,
 		AvatarSeed: derefOrEmpty(comment.AccountID), AuthorName: comment.PublicName(), Held: comment.IsSpam}
 	if comment.Account != nil {
 		view.AuthorURL = profilePath(comment.Account)
@@ -473,7 +481,7 @@ func messageRecipientSuggestions(writer http.ResponseWriter, httpRequest *http.R
 	// way ("kai" before "kaiser" was not guaranteed).
 	closeness := clause.OrderBy{Expression: clause.Expr{SQL: `CASE WHEN lower(preferred_username) = ? AND (? = '' OR lower(split_part(id, '/', 3)) = ?) THEN 0 ELSE 1 END, CASE
 		WHEN EXISTS (SELECT 1 FROM followed_sources f WHERE f.account_id = ? AND f.kind='fediverse' AND f.target = remote_actors.id) THEN 0
-		WHEN EXISTS (SELECT 1 FROM fediverse_followers r WHERE r.account_id = ? AND r.actor_id = remote_actors.id) THEN 1
+		WHEN EXISTS (SELECT 1 FROM fediverse_followers r WHERE r.account_id = ? AND NOT r.pending AND r.actor_id = remote_actors.id) THEN 1
 		WHEN remote_actors.id IN (SELECT p.author_id FROM remote_post_recipients x JOIN remote_posts p ON p.id = x.post_id WHERE x.account_id = ? AND NOT x.held_as_spam) THEN 2
 		ELSE 3 END, lower(name), id`, Vars: []any{strings.ToLower(user), strings.ToLower(host), strings.ToLower(host), account.ID, account.ID, account.ID}}}
 	if err := search.Clauses(closeness).Limit(maxRecipientSuggestions * 2).Find(&actors).Error; err != nil {
@@ -483,7 +491,7 @@ func messageRecipientSuggestions(writer http.ResponseWriter, httpRequest *http.R
 		if len(suggestions) >= maxRecipientSuggestions {
 			break
 		}
-		if actors[i].PreferredUsername == "" {
+		if actors[i].PreferredUsername == "" || personalBlock(account, actors[i].ID) {
 			continue
 		}
 		blocked, err := lookupBlockedActor(actors[i].ID)
@@ -529,6 +537,22 @@ func lockRecipientBlocks(tx *gorm.DB) (*fediverseBlockList, error) {
 	}
 	return readFediverseBlocks(tx)
 }
+
+// Resolution and spam checks can outlast a personal block. Serialize
+// both new conversations and replies with changes to the sender's list.
+func confirmPrivateRecipients(tx *gorm.DB, accountID string, recipients []*model.RemoteActor) error {
+	var owner model.Account
+	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Select("blocked_actors").Take(&owner, "id=?", accountID).Error; err != nil {
+		return err
+	}
+	for _, actor := range recipients {
+		if personalBlock(&owner, actor.ID) {
+			return errChangedMeanwhile
+		}
+	}
+	return confirmMessageRecipients(tx, recipients)
+}
+
 func confirmMessageRecipients(tx *gorm.DB, recipients []*model.RemoteActor) error {
 	blocks, err := lockRecipientBlocks(tx)
 	if err != nil {

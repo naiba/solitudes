@@ -235,14 +235,21 @@ func findOrLinkExternalIdentity(attempt *model.OAuthAttempt, identity upstreamId
 			}
 			now := time.Now()
 			name := strings.TrimSpace(identity.Name)
-			if name == "" {
-				name = strings.Split(email, "@")[0]
-			}
 			id, err := uuid.GenerateUUID()
 			if err != nil {
 				return err
 			}
 			account = model.Account{ID: id, Email: email, Nickname: name, Role: model.RoleUser, EmailVerifiedAt: &now}
+			handle, err := model.ReaderHandle(tx, &account)
+			if err != nil {
+				return err
+			}
+			account.Username, account.ReaderIdentity = &handle, true
+			// A new reader's display name is public on other servers too.
+			// Never derive it from a login address when the provider omits it.
+			if name == "" || strings.EqualFold(name, email) {
+				account.Nickname = handle
+			}
 			if err := tx.Create(&account).Error; err != nil {
 				return err
 			}

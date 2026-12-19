@@ -1,0 +1,139 @@
+{{define "site/reader_library"}}
+{{template "site/header" .}}
+{{/* Folio navigation is already rendered by the header. */}}
+<main id="main-content" class="following-page reader-library folio-container">
+  {{template "site/following_heading" .}}
+  <details id="compose">
+    <summary>{{.Tr.T "status_compose"}}</summary>
+    <form method="post" action="/following/library">
+      <select name="audience" aria-label="{{.Tr.T "status_compose"}}">
+        <option value="followers">{{.Tr.T "status_followers"}}</option>
+        <option value="unlisted">{{.Tr.T "status_unlisted"}}</option>
+      </select>
+      <input name="cw" maxlength="300" aria-label="{{.Tr.T "status_warning"}}" placeholder="{{.Tr.T "status_warning"}}">
+      <textarea name="body" rows="5" maxlength="5000" required aria-label="{{.Tr.T "status_body"}}" placeholder="{{.Tr.T "status_body"}}"></textarea>
+      <textarea name="choices" rows="2" aria-label="{{.Tr.T "status_choices"}}" placeholder="{{.Tr.T "status_choices"}}"></textarea>
+      <label><input type="checkbox" name="multiple" value="1"> {{.Tr.T "poll_multiple"}}</label>
+      <div class="status-poll-duration">
+        <label for="statusPollUnit">{{.Tr.T "status_poll_duration"}}</label>
+        <input type="number" name="poll_duration" min="1" max="730" value="24" aria-label="{{.Tr.T "status_poll_duration"}}">
+        <select name="poll_unit" id="statusPollUnit" onchange="
+          const amount = this.form.elements.poll_duration;
+          const {min, max} = this.selectedOptions[0].dataset;
+          amount.hidden = amount.disabled = !min;
+          if (min) { amount.min = min; amount.max = max; }">
+          <option value="minutes" data-min="5" data-max="43829">{{.Tr.T "status_poll_minutes"}}</option>
+          <option value="hours" data-min="1" data-max="730" selected>{{.Tr.T "status_poll_hours"}}</option>
+          <option value="days" data-min="1" data-max="30">{{.Tr.T "status_poll_days"}}</option>
+          <option value="month">{{.Tr.T "status_poll_month"}}</option>
+          <option value="unlimited">{{.Tr.T "poll_unlimited"}}</option>
+        </select>
+      </div>
+      <button name="action" value="publish_status">{{.Tr.T "status_publish"}}</button>
+    </form>
+  </details>
+  {{if or .Data.statuses .Data.status_navigation.Previous}}
+  <details id="statuses"{{if gt .Data.status_navigation.Page 1}} open{{end}}><summary>{{.Tr.T "status_recent"}}</summary>
+    {{range $p := .Data.statuses}}
+    <div>
+      {{if .Rejected}}{{$.Tr.T "status_declined"}}{{else if .AwaitingApproval}}{{$.Tr.T "status_waiting"}}{{else if eq .Audience "unlisted"}}<a href="/ap/statuses/{{.ID}}">{{$.Tr.T "status_unlisted"}}</a>{{else}}{{$.Tr.T "status_followers"}}{{end}}
+      <time datetime="{{iso8601 .CreatedAt}}">{{tf .CreatedAt "2006-01-02 15:04"}}</time>
+      {{if .Warning}}<details><summary>{{.Warning}}</summary>{{localEmojiText .Body}}</details>{{else}}<p>{{localEmojiText .Body}}</p>{{end}}
+      {{if .Quote}}<p><a href="{{externalLink .Quote}}">{{.Quote}}</a></p>{{end}}
+      {{if .Choices}}<p>{{$.Tr.T "poll_voters"}} {{.Voters}}</p>{{end}}
+      {{range $i,$name := .Choices}}<p>{{$name}} · {{index $p.Counts $i}}</p>{{end}}
+      <form method="post" action="/following/library">
+        <input type="hidden" name="id" value="{{.ID}}">
+        {{if and $p.Choices (not $p.EndsAt)}}<button name="action" value="close_poll" onclick="return confirm('{{$.Tr.T "poll_close_confirm"}}')">{{$.Tr.T "poll_close"}}</button>{{end}}
+        <button name="action" value="withdraw_status">{{$.Tr.T "status_withdraw"}}</button>
+      </form>
+    </div>{{end}}
+    {{template "site/pagination" (dict "nav" .Data.status_navigation "tr" .Tr "class" "following-pagination" "label" (.Tr.T "status_recent"))}}
+  </details>
+  {{end}}
+  <details id="quotes"{{if .Data.quotes}} open{{end}}>
+    <summary>{{.Tr.T "quote_permissions"}}</summary>
+    <form method="post" action="/following/library">
+      <select name="id" aria-label="{{.Tr.T "quote_permissions"}}">
+        <option value="public"{{if eq .Account.QuotePolicy "public"}} selected{{end}}>{{.Tr.T "quotes_public"}}</option>
+        <option value="followers"{{if eq .Account.QuotePolicy "followers"}} selected{{end}}>{{.Tr.T "quotes_followers"}}</option>
+        <option value="manual"{{if eq .Account.QuotePolicy "manual"}} selected{{end}}>{{.Tr.T "quotes_manual"}}</option>
+        <option value="none"{{if eq .Account.QuotePolicy "none"}} selected{{end}}>{{.Tr.T "quotes_none"}}</option>
+      </select>
+      <button name="action" value="quote_policy">{{.Tr.T "save_changes"}}</button>
+    </form>
+    {{range .Data.quotes}}
+    <form method="post" action="/following/library">
+      <input type="hidden" name="id" value="{{.ID}}">
+      <a href="{{externalLink .Actor}}">{{.Actor}}</a>
+      <a href="{{.Target}}">{{$.Tr.T "quote_original"}}</a>
+      {{if eq .State "pending"}}
+      {{if .Excerpt}}<p>{{.Excerpt}}</p>{{end}}
+      <button name="action" value="quote_approve">{{$.Tr.T "follow_accept"}}</button>
+      <button name="action" value="quote_reject">{{$.Tr.T "follow_reject"}}</button>
+      {{else}}
+      <a href="{{externalLink .Quote}}">{{$.Tr.T "quote_post"}}</a>
+      <button name="action" value="quote_revoke">{{$.Tr.T "quote_revoke"}}</button>
+      {{end}}
+    </form>{{end}}
+    {{template "site/pagination" (dict "nav" .Data.quote_navigation "tr" .Tr "class" "following-pagination" "label" (.Tr.T "quote_permissions"))}}
+  </details>
+  <section>
+    <h2>{{.Tr.T "reader_activity"}}</h2>
+    {{range .Data.pending}}
+    <form method="post" action="/following/library">
+      <input type="hidden" name="id" value="{{.ActorID}}"><input type="hidden" name="follow" value="{{.FollowID}}">
+      <a href="{{externalLink .ActorID}}">{{.ActorID}}</a>
+      <button name="action" value="approve">{{$.Tr.T "follow_accept"}}</button>
+      <button name="action" value="reject">{{$.Tr.T "follow_reject"}}</button>
+    </form>{{end}}
+    {{range .Data.notices}}
+    <p><time datetime="{{iso8601 .At}}">{{tf .At "01-02"}}</time> · <a href="{{.Link}}">{{.Name}} {{if eq .Kind "follow"}}{{$.Tr.T "notice_follow"}}{{else if eq .Kind "like"}}{{$.Tr.T "notice_like"}}{{else if eq .Kind "repost"}}{{$.Tr.T "notice_repost"}}{{else if eq .Kind "reply"}}{{$.Tr.T "notice_reply"}}{{else}}{{$.Tr.T "notice_mention"}}{{end}}</a></p>
+    {{else}}<p>{{.Tr.T "no_activity"}}</p>{{end}}
+  </section>
+  <section id="saved">
+    <h2>{{.Tr.T "saved_reading"}}</h2>
+    {{range .Data.saved}}
+    <form method="post" action="/following/library">
+      <input name="id" type="hidden" value="{{.Post.ID}}">
+      {{if .Post.Kind}}<a href="/following/posts/{{.Post.ID}}">{{or .Post.Title .Post.AuthorName .Post.AuthorHandle .Host}} · {{tf .Post.PublishedAt "2006-01-02"}}</a>{{else}}{{$.Tr.T "post_unavailable"}}{{end}}
+      <button name="action" value="unsave">{{$.Tr.T "unsave_reading"}}</button>
+    </form>{{else}}<p>{{.Tr.T "no_activity"}}</p>{{end}}
+    {{template "site/pagination" (dict "nav" .Data.navigation "tr" .Tr "class" "following-pagination" "label" (.Tr.T "saved_reading"))}}
+  </section>
+  <section>
+    <h2>{{.Tr.T "tag_watch"}}</h2>
+    <form method="post" action="/following/library"><input name="id" maxlength="255" required placeholder="#Tag" aria-label="{{.Tr.T "tag_watch"}}"><button name="action" value="tag">{{.Tr.T "tag_watch"}}</button></form>
+    {{range .Account.FollowedTags}}<form method="post" action="/following/library"><input type="hidden" name="id" value="{{.}}"><a href="/tags/{{pathEscape .}}/">#{{.}}</a> <button name="action" value="untag">{{$.Tr.T "tag_leave"}}</button></form>{{end}}
+    {{range .Data.tag_posts}}<p><a href="/{{pathEscape .Slug}}">{{.Title}}</a></p>{{end}}
+  </section>
+  <details><summary>{{.Tr.T "reader_preferences"}}</summary>
+    <form method="post" action="/following/library"><label><input type="checkbox" value="1" name="manual" {{if .Account.ApproveFollowers}}checked{{end}}> {{.Tr.T "approval_required"}}</label><button name="action" value="approval">{{.Tr.T "save_changes"}}</button></form>
+    <form method="post" action="/following/library"><input type="url" name="id" required aria-label="ActivityPub actor URL" placeholder="https://example.org/users/name"><button name="action" value="mute">{{.Tr.T "reader_mute"}}</button><button name="action" value="block">{{.Tr.T "reader_block"}}</button></form>
+    {{range .Account.MutedActors}}<form method="post" action="/following/library"><input type="hidden" name="id" value="{{.}}">{{.}} <button name="action" value="unmute">{{$.Tr.T "reader_unmute"}}</button></form>{{end}}
+    {{range .Account.BlockedActors}}<form method="post" action="/following/library"><input type="hidden" name="id" value="{{.}}">{{.}} <button name="action" value="unblock">{{$.Tr.T "reader_unblock"}}</button></form>{{end}}
+  </details>
+  <details id="subscriptions"><summary>{{.Tr.T "import_subscriptions"}} · {{.Tr.T "export_subscriptions"}}</summary>
+    <p>{{.Tr.T "export_subscriptions"}} · <a href="/following/library/export?format=opml">OPML</a> · <a href="/following/library/export?format=csv">CSV</a></p>
+    <form method="post" action="/following/library/import" enctype="multipart/form-data"><input type="file" name="file" accept=".xml,.opml,.csv" aria-label="{{.Tr.T "import_subscriptions"}}" required><button>{{.Tr.T "import_subscriptions"}}</button></form>
+  </details>
+  <details><summary>{{.Tr.T "account_move"}}</summary>
+    <form method="post" action="/following/library"><input name="id" aria-label="{{.Tr.T "actor_alias"}}" value="{{range .Account.Aliases}}{{.}}{{end}}" placeholder="@name@example.org"><button name="action" value="alias">{{.Tr.T "actor_alias"}}</button></form>
+    {{if .Account.MovedTo}}<p>{{.Account.MovedTo}}</p>{{else}}
+    <form method="post" action="/following/library"><input name="id" aria-label="{{.Tr.T "account_move"}}" required placeholder="@name@example.org"><label><input type="checkbox" name="confirm" value="1" required> {{.Tr.T "move_confirm"}}</label><button name="action" value="move">{{.Tr.T "account_move"}}</button></form>{{end}}
+  </details>
+</main>
+{{template "site/footer" .}}
+{{end}}
+
+{{define "site/import_results"}}
+{{template "site/header" .}}
+{{/* Folio navigation is already rendered by the header. */}}
+<main id="main-content" class="following-page reader-library folio-container">
+  {{template "site/following_heading" .}}
+  <p>{{.Tr.T "import_summary" (int2str .Data.imported)}}</p>
+  {{range .Data.failed}}<p>{{.}}</p>{{end}}
+  <a href="/following/sources">{{.Tr.T "following_tab_sources"}}</a>
+</main>
+{{template "site/footer" .}}
+{{end}}

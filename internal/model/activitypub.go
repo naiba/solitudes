@@ -19,6 +19,7 @@ type ActorKey struct {
 
 // FediverseFollower is a remote actor that follows a local account.
 type FediverseFollower struct {
+	Pending   bool     `gorm:"not null;default:false"`
 	AccountID string   `gorm:"type:uuid;primaryKey"`
 	Account   *Account `gorm:"constraint:OnDelete:CASCADE" json:"-"`
 	// ActorID has an index of its own: the primary key starts with the
@@ -37,6 +38,7 @@ type FediverseFollower struct {
 // RemoteActor caches the public profile and key of a remote actor. The key is
 // refetched when a signature fails, since servers rotate keys.
 type RemoteActor struct {
+	Emojis            string
 	ID                string `gorm:"primaryKey"`
 	KeyID             string `gorm:"index"`
 	PublicKeyPEM      string `gorm:"type:text"`
@@ -65,6 +67,8 @@ type FediverseDelivery struct {
 	// NamedRecipients records the actors addressed via this particular inbox.
 	// The shared payload alone cannot distinguish a completed copy from a move.
 	NamedRecipients pq.StringArray `gorm:"type:text[]"`
+	// A forwarded copy belongs to the original follow, even after a refollow.
+	ForwardFollowID string
 	// Activity names what is delivered, such as "Update Person" (a profile
 	// change) or "Create Note", so the author can be told which of their
 	// content another server refused.

@@ -18,6 +18,7 @@ import (
 
 func TestPostgresArticleMentionDelivery(t *testing.T) {
 	s := newFediverseTestSite(t)
+	initializeTestEmojis(t)
 	remote := newFollowableServer(t)
 	base := webfingerBase
 	webfingerBase = func(host string) string { return "http://" + host }
@@ -34,9 +35,9 @@ func TestPostgresArticleMentionDelivery(t *testing.T) {
 				post.RawTags += ",Topic"
 			}
 			post.Content = strings.Join([]string{
-				"你好" + handle + "，再次 " + strings.ToUpper(handle) + "!",
+				"你好" + handle + "，再次 " + strings.ToUpper(handle) + "! :blobfoxwave:",
 				"`" + other + "` [" + other + "](https://example.org/) prefix" + other + " https://example.com/" + other,
-				"```access:private\n" + other + "\n```",
+				"```access:private\n" + other + " :blobhaj_heart:\n```",
 				"```\n" + other + "\n```",
 				"@ada@example.test",
 			}, "\n\n")
@@ -66,8 +67,12 @@ func TestPostgresArticleMentionDelivery(t *testing.T) {
 				if !a.IsPublic() || !obj.IsPublic() || !slices.Equal(activitypub.IDs(a["cc"]), want) || !slices.Equal(activitypub.IDs(obj["cc"]), want) {
 					t.Fatalf("bad public audience %s", payload)
 				}
-				if len(tags) != 2 || !reflect.DeepEqual(tags[1], map[string]any{"type": "Mention", "href": actor, "name": handle}) || !strings.Contains(payload, "#music") {
+				mention := map[string]any{"type": "Mention", "href": actor, "name": handle}
+				if len(tags) != 3 || !slices.ContainsFunc(tags, func(tag any) bool { return reflect.DeepEqual(tag, mention) }) || !strings.Contains(payload, "#music") {
 					t.Fatalf("bad tags %s", payload)
+				}
+				if !strings.Contains(emojiTags(obj), ":blobfoxwave:") || !strings.Contains(payload, "joinmastodon.org/ns#Emoji") || strings.Contains(payload, "blobhaj_heart") {
+					t.Fatalf("wrong emoji after resolving mentions: %s", payload)
 				}
 				if strings.Count(obj.String("content"), "u-url mention") != 2 || !strings.Contains(obj.String("content"), "你好 <span") {
 					t.Fatalf("bad mention %s", payload)

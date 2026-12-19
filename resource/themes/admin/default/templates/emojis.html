@@ -1,0 +1,71 @@
+{{define "admin/emojis"}}
+{{template "admin/header" .}}
+<link rel="stylesheet" href="/static/admin/default/emojis.css">
+<div class="admin-container emoji-library">
+    <div class="page-header">
+        <h1 class="page-title">{{.Tr.T "manage_emojis"}}</h1>
+        <p class="page-subtitle">{{.Tr.T "emoji_usage"}}</p>
+    </div>
+    <form class="wf-card emoji-create" method="post" action="/admin/emojis" enctype="multipart/form-data">
+        <label>{{.Tr.T "emoji_code"}}<input class="form-control" name="code" required maxlength="32" pattern="[A-Za-z0-9_]{1,32}" placeholder="happy_cat"></label>
+        <label>{{.Tr.T "emoji_category"}}<input class="form-control" name="category" maxlength="48"></label>
+        <label>{{.Tr.T "emoji_upload"}}<input class="form-control" type="file" name="image" accept="image/png,image/gif,image/jpeg"></label>
+        <label>{{.Tr.T "emoji_source"}}<input class="form-control" type="url" name="source" placeholder="https://social.example"></label>
+        <small>{{.Tr.T "emoji_requirements"}}</small>
+        <button class="admin-button primary" name="action" value="create">{{.Tr.T "emoji_add"}}</button>
+    </form>
+    <p class="emoji-credit"><a href="/static/site/shared/blobfox-license.txt">Blobfox · Volpeon (Apache 2.0)</a> · <a href="/static/site/shared/blobhaj-license.txt">Blobhaj · Heatherhorns (CC BY-SA 4.0)</a></p>
+    <input class="form-control" id="emoji-search" type="search" aria-label="{{.Tr.T "emoji_search"}}" placeholder="{{.Tr.T "emoji_search"}}">
+    <div class="emoji-list">
+    {{range .Data.emojis}}
+        <form class="wf-card emoji-entry" method="post" action="/admin/emojis" data-code="{{.Code}}" data-category="{{.Category}}">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <div><img src="/admin/emojis/{{.ID}}" alt="" width="44" height="44" loading="lazy"><strong>:{{.Code}}:</strong></div>
+            <div><input class="form-control" aria-label="{{$.Tr.T "emoji_category"}} {{.Code}}" name="category" maxlength="48" value="{{.Category}}" placeholder="{{$.Tr.T "emoji_category"}}">
+            <button class="admin-button compact" name="action" value="category">{{$.Tr.T "save"}}</button></div>
+            <div>{{if .Disabled}}<span class="emoji-off">{{$.Tr.T "emoji_disabled"}}</span><button class="admin-button compact" name="action" value="enable">{{$.Tr.T "emoji_enable"}}</button>
+            {{else}}<button class="admin-button compact" name="action" value="disable">{{$.Tr.T "emoji_disable"}}</button>{{end}}
+            <button class="admin-button compact danger" name="action" value="delete">{{$.Tr.T "delete"}}</button></div>
+        </form>
+    {{end}}
+    </div>
+    <p id="emoji-empty" {{if .Data.emojis}}hidden{{end}}>{{.Tr.T "emoji_empty"}}</p>
+</div>
+<script>
+(() => {
+    const search = document.getElementById('emoji-search');
+    const entries = document.querySelectorAll('.emoji-entry');
+    search.oninput = () => {
+        const term = search.value.trim().toLowerCase().replaceAll(':', '');
+        let matches = 0;
+        for (const entry of entries) {
+            entry.hidden = ![entry.dataset.code, entry.dataset.category].some(text => text.toLowerCase().includes(term));
+            if (!entry.hidden) matches++;
+        }
+        document.getElementById('emoji-empty').hidden = matches !== 0;
+    };
+    for (const form of document.querySelectorAll('.emoji-library form')) {
+        form.onsubmit = async event => {
+            event.preventDefault();
+            const button = event.submitter;
+            if (!button || button.disabled) return;
+            if (button.value === 'delete' && !confirm('{{.Tr.T "emoji_confirm_delete"}}')) return;
+            const data = new FormData(form, button);
+            button.disabled = true;
+            try {
+                const response = await fetch(form.action, {method: 'POST', body: data});
+                if (response.status === 409) return alert('{{.Tr.T "emoji_conflict"}}');
+                if (response.status === 400) return alert('{{.Tr.T "emoji_invalid"}}');
+                if (!response.ok || new URL(response.url).pathname !== '/admin/emojis') throw new Error();
+                location.reload();
+            } catch {
+                alert('{{.Tr.T "error_occurred"}}');
+            } finally {
+                button.disabled = false;
+            }
+        };
+    }
+})();
+</script>
+{{template "admin/footer" .}}
+{{end}}

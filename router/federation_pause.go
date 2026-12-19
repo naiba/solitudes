@@ -93,7 +93,7 @@ func syncFederationStateOnce(accountID string) error {
 		return err
 	}
 	switch {
-	case isFederated(&account) && account.FederationPausedAt != nil:
+	case hasFederatedIdentity(&account) && account.FederationPausedAt != nil:
 		resumed := account
 		resumed.FederationPausedAt = nil
 		update, err := profileUpdateDelivery(&resumed)
@@ -103,7 +103,7 @@ func syncFederationStateOnce(accountID string) error {
 		work := &outgoingWork{}
 		work.deliver(update)
 		return pausedOrResumed(&account, nil, work, nil)
-	case !isFederated(&account) && account.FederationPausedAt == nil && account.Username != nil && *account.Username != "":
+	case !hasFederatedIdentity(&account) && account.FederationPausedAt == nil && account.Username != nil && *account.Username != "":
 		// Only an account that was an actor has anything to pause: its key
 		// is made when the actor is first served or signs.
 		var keys int64

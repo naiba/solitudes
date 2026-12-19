@@ -115,6 +115,9 @@ func publicOutbox(w http.ResponseWriter, r *http.Request, account *model.Account
 	var blocks *fediverseBlockList
 	for i := range articles {
 		post := &articles[i]
+		// The query is scoped to this author but does not preload Author.
+		// A zero account would advertise public approval for manual quotes.
+		post.Author = *account
 		if len(post.FederationMentions) > 0 {
 			if blocks == nil {
 				blocks, err = readFediverseBlocks(solitudes.System.DB.WithContext(r.Context()))
@@ -139,7 +142,7 @@ func publicOutbox(w http.ResponseWriter, r *http.Request, account *model.Account
 			page["prev"] = first + "&after=" + outboxCursor(&articles[0])
 		}
 	}
-	return writeActivityJSON(w, http.StatusOK, withContext(page))
+	return writeActivityJSON(w, http.StatusOK, withQuoteContext(page))
 }
 
 func outboxUnavailable(w http.ResponseWriter) error {

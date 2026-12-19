@@ -12,6 +12,8 @@ import (
 	"github.com/lib/pq"
 	"github.com/samber/lo"
 	"gorm.io/gorm"
+
+	"github.com/naiba/solitudes/pkg/content"
 )
 
 // ArticleTOC 文章标题
@@ -54,6 +56,8 @@ type Article struct {
 	Version        uint              `gorm:"default:1;"`
 	BookRefer      *string           `form:"book_refer" validate:"omitempty,uuid4" gorm:"type:uuid;index;default:NULL"`
 	Visibility     ArticleVisibility `form:"visibility" gorm:"type:varchar(16);not null;default:public;index"`
+	TopicPoll      *Poll             `gorm:"serializer:json;type:jsonb" form:"-" json:"-"`
+	Pinned         bool              `gorm:"not null;default:false" form:"-"`
 	DisableComment bool              `form:"disable_comment"`
 	// FederationGeneration counts the times the article left the public.
 	// Leaving it, the article and its comments are deleted on other
@@ -106,8 +110,17 @@ func (t *Article) BeforeSave(tx *gorm.DB) (err error) {
 		return fmt.Errorf("invalid article visibility %q", t.Visibility)
 	}
 	t.ParseTags()
+	if t.TopicPoll != nil {
+		// Searching raw Markdown would let an editor probe restricted text
+		// through result counts. Refresh only the anonymous excerpt on save.
+		poll := *t.TopicPoll
+		poll.PublicQuestion = content.Excerpt(t.ContentFor(nil, nil), PollQuestionLength)
+		t.TopicPoll = &poll
+	}
 	return nil
 }
+
+const PollQuestionLength = 160
 
 // ParseTags fills Tags from RawTags, as saving does. What is prepared from
 // an article before it is saved (its fediverse activities) needs it.

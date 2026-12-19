@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -628,14 +630,13 @@ func inspectWebmentionSource(ctx context.Context, client *http.Client, mention *
 		return nil, fmt.Errorf("%w: %w", errWebmentionSourceUnavailable, err)
 	}
 	switch {
-	// Only a source that is gone (404, 410) takes its response back, as
-	// the specification has it. Any other refusal (401, 403 from a WAF in
-	// front of the site, 408, 429) or server error is retried, and a
-	// verified response is kept: removed at the first 403, responses went
-	// whenever a site's firewall turned the fetcher away once.
+	// Treat 404 as removal alongside the specification's 410. A temporary
+	// refusal such as a firewall's 403 must not erase a verified response.
 	case response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone:
 		return nil, nil
-	case response.StatusCode < 200 || response.StatusCode > 299:
+	// A pending, empty or partial representation cannot establish that
+	// a link disappeared. Only a complete 200 is authoritative (§3.2.4).
+	case response.StatusCode != http.StatusOK:
 		return nil, fmt.Errorf("%w: the source answered %d", errWebmentionSourceUnavailable, response.StatusCode)
 	}
 	// The target page's own canonical link is not an independent response.
@@ -659,10 +660,21 @@ func inspectWebmentionSource(ctx context.Context, client *http.Client, mention *
 	if parseErr != nil {
 		return nil, fmt.Errorf("%w: invalid media type", errWebmentionSourceUnavailable)
 	}
-	if !strings.HasPrefix(mediaType, "text/") {
+	var linked bool
+	switch {
+	case mediaType == "application/json" || strings.HasSuffix(mediaType, "+json"):
+		// Webmention §3.2.2 matches decoded values, never keys or substrings.
+		// An invalid response cannot prove removal of a previous backlink.
+		var value any
+		if json.Unmarshal(body, &value) != nil {
+			return nil, fmt.Errorf("%w: invalid JSON source", errWebmentionSourceUnavailable)
+		}
+		linked = jsonBacklink(value, targets)
+	case strings.HasPrefix(mediaType, "text/"):
+		linked, err = textMentions(string(body), targets, articlePathsTaken)
+	default:
 		return nil, nil
 	}
-	linked, err := textMentions(string(body), targets, articlePathsTaken)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errWebmentionSourceUnavailable, &egress.LocalError{Err: err})
 	}
@@ -672,6 +684,26 @@ func inspectWebmentionSource(ctx context.Context, client *http.Client, mention *
 			AuthorName: source.Hostname(), AuthorURL: source.Scheme + "://" + source.Host + "/"}, nil
 	}
 	return nil, nil
+}
+
+func jsonBacklink(v any, targets []string) bool {
+	switch value := v.(type) {
+	case string:
+		return slices.Contains(targets, value)
+	case []any:
+		for _, child := range value {
+			if jsonBacklink(child, targets) {
+				return true
+			}
+		}
+	case map[string]any:
+		for _, child := range value {
+			if jsonBacklink(child, targets) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 var textAddress = regexp.MustCompile(`https?://[^\s<>"'\[\]{}]+`)

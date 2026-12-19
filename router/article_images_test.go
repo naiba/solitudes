@@ -51,3 +51,23 @@ func TestArticleImageFigures(t *testing.T) {
 		})
 	}
 }
+
+func TestArticlePreviewUsesFirstRenderedImage(t *testing.T) {
+	for _, tc := range []struct{ name, markdown, want string }{
+		{"empty", "", ""},
+		{"caption", `![Landscape](/mountains.png "Early morning")`, "/mountains.png"},
+		{"balanced parentheses", `![Detail](/view(large).png)`, "/view(large).png"},
+		{"reference", "![Map][route]\n\n[route]: /route.png \"Route\"", "/route.png"},
+		{"inline code", "`![](/example.png)`", ""},
+		{"fenced code", "```html\n<img src='/example.png'>\n```", ""},
+		{"document order", "<IMG SRC='/first.png?a=1&amp;b=2'>\n\n![Photo](/second.png)", "/first.png?a=1&b=2"},
+		{"empty source", "<img src='' data-src='/lazy.png'>\n\n![Photo](/actual.png)", "/actual.png"},
+		{"comment", "<!-- <img src='/comment.png'> -->", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := mdFirstImage(tc.markdown); got != tc.want {
+				t.Errorf("first preview image = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

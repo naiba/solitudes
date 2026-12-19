@@ -44,6 +44,8 @@ const FollowedContentRetention = 30 * 24 * time.Hour
 // FollowedSource is one source a member follows. Target is the actor id of
 // a fediverse account or the address of a feed.
 type FollowedSource struct {
+	Emojis    string
+	GroupName string   `gorm:"not null;default:''"`
 	ID        string   `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
 	AccountID string   `gorm:"type:uuid;not null;uniqueIndex:idx_followed_source_account_kind_target"`
 	Account   *Account `gorm:"constraint:OnDelete:CASCADE" json:"-"`
@@ -97,6 +99,9 @@ type RemoteObjectRevocation struct {
 // replies. Followers-only and direct posts require a RemotePostRecipient
 // grant even when they also have a timeline origin or a discussion root.
 type RemotePost struct {
+	Poll              string
+	Emojis            string
+	AuthorEmojis      string
 	AudienceUpdatedAt *time.Time // Body-only edits do not supersede restrictions.
 	RemoteUpdatedAt   *time.Time // Public body revision or private display revision.
 	// Public copies track omitted fields independently. Private display fields
@@ -164,6 +169,7 @@ func (p RemotePost) IsPrivate() bool {
 // RemotePostRecipient is a member a followers-only or direct post was
 // delivered to: an accepted follower of its author, or a member it names.
 type RemotePostRecipient struct {
+	PublicMention bool `gorm:"not null;default:false"`
 	// A member's private messages are read newest first through
 	// idx_remote_post_recipients_messages: without it the database read
 	// every followed post to find them.
@@ -281,7 +287,7 @@ func pruneFollowedRows(db *gorm.DB, now time.Time) (int64, []RemotePost, error) 
 	removed += origins.RowsAffected
 	// Posts a member answered, reacted to, or received by name stay.
 	const kept = `NOT EXISTS (SELECT 1 FROM comments c WHERE c.remote_post_id = p.id) AND NOT EXISTS (SELECT 1 FROM remote_reactions r WHERE r.post_id = p.id)
-		AND NOT EXISTS (SELECT 1 FROM remote_post_recipients x WHERE x.post_id = p.id AND x.mentioned)`
+		AND NOT EXISTS (SELECT 1 FROM remote_post_recipients x WHERE x.post_id = p.id AND (x.mentioned OR x.public_mention AND x.received_at > now()-interval '30 days'))`
 	// A post nobody's follow brought is gone, unless it is a discussion
 	// reply whose post remains.
 	const orphan = `NOT EXISTS (SELECT 1 FROM remote_post_origins o WHERE o.post_id = p.id)`

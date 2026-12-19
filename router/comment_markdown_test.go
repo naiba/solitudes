@@ -87,7 +87,7 @@ func TestCommentPreviewNeedsAnAccountAndRendersLikeTheComment(t *testing.T) {
 }
 
 // Every theme shows Markdown comments rendered and older comments as typed,
-// and offers the hint and preview switch next to the comment field.
+// and offers the same formatting and preview controls in both languages.
 func TestThemesRenderMarkdownCommentsAndOldCommentsAsTyped(t *testing.T) {
 	t.Chdir("..")
 	previous := translator.Trans
@@ -125,17 +125,38 @@ func TestThemesRenderMarkdownCommentsAndOldCommentsAsTyped(t *testing.T) {
 				t.Errorf("an older comment was reinterpreted: %s", old.Text())
 			}
 
-			output.Reset()
-			if err := engine.Render(&output, "site/comment_markdown_tools", viewData{"Tr": translated}); err != nil {
-				t.Fatal(err)
-			}
-			tools, err := goquery.NewDocumentFromReader(&output)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tools.Find("#comment-format-hint").Length() != 1 || tools.Find(`[data-testid="comment-preview-toggle"][aria-controls="comment-preview"]`).Length() != 1 ||
-				tools.Find("#comment-preview[hidden]").Length() != 1 {
-				t.Error("the Markdown hint or the preview switch is missing")
+			for _, language := range []string{"zh", "en"} {
+				tr, _ := translator.Trans.GetTranslator(language)
+				output.Reset()
+				data := viewData{"Tr": &translator.Translator{Translator: tr, Trans: tr}}
+				for _, section := range []string{"site/comment_markdown_tools", "site/comment_preview"} {
+					if err := engine.Render(&output, section, data); err != nil {
+						t.Fatal(err)
+					}
+				}
+				form, err := goquery.NewDocumentFromReader(&output)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// The preview and all formatting controls must still be usable
+				// when the administrator has disabled the entire emoji catalog.
+				for _, action := range []string{"bold", "quote", "link", "italic", "strike", "unordered", "ordered", "code", "block", "image"} {
+					button := form.Find(`button[type="button"][data-format="` + action + `"]`)
+					if button.Length() != 1 || strings.TrimSpace(button.Text()) == "" {
+						t.Errorf("%s readers have no labelled %s action", language, action)
+					}
+				}
+				more := form.Find(`button[type="button"][aria-expanded="false"][aria-controls="comment-extra-formats"]`)
+				if more.Length() != 1 || form.Find("#comment-extra-formats[hidden]").Length() != 1 {
+					t.Errorf("%s readers cannot expand additional formats", language)
+				}
+				if form.Find("#comment-format-hint, .comment-format-help, [data-emoji-example]").Length() != 0 {
+					t.Errorf("%s toolbar still includes duplicate syntax or shortcode help", language)
+				}
+				toggle := form.Find(`button[data-testid="comment-preview-toggle"][aria-controls="comment-preview"][aria-expanded="false"]`)
+				if toggle.Length() != 1 || strings.TrimSpace(toggle.Text()) == "" || form.Find("#comment-preview[hidden][aria-live=polite]").Length() != 1 {
+					t.Errorf("%s readers cannot preview the draft", language)
+				}
 			}
 		})
 	}

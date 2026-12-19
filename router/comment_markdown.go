@@ -23,6 +23,23 @@ func commentHTML(content string, markdown bool) template.HTML {
 	return template.HTML(usercontent.CommentHTMLWithLinks(content, proxiedImageURL, externalLink))
 }
 
+// A remote shortcode has meaning only in the originating object. Even
+// when a remote tag is missing it must not pick up our local artwork.
+func displayedComment(content string, markdown bool, source, tags string) template.HTML {
+	body := commentHTML(content, markdown)
+	if source != "" {
+		return emojiHTML(body, tags)
+	}
+	return localEmojiHTML(string(body))
+}
+
+func displayedPlainComment(content, source, tags string) template.HTML {
+	if source != "" {
+		return emojiText(content, tags)
+	}
+	return localEmojiText(content)
+}
+
 // commentText is a comment as one line of plain text, for excerpts.
 func commentText(content string, markdown bool) string {
 	if markdown {
@@ -47,5 +64,5 @@ func commentPreview(writer http.ResponseWriter, httpRequest *http.Request) error
 	if utf8.RuneCountInString(draft.Content) > maxCommentPreviewRunes {
 		return newHTTPError(http.StatusRequestEntityTooLarge)
 	}
-	return writeJSON(writer, http.StatusOK, viewData{"html": string(commentHTML(draft.Content, true))})
+	return writeJSON(writer, http.StatusOK, viewData{"html": string(displayedComment(draft.Content, true, "", ""))})
 }

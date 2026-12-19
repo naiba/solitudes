@@ -1,0 +1,26 @@
+.emoji-library .emoji-create,
+.emoji-library .emoji-entry {
+  display: grid;
+  gap: .85rem;
+  padding: 1rem;
+  margin: 0;
+  min-width: 0;
+}
+.emoji-library .emoji-create { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
+.emoji-create label { display: grid; min-width: 0; gap: .3rem; }
+.emoji-create small, .emoji-credit { color: var(--text-secondary); font-size: .82rem; }
+.emoji-create button { justify-self: end; }
+.emoji-credit { margin: .75rem 0 1.5rem; }
+.emoji-credit a { color: inherit; text-decoration: underline; }
+.emoji-list { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 255px),1fr)); margin-top: 1rem; }
+.emoji-library .emoji-entry[hidden] { display: none; }
+.emoji-entry > div { display: flex; gap: .5rem; align-items: center; min-width: 0; }
+.emoji-entry strong { overflow-wrap: anywhere; }
+.emoji-entry img { object-fit: contain; flex: none; }
+.emoji-entry .form-control { min-width: 0; }
+.emoji-entry .danger { margin-left: auto; }
+.emoji-off { color: var(--warning-strong); }
+@media (max-width: 620px) {
+  .emoji-library .emoji-create { grid-template-columns: minmax(0, 1fr); }
+  .emoji-create button { justify-self: stretch; }
+}

@@ -3,7 +3,7 @@
  * toolbar actions, undo, and autocomplete can change data without an event. */
 window.SolitudesPublishGuard = (() => {
     const fields = [...document.querySelectorAll('.editor-container input, .editor-container select')]
-        .filter(field => field.id !== 'inputID' && !field.closest('#accessDialog'));
+        .filter(field => field.id !== 'inputID' && !field.closest('dialog'));
     let editor;
     function snapshot() {
         return JSON.stringify({

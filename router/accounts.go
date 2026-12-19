@@ -57,7 +57,15 @@ func accountPage(writer http.ResponseWriter, httpRequest *http.Request) error {
 	writer.Header().Set("Cache-Control", "private, no-store")
 	// The profile form holds a draft not saved (see showProfileDraft).
 	profile, notice, status := profileForm(httpRequest, profileDraftOf(account))
+	var question *remotePostView
+	if id := queryValue(httpRequest, "poll"); id != "" && isReaderActor(account) {
+		question, err = readerQuestion(httpRequest, account, id)
+		if err != nil {
+			return readerPollError(httpRequest, err)
+		}
+	}
 	return renderPage(writer, httpRequest, status, "site/account", injectSiteData(writer, httpRequest, viewData{
+		"reader_actor": isReaderActor(account), "reader_poll": question,
 		"delivery_problems": problems,
 		"profile_form":      profile, "profile_notice": notice,
 		"title": "Account", "noindex": true, "passkeys": keys, "identities": connected,
@@ -71,6 +79,26 @@ func accountPage(writer http.ResponseWriter, httpRequest *http.Request) error {
 // usernamePattern is the handle accepted in /@username and
 // @username@domain: what every fediverse server can address.
 var usernamePattern = regexp.MustCompile("^[a-z0-9_]{1,30}$")
+
+// Call with the account row locked. Both profile editors share this
+// reservation so that a renamed actor cannot be claimed by someone else.
+func reserveUsername(tx *gorm.DB, account *model.Account, name string) error {
+	old := derefOrEmpty(account.Username)
+	if old == name {
+		return nil
+	}
+	available, err := model.LockHandle(tx, account.ID, name)
+	if err != nil {
+		return err
+	}
+	if !available {
+		return refuseProfile(http.StatusConflict, "profile_error_username_taken")
+	}
+	if old == "" {
+		return nil
+	}
+	return tx.Model(account).UpdateColumn("previous_usernames", gorm.Expr("array_append(array_remove(previous_usernames, ?::text), ?::text)", name, old)).Error
+}
 
 func updateAccountProfile(writer http.ResponseWriter, httpRequest *http.Request) error {
 	account := currentAccount(writer, httpRequest)
@@ -121,15 +149,25 @@ func checkProfileDraft(draft profileDraft) error {
 }
 
 func saveAccountProfile(writer http.ResponseWriter, httpRequest *http.Request, account *model.Account, draft profileDraft) error {
-	if err := checkProfileDraft(draft); err != nil {
-		return err
-	}
 	nickname, bio, username, links, visible := draft.Nickname, draft.Bio, draft.Username, draft.Links, draft.DirectoryVisible
 	previousBio := ""
 	// The Update followers' servers get is prepared from the profile as it
 	// will be saved, and queued with the save (see saveAndSend).
 	var read model.Account
 	if err := solitudes.System.DB.Take(&read, "id = ?", account.ID).Error; err != nil {
+		return err
+	}
+	// A reader never submits a handle. Omission must preserve a previously
+	// assigned name. Check the role from the database and pin it under lock.
+	if !read.Role.CanPublish() {
+		if httpRequest.PostForm.Has("username") || username != "" {
+			return newHTTPError(http.StatusForbidden)
+		}
+		username = derefOrEmpty(read.Username)
+	}
+	// Never return username validation results for a field this role
+	// cannot submit, even for blank or malformed values.
+	if err := checkProfileDraft(draft); err != nil {
 		return err
 	}
 	saved := read
@@ -165,12 +203,8 @@ func saveAccountProfile(writer http.ResponseWriter, httpRequest *http.Request, a
 		var newUsername *string
 		if username != "" {
 			newUsername = &username
-			var taken int64
-			if err := tx.Model(&model.Account{}).Where("username = ? AND id <> ?", username, stored.ID).Count(&taken).Error; err != nil {
+			if err := reserveUsername(tx, &stored, username); err != nil {
 				return err
-			}
-			if taken > 0 {
-				return refuseProfile(http.StatusConflict, "profile_error_username_taken")
 			}
 		}
 		// Compare locked database state, not a potentially stale browser session.
@@ -343,8 +377,16 @@ func setUserRole(writer http.ResponseWriter, httpRequest *http.Request) error {
 		if previous == role {
 			return nil
 		}
-		if err := tx.Model(account).Update("role", role).Error; err != nil {
+		// A demoted publisher must not keep posting under its old actor.
+		if err := tx.Model(account).Updates(map[string]any{"role": role, "reader_identity": false}).Error; err != nil {
 			return err
+		}
+		// A verified editor who never became an actor should receive the
+		// same restricted identity immediately as they would at startup.
+		if role == model.RoleUser && account.EmailVerifiedAt != nil {
+			if err := model.InitializeReaderIdentities(tx, account.ID); err != nil {
+				return err
+			}
 		}
 		return auditMutation(writer, httpRequest, tx, "user.role.update", account.ID, "", string(previous)+" -> "+string(role))
 	})

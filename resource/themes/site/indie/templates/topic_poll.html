@@ -1,0 +1,41 @@
+{{define "site/article_body"}}
+{{with .Data.article_blocks}}
+  {{range .}}{{if .Poll}}{{template "site/topic_poll" (dict "article" .Poll "tr" $.Tr "reference" .)}}{{else}}{{.HTML|localEmojiHTML}}{{end}}{{end}}
+{{else}}{{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|localEmojiHTML}}{{end}}
+{{end}}
+
+{{define "site/topic_poll"}}
+{{if and .article.TopicPoll .article.Public .article.IsTopic}}
+{{$p := .article.TopicPoll}}{{$view := or (and .reference .reference.View) (.Queries.TopicPoll .article)}}
+{{$vote := and $view.Open $view.SignedIn (not $view.Voted)}}
+{{$anchor := printf "topic-poll-%s" .article.ID}}{{$slug := .article.Slug}}
+{{with .reference}}{{$anchor = printf "%s-%d" $anchor .Position}}{{$slug = .Slug}}{{end}}
+<section class="topic-poll" id="{{$anchor}}" data-testid="topic-poll">
+  {{with .reference}}<strong><a href="/{{pathEscape .Poll.Slug}}#topic-poll-{{.Poll.ID}}">{{.Question}}</a></strong>{{end}}
+  {{if $vote}}<form method="post" action="/api/topic-vote" {{if $p.Multiple}}onchange="this.querySelector('input[name=choice]').required = !this.querySelector('input[name=choice]:checked')"{{end}}>
+    <input type="hidden" name="id" value="{{.article.ID}}">
+    <input type="hidden" name="generation" value="{{.article.FederationGeneration}}">
+    {{with .reference}}<input type="hidden" name="article_slug" value="{{.Slug}}"><input type="hidden" name="position" value="{{.Position}}">{{end}}
+  {{end}}
+  <fieldset>
+    <legend>{{if $p.Multiple}}{{.tr.T "poll_multiple"}}{{else}}{{.tr.T "poll_single"}}{{end}}</legend>
+    {{range $i, $name := $p.Choices}}
+      {{if $vote}}<label><input type="{{if $p.Multiple}}checkbox{{else}}radio{{end}}" name="choice" value="{{$name}}" {{if or (not $p.Multiple) (eq $i 0)}}required{{end}}><span>{{$name}}</span></label>
+      {{else}}<div class="topic-poll-option"><span>{{$name}}</span>
+        {{if or $view.Voted (not $view.Open)}}<strong>{{index $p.Counts $i}}</strong>
+        {{if $p.Voters}}<progress aria-label="{{$name}}" max="{{$p.Voters}}" value="{{index $p.Counts $i}}"></progress>{{end}}{{end}}
+      </div>{{end}}
+    {{end}}
+  </fieldset>
+  <div class="topic-poll-status">
+    {{if not $view.Open}}<strong>{{.tr.T "poll_closed"}}</strong>
+    {{else if $view.Voted}}<strong>{{.tr.T "poll_submitted"}}</strong>
+    {{else if $vote}}<button type="submit">{{.tr.T "poll_vote"}}</button>
+    {{else}}<a href="/login?return_to={{printf "/%s#%s" (pathEscape $slug) $anchor}}">{{.tr.T "poll_login"}}</a>{{end}}
+    <span>{{.tr.T "poll_voters"}} {{$p.Voters}}</span>
+    {{if $p.EndsAt}}<span>{{.tr.T "poll_deadline"}} <time datetime="{{iso8601 $p.EndsAt}}">{{tf $p.EndsAt "2006-01-02 15:04 MST"}}</time></span>{{else}}<span>{{.tr.T "poll_unlimited"}}</span>{{end}}
+  </div>
+  {{if $vote}}</form>{{end}}
+</section>
+{{end}}
+{{end}}

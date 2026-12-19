@@ -36,6 +36,7 @@ var (
 
 // followCandidate is what an address the member typed resolves to.
 type followCandidate struct {
+	Emojis string
 	Kind   string
 	Target string
 	Name   string
@@ -229,7 +230,7 @@ func actorCandidateFrom(ctx context.Context, actorURL string, document activityp
 	if err != nil {
 		return nil, errFollowNotFound
 	}
-	return &followCandidate{Kind: model.FollowKindFediverse, Target: actor.ID, Name: remoteDisplayName(actor),
+	return &followCandidate{Kind: model.FollowKindFediverse, Target: actor.ID, Name: remoteDisplayName(actor), Emojis: actor.Emojis,
 		Handle: remoteHandle(actor), URL: actor.URL, Icon: actor.Icon}, nil
 }
 

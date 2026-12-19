@@ -1,10 +1,10 @@
 package router
 
 import (
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,8 +45,9 @@ func deleteTagByName(tagName string) error {
 func renameTag(writer http.ResponseWriter, httpRequest *http.Request) error {
 	oldTagName := queryValue(httpRequest, "oldTagName")
 	newTagName := strings.TrimSpace(queryValue(httpRequest, "newTagName"))
-	if newTagName == "" {
-		return errors.New("empty tag name")
+	// A comma would become two tags on the next edit of the article.
+	if strings.TrimSpace(oldTagName) == "" || !validTagParam(newTagName) || strings.Contains(newTagName, ",") {
+		return newHTTPError(http.StatusBadRequest, "invalid tag name")
 	}
 	if err := retag(oldTagName, newTagName); err != nil {
 		return err
@@ -82,18 +83,24 @@ func retag(name, rename string) error {
 		editedAt := time.Now().Truncate(time.Microsecond)
 		for i := range articles {
 			article := articles[i]
+			if name == topicTag && article.TopicPoll != nil {
+				return newHTTPError(409, "a poll must keep its Topic tag")
+			}
 			ids = append(ids, article.ID)
 			state, err := articleState(&article, false)
 			if err != nil {
 				return err
 			}
 			work.dependsOn(state)
+			// A rename to an existing tag is a merge. Keep that tag in
+			// its original position both here and in the database below.
+			merge := slices.Contains(article.Tags, rename)
 			var tags []string
 			for _, tag := range article.Tags {
 				switch {
 				case tag != name:
 					tags = append(tags, tag)
-				case rename != "":
+				case rename != "" && !merge:
 					tags = append(tags, rename)
 				}
 			}
@@ -113,7 +120,10 @@ func retag(name, rename string) error {
 			if rename == "" {
 				change = tx.Exec("UPDATE articles SET tags = array_remove(tags, ?), updated_at = ? WHERE id IN ?", name, editedAt, ids)
 			} else {
-				change = tx.Exec("UPDATE articles SET tags = array_replace(tags, ?, ?), updated_at = ? WHERE id IN ?", name, rename, editedAt, ids)
+				change = tx.Exec(`UPDATE articles SET tags = CASE
+     WHEN ? = ANY(tags) THEN array_remove(tags, ?)
+     ELSE array_replace(tags, ?, ?) END, updated_at = ? WHERE id IN ?`,
+					rename, name, name, rename, editedAt, ids)
 			}
 			if change.Error != nil {
 				return change.Error
@@ -134,19 +144,13 @@ func retag(name, rename string) error {
 func searchTags(writer http.ResponseWriter, httpRequest *http.Request) error {
 	account := currentAccount(writer, httpRequest)
 	query := strings.TrimSpace(queryValue(httpRequest, "q"))
-	var tags []string
-	rows, err := readableArticles(solitudes.System.DB, account).Model(&model.Article{}).
-		Select("DISTINCT unnest(tags) AS tag").Where("array_to_string(tags, ',') ILIKE ?", "%"+query+"%").Order("tag").Limit(20).Rows()
-	if err != nil {
+	// Match individual tags before limiting the list. Matching the whole
+	// array let unrelated tags displace the ones the editor typed.
+	labels := readableArticles(solitudes.System.DB, account).Model(&model.Article{}).Select("unnest(tags) AS tag")
+	tags := []string{}
+	if err := solitudes.System.DB.Table("(?) AS labels", labels).Distinct("tag").
+		Where("tag ILIKE ?", "%"+escapeLikePattern(query)+"%").Order("tag").Limit(20).Pluck("tag", &tags).Error; err != nil {
 		return fmt.Errorf("failed to search tags: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var tag string
-		if err := rows.Scan(&tag); err != nil {
-			return fmt.Errorf("failed to scan searched tag: %w", err)
-		}
-		tags = append(tags, tag)
 	}
 	return writeJSON(writer, http.StatusOK, tags)
 }
@@ -154,10 +158,12 @@ func searchTags(writer http.ResponseWriter, httpRequest *http.Request) error {
 // searchBooks 搜索专栏
 func searchBooks(writer http.ResponseWriter, httpRequest *http.Request) error {
 	query := strings.TrimSpace(queryValue(httpRequest, "q"))
+	// Search terms in both editor pickers are literal, including % and _.
+	pattern := "%" + escapeLikePattern(query) + "%"
 	var books []model.Article
-	if err := readableArticles(solitudes.System.DB, currentAccount(writer, httpRequest)).Where("is_book = ? AND (title ILIKE ? OR slug ILIKE ?)", true, "%"+query+"%", "%"+query+"%").
+	if err := readableArticles(solitudes.System.DB, currentAccount(writer, httpRequest)).Where("is_book = ? AND (title ILIKE ? OR slug ILIKE ?)", true, pattern, pattern).
 		Select("id", "title", "slug").
-		Order("created_at DESC").
+		Order("created_at DESC, id DESC").
 		Limit(20).
 		Find(&books).Error; err != nil {
 		return fmt.Errorf("failed to search books: %w", err)

@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -66,7 +67,7 @@ func inboxErrorStatus(err error) int {
 }
 
 // fediverseInbox receives activities for one actor or, on the shared inbox,
-// for the whole site. Every activity must be signed by its actor.
+// for the whole site. A forwarded reply must also be verified at origin.
 func fediverseInbox(writer http.ResponseWriter, httpRequest *http.Request) error {
 	var recipient *model.Account
 	if id := routeParam(httpRequest, "id"); id != "" {
@@ -126,6 +127,19 @@ func fediverseInbox(writer http.ResponseWriter, httpRequest *http.Request) error
 	ctx, cancel := context.WithTimeout(httpRequest.Context(), 20*time.Second)
 	defer cancel()
 	sender, err := verifyActivitySender(ctx, httpRequest, body, activity)
+	if errors.Is(err, errUnverifiedActivity) && (activity.Type() == "Create" || activity.Type() == "Update") {
+		err = receiveForwardedReply(ctx, httpRequest, body, activity, recipient)
+		if err == nil {
+			return writeStatus(writer, http.StatusAccepted)
+		}
+		if !errors.Is(err, errUnverifiedActivity) {
+			status := inboxErrorStatus(err)
+			if status == http.StatusServiceUnavailable {
+				writer.Header().Set("Retry-After", "60")
+			}
+			return writeStatus(writer, status)
+		}
+	}
 	// The sender's key could not be fetched for this site's failure (its
 	// proxy): the sender is asked to try again. Answered 401, the
 	// activity was taken as forged.
@@ -160,7 +174,10 @@ func fediverseInbox(writer http.ResponseWriter, httpRequest *http.Request) error
 		log.Printf("fediverse inbox: %v", err)
 		return writeStatus(writer, http.StatusUnauthorized)
 	}
-	if err := handleActivity(ctx, activity, sender, recipient); err != nil {
+	if err = handleActivity(ctx, activity, sender, recipient); err == nil {
+		err = forwardInboxActivity(activity, body, sender)
+	}
+	if err != nil {
 		log.Printf("fediverse inbox %s from %s: %v", activity.Type(), sender.ID, err)
 		status := inboxErrorStatus(err)
 		if status == http.StatusServiceUnavailable {
@@ -267,12 +284,17 @@ func verifyActivitySender(ctx context.Context, httpRequest *http.Request, body [
 
 func handleActivity(ctx context.Context, activity activitypub.Object, sender *model.RemoteActor, recipient *model.Account) error {
 	switch activity.Type() {
+	case "QuoteRequest":
+		return receiveQuoteRequest(ctx, activity, sender, recipient)
+	case "Move":
+		return receiveMove(ctx, activity, sender)
 	case "Follow":
 		return acceptFollow(activity, sender, recipient)
-	case "Accept":
-		return answerFollow(activity, sender, true)
-	case "Reject":
-		return answerFollow(activity, sender, false)
+	case "Accept", "Reject":
+		if strings.HasPrefix(activitypub.ID(activity["object"]), statusObjectID("")) {
+			return answerQuote(ctx, activity, sender, recipient)
+		}
+		return answerFollow(activity, sender, activity.Type() == "Accept")
 	case "Undo":
 		return undoActivity(activity, sender)
 	case "Like":
@@ -285,6 +307,14 @@ func handleActivity(ctx context.Context, activity activitypub.Object, sender *mo
 		}
 		return storeBoostedPost(ctx, activity, sender)
 	case "Create":
+		if note := activity.Embedded("object"); note != nil && strings.HasPrefix(activitypub.ID(note["inReplyTo"]), statusObjectID("")) && note.String("name") != "" {
+			return voteOnStatus(activity, note, sender, recipient)
+		}
+		// A poll choice has a name but no message body. Consume it
+		// before the direct-message path, including rejected ballots.
+		if note := activity.Embedded("object"); note != nil && note.Type() == "Note" && note.String("name") != "" && note.String("content") == "" && strings.HasPrefix(activitypub.ID(note["inReplyTo"]), articleObjectID("")) {
+			return receiveTopicVote(activity, note, sender, recipient)
+		}
 		// Followers-only posts and direct messages are kept for the members
 		// they were delivered to, never as public comments.
 		if note := activity.Embedded("object"); note != nil && !note.IsPublic() {
@@ -293,19 +323,25 @@ func handleActivity(ctx context.Context, activity activitypub.Object, sender *mo
 		if err := storeRemoteReply(ctx, activity, sender); err != nil {
 			return err
 		}
+		if err := storePublicMentions(activity.Embedded("object"), sender); err != nil {
+			return err
+		}
 		return storeFollowedPost(activity, sender)
 	case "Update":
 		return updateRemoteReply(ctx, activity, sender)
 	case "Delete":
 		return deleteRemoteObject(activity, sender)
 	}
-	// Move and others need no action on this site.
+	// Unknown extensions require no action.
 	return nil
 }
 
-// acceptFollow records a follower and answers with Accept. Followers are
-// accepted automatically for public posts. Private Notes use explicit recipients.
+// Pending requests carry the exact Follow identity so a delayed decision
+// cannot accept an Undo or a replacement request.
 func acceptFollow(activity activitypub.Object, sender *model.RemoteActor, recipient *model.Account) error {
+	return decideFollow(activity, sender, recipient, false)
+}
+func decideFollow(activity activitypub.Object, sender *model.RemoteActor, recipient *model.Account, approved bool) error {
 	target := activitypub.ID(activity["object"])
 	if recipient == nil {
 		id := strings.TrimPrefix(target, actorID(""))
@@ -336,7 +372,6 @@ func acceptFollow(activity activitypub.Object, sender *model.RemoteActor, recipi
 		return err
 	}
 	work := &outgoingWork{}
-	work.deliver(accept)
 	err = saveAndSend(work, func(tx *gorm.DB) error {
 		// Cleanup may have finished while the signature was being verified.
 		blocks, err := lockRecipientBlocks(tx)
@@ -349,6 +384,13 @@ func acceptFollow(activity activitypub.Object, sender *model.RemoteActor, recipi
 			return errAlreadyDone
 		}
 		if blocks.actor(sender.ID) {
+			return errAlreadyDone
+		}
+		var owner model.Account
+		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Take(&owner, "id=?", recipient.ID).Error; err != nil {
+			return err
+		}
+		if !isFederated(&owner) || slices.Contains(owner.BlockedActors, sender.ID) || owner.MovedTo != "" {
 			return errAlreadyDone
 		}
 		var current model.RemoteActor
@@ -372,6 +414,13 @@ func acceptFollow(activity activitypub.Object, sender *model.RemoteActor, recipi
 		}
 		if revoked || follower.FollowID == "" {
 			return errAlreadyDone
+		}
+		if approved && (!old.Pending || old.FollowID != follower.FollowID) {
+			return newHTTPError(409)
+		}
+		follower.Pending = !approved && (owner.ApproveFollowers && old.FollowID == "" || old.Pending)
+		if !follower.Pending {
+			work.deliver(accept)
 		}
 		if old.FollowID != "" && old.FollowID != follower.FollowID {
 			if err := revokeRemoteCreate(tx, sender.ID, "follow:"+old.FollowID); err != nil {
@@ -486,7 +535,7 @@ func storeReaction(activity activitypub.Object, sender *model.RemoteActor) error
 	if err != nil {
 		return err
 	}
-	if article == nil || comment != nil {
+	if article == nil || comment != nil || slices.Contains(article.Author.BlockedActors, sender.ID) {
 		return nil
 	}
 	// A Like without addressing is common. Explicitly restricted reactions
@@ -570,6 +619,9 @@ func storeRemoteReplyOnce(ctx context.Context, activity activitypub.Object, send
 		}
 		return nil
 	}
+	if slices.Contains(article.Author.BlockedActors, sender.ID) || parent != nil && parent.Account != nil && slices.Contains(parent.Account.BlockedActors, sender.ID) {
+		return nil
+	}
 	remoteID := note.String("id")
 	if validateFetchURL(remoteID) != nil {
 		return rejectActivity("reply has no usable id")
@@ -588,7 +640,7 @@ func storeRemoteReplyOnce(ctx context.Context, activity activitypub.Object, send
 	}
 	comment := model.Comment{Nickname: remoteDisplayName(sender), Content: content, Website: sender.URL, Version: article.Version,
 		ArticleID: &article.ID, Source: "activitypub", RemoteID: &remoteID, RemoteUpdatedAt: revision, RemoteURL: webURLOrEmpty(activitypub.ID(note["url"])),
-		RemoteAuthorURL: sender.ID, RemoteAvatar: sender.Icon, CreatedAt: time.Now()}
+		RemoteAuthorURL: sender.ID, RemoteAvatar: sender.Icon, RemoteEmojis: emojiTags(note), AuthorEmojis: sender.Emojis, CreatedAt: time.Now()}
 	if comment.RemoteURL == "" {
 		comment.RemoteURL = remoteID
 	}
@@ -637,7 +689,7 @@ func storeRemoteReplyOnce(ctx context.Context, activity activitypub.Object, send
 		if err := tx.Clauses(lockForUpdate).Take(&author, "id=?", *publisher).Error; err != nil {
 			return err
 		}
-		if !isFederated(&author) {
+		if !isFederated(&author) && !(parent != nil && parent.ReaderReply && hasFederatedIdentity(&author) && author.FederationPausedAt == nil) {
 			return nil
 		}
 		// The article first (see the lock order): the insert's foreign
@@ -862,6 +914,11 @@ func saveRemoteEdit(comment *model.Comment, content string, sender *model.Remote
 			return errChangedMeanwhile
 		}
 		updates := map[string]any{"content": content, "remote_updated_at": revision}
+		if edit != nil {
+			if _, present := edit.object["tag"]; present {
+				updates["remote_emojis"] = emojiTags(edit.object)
+			}
+		}
 		hides := spam && !row.IsSpam
 		if hides {
 			updates["is_spam"] = true
@@ -946,6 +1003,12 @@ func withdrawRemoteObject(target string, sender *model.RemoteActor) error {
 }
 
 func removeWithdrawnCopies(target string, sender *model.RemoteActor) error {
+	if err := removeQuoteSource(sender.ID, target); err != nil {
+		return err
+	}
+	if err := revokeQuotes(sender.ID, target); err != nil {
+		return err
+	}
 	var comments []model.Comment
 	if err := solitudes.System.DB.Where("remote_id = ? AND remote_author_url = ?", target, sender.ID).Find(&comments).Error; err != nil {
 		return err
@@ -977,6 +1040,12 @@ func removeRemoteActor(id string) error {
 		}
 		return revokeRemoteCreate(tx, id, deletedActorKey)
 	}); err != nil {
+		return err
+	}
+	if err := removeQuoteSource(id, ""); err != nil {
+		return err
+	}
+	if err := revokeQuotes(id, ""); err != nil {
 		return err
 	}
 	var comments []model.Comment
@@ -1032,6 +1101,7 @@ func remoteActorHasDataHere(id string) (bool, error) {
 	var known bool
 	err := solitudes.System.DB.Raw(`SELECT EXISTS (SELECT 1 FROM remote_actors WHERE id = @id)
 		OR EXISTS (SELECT 1 FROM fediverse_followers WHERE actor_id = @id)
+		OR EXISTS (SELECT 1 FROM quote_grants WHERE actor=@id)
 		OR EXISTS (SELECT 1 FROM comments WHERE remote_author_url<>'' AND remote_author_url=@id)
 		OR EXISTS (SELECT 1 FROM comments WHERE private AND `+model.RecipientMatchSQL(model.PrivateRecipientsSQL, "@id")+`)
 		OR EXISTS (SELECT 1 FROM followed_sources WHERE kind='fediverse' AND target = @id)

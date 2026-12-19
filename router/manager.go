@@ -160,6 +160,10 @@ func publicFetchClient() *http.Client {
 }
 
 func fetchImage(ctx context.Context, raw string) ([]byte, string, error) {
+	return fetchImageLimited(ctx, raw, uploadLimitBytes())
+}
+
+func fetchImageLimited(ctx context.Context, raw string, limit int64) ([]byte, string, error) {
 	if err := validateFetchURL(raw); err != nil {
 		return nil, "", err
 	}
@@ -178,7 +182,6 @@ func fetchImage(ctx context.Context, raw string) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("remote image returned HTTP %d", resp.StatusCode)
 	}
 	// Use one limit for the entire transfer, even if settings change mid-read.
-	limit := uploadLimitBytes()
 	if resp.ContentLength > limit {
 		return nil, "", errors.New("remote image exceeds upload limit")
 	}

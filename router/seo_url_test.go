@@ -75,16 +75,21 @@ func TestCanonicalURLRedirect(t *testing.T) {
 }
 
 func TestThemeCanonicalAndStructuredMetadata(t *testing.T) {
-	previous, translations := solitudes.System, translator.Trans
-	t.Cleanup(func() { solitudes.System, translator.Trans = previous, translations })
-	translator.Init()
+	t.Chdir("..")
+	previous := solitudes.System
+	site, admin := translator.Catalogs()
+	t.Cleanup(func() {
+		translator.Publish(site, admin)
+		solitudes.System = previous
+	})
 	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			conf := &model.Config{}
 			conf.Site.Domain = "example.test"
 			conf.Site.SpaceName = "Community"
 			solitudes.System = (&solitudes.SysVariable{}).WithConfig(conf)
-			engine := html.New("../resource/themes/site/"+theme+"/templates", ".html")
+			translator.Reload(theme, "default")
+			engine := html.New(ThemeTemplateRoot("site", theme), ".html")
 			setFuncMap(engine)
 			if err := engine.Load(); err != nil {
 				t.Fatal(err)
@@ -157,16 +162,21 @@ func TestThemeCanonicalAndStructuredMetadata(t *testing.T) {
 }
 
 func TestArticleCitationMetadataAndServerRenderedCaptions(t *testing.T) {
-	previous, translations := solitudes.System, translator.Trans
-	t.Cleanup(func() { solitudes.System, translator.Trans = previous, translations })
-	translator.Init()
+	t.Chdir("..")
+	previous := solitudes.System
+	site, admin := translator.Catalogs()
+	t.Cleanup(func() {
+		translator.Publish(site, admin)
+		solitudes.System = previous
+	})
 	for _, theme := range []string{"cactus", "folio", "indie"} {
 		t.Run(theme, func(t *testing.T) {
 			conf := &model.Config{}
 			conf.Site.Domain = "example.test"
 			conf.Site.SpaceName = "Community & stories"
 			solitudes.System = (&solitudes.SysVariable{}).WithConfig(conf)
-			engine := html.New("../resource/themes/site/"+theme+"/templates", ".html")
+			translator.Reload(theme, "default")
+			engine := html.New(ThemeTemplateRoot("site", theme), ".html")
 			setFuncMap(engine)
 			if err := engine.Load(); err != nil {
 				t.Fatal(err)
@@ -175,7 +185,17 @@ func TestArticleCitationMetadataAndServerRenderedCaptions(t *testing.T) {
 			app := newTestRouter(testHTTPOptions{Views: engine})
 			app.Use(trans)
 			app.Get("/:slug", func(writer http.ResponseWriter, httpRequest *http.Request) error {
-				return renderPage(writer, httpRequest, http.StatusOK, "site/article", injectSiteData(writer, httpRequest, viewData{"article": story, "og_type": "article", "noindex": queryValue(httpRequest, "private") == "true"}))
+				article := *story
+				if queryValue(httpRequest, "private") == "true" {
+					article.Visibility = model.VisibilityPrivate
+				}
+				preview := ""
+				if article.Public() {
+					preview = article.ContentFor(nil, nil)
+				}
+				return renderPage(writer, httpRequest, http.StatusOK, "site/article", injectSiteData(writer, httpRequest, viewData{
+					"article": &article, "og_type": "article", "noindex": !article.Public(), "preview_content": preview,
+				}))
 			})
 			for _, private := range []bool{false, true} {
 				target := "/image-story"
@@ -196,6 +216,16 @@ func TestArticleCitationMetadataAndServerRenderedCaptions(t *testing.T) {
 				}
 				if doc.Find("#article-body figure figcaption").Text() != "Caption & source" {
 					t.Fatal("caption not server rendered")
+				}
+				image := "/photo.png"
+				if private {
+					image = "https://example.test/logo.png"
+				}
+				for _, selector := range []string{`meta[property="og:image"]`, `meta[name="twitter:image"]`} {
+					meta := doc.Find(selector)
+					if meta.Length() != 1 || meta.AttrOr("content", "") != image {
+						t.Errorf("private=%v %s: got %q, want %q", private, selector, meta.AttrOr("content", ""), image)
+					}
 				}
 				found := 0
 				doc.Find(`script[type="application/ld+json"]`).Each(func(_ int, s *goquery.Selection) {

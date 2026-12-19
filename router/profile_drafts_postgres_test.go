@@ -35,7 +35,7 @@ func migrateProfilePageTables(t *testing.T, db *gorm.DB) {
 // the account and user pages, for tests of a bare database.
 func profilePagesTestRouter(t *testing.T, db *gorm.DB) *testHTTPRouter {
 	t.Helper()
-	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}, &model.FediverseFollower{}, &model.FediverseDelivery{}, &model.ActorKey{},
+	if err := db.AutoMigrate(&model.Article{}, &model.Comment{}, &model.FediverseFollower{}, &model.FediverseBlock{}, &model.FediverseDelivery{}, &model.ActorKey{},
 		&model.RemoteActor{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.FollowedSource{}, &model.FeedSource{},
 		&model.RemotePostOrigin{}, &model.RemoteReaction{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)

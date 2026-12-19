@@ -37,7 +37,7 @@ func publicUserProfile(writer http.ResponseWriter, httpRequest *http.Request) er
 		return err
 	}
 	if wantsActivityJSON(httpRequest) {
-		if federated, err := federatedAccountByID(id.String()); err == nil {
+		if federated, err := actorAccountByID(id.String()); err == nil {
 			document, err := actorDocument(federated)
 			if err != nil {
 				return err
@@ -57,14 +57,14 @@ func publicUserProfile(writer http.ResponseWriter, httpRequest *http.Request) er
 		if httpRequest.URL.RawQuery != "" {
 			path += "?" + httpRequest.URL.RawQuery
 		}
-		// The handle can be released and assigned to a different account.
+		// The current handle may change again.
 		writer.Header().Set("Cache-Control", "private, no-store")
 		return redirectResponse(writer, httpRequest, path, http.StatusFound)
 	}
 	return renderPublicProfile(writer, httpRequest, account, articlePage, commentPage)
 }
 
-const publicProfileColumns = "id, nickname, bio, role, created_at, username, links, federation_paused_at, disabled_at"
+const publicProfileColumns = "id, nickname, bio, role, created_at, email_verified_at, reader_identity, username, links, federation_paused_at, disabled_at, directory_hidden, approve_followers, aliases, moved_to"
 
 func renderPublicProfile(writer http.ResponseWriter, httpRequest *http.Request, account model.Account, articlePage, commentPage int) error {
 	handle := fediverseHandleIfFederated(&account)
@@ -79,30 +79,33 @@ func renderPublicProfile(writer http.ResponseWriter, httpRequest *http.Request, 
 	}
 	publicArticles := solitudes.System.DB.Model(&model.Article{}).Where("author_id = ? AND visibility = 'public'", account.ID)
 	var articleTotal int64
-	if err := publicArticles.Session(&gorm.Session{}).Count(&articleTotal).Error; err != nil {
-		return fmt.Errorf("count public articles: %w", err)
-	}
+	var nav pageNavigation
+	media := routeParam(httpRequest, "filter") == "media"
 	var articles []model.Article
-	if err := publicArticles.Session(&gorm.Session{}).Select("id, title, slug, created_at, is_book").
-		Order("created_at DESC, id DESC").Offset((articlePage - 1) * profilePageSize).
-		Limit(profilePageSize).Find(&articles).Error; err != nil {
-		return fmt.Errorf("load public articles: %w", err)
+	if media {
+		if !account.Role.CanPublish() {
+			return newHTTPError(404)
+		}
+		batch, err := publicMediaArticles(publicArticles.Where("template_id=?", solitudes.ArticleTemplateID), (articlePage-1)*profilePageSize, profilePageSize+1)
+		if err != nil {
+			return err
+		}
+		nav = pageNavigationFor(writer, httpRequest, "articles_page", articlePage, len(batch) > profilePageSize, "")
+		articles = batch[:min(len(batch), profilePageSize)]
+	} else {
+		if err := publicArticles.Session(&gorm.Session{}).Count(&articleTotal).Error; err != nil {
+			return fmt.Errorf("count public articles: %w", err)
+		}
+		if err := publicArticles.Session(&gorm.Session{}).Select("id, title, slug, created_at, is_book, pinned, template_id").
+			Order("pinned DESC,created_at DESC, id DESC").Offset((articlePage - 1) * profilePageSize).
+			Limit(profilePageSize).Find(&articles).Error; err != nil {
+			return fmt.Errorf("load public articles: %w", err)
+		}
+		nav = countedNavigation(writer, httpRequest, "articles_page", articlePage, articleTotal, profilePageSize, "")
 	}
 	// Comments on public articles, and replies to posts of other sites
 	// (shown on their own reply pages).
-	publicComments := solitudes.System.DB.Model(&model.Comment{}).
-		Joins("LEFT JOIN articles ON articles.id = comments.article_id").
-		Where("comments.account_id = ? AND comments.is_spam = false AND NOT comments.held_while_closed AND NOT comments.private AND (articles.visibility = 'public' OR comments.remote_post_id IS NOT NULL)", account.ID).
-		Where("NOT " + hiddenPostBranch("comments.remote_post_id")).
-		Where(`NOT EXISTS (
-			WITH RECURSIVE ancestors AS (
-				SELECT parent.id, parent.reply_to, parent.is_spam OR parent.private OR parent.held_while_closed AS hidden FROM comments AS parent WHERE parent.id = comments.reply_to
-				UNION ALL
-				SELECT parent.id, parent.reply_to, parent.is_spam OR parent.private OR parent.held_while_closed AS hidden FROM comments AS parent
-				JOIN ancestors ON ancestors.reply_to = parent.id
-			)
-			SELECT 1 FROM ancestors WHERE ancestors.hidden
-		)`)
+	publicComments := publicProfileComments(solitudes.System.DB, account.ID)
 	var commentTotal int64
 	if err := publicComments.Session(&gorm.Session{}).Count(&commentTotal).Error; err != nil {
 		return fmt.Errorf("count public comments: %w", err)
@@ -142,27 +145,43 @@ func renderPublicProfile(writer http.ResponseWriter, httpRequest *http.Request, 
 		// Readers write the introduction: only safe user markup survives.
 		"introduction_html": profileIntroductionHTML(&account),
 		"articles":          articles, "comments": comments,
-		"articles_navigation": countedNavigation(writer, httpRequest, "articles_page", articlePage, articleTotal, profilePageSize, ""),
+		"articles_navigation": nav, "media_tab": media, "article_template": solitudes.ArticleTemplateID,
 		"comments_navigation": countedNavigation(writer, httpRequest, "comments_page", commentPage, commentTotal, profilePageSize, ""),
 	}))
+}
+
+func accountByHandle(db *gorm.DB, a *model.Account, name string) error {
+	name = strings.ToLower(name)
+	return db.Where("username = ? OR ?=ANY(previous_usernames)", name, name).Take(a).Error
 }
 
 // profileByUsername serves /@username: the actor to ActivityPub clients,
 // the personal home page to everyone else.
 func profileByUsername(writer http.ResponseWriter, httpRequest *http.Request) error {
+	if f := subscriptionFor(httpRequest); f.Format != "" {
+		return readSubscription(writer, httpRequest, f)
+	}
 	var account model.Account
-	if err := solitudes.System.DB.Select(publicProfileColumns).Take(&account, "username = ? AND disabled_at IS NULL", strings.ToLower(routeParam(httpRequest, "username"))).Error; err != nil {
+	if err := accountByHandle(solitudes.System.DB.Select(publicProfileColumns).Where("disabled_at IS NULL"), &account, routeParam(httpRequest, "username")); err != nil {
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("load public profile: %w", err)
 		}
 		return page404(writer, httpRequest)
 	}
-	if wantsActivityJSON(httpRequest) && isFederated(&account) {
+	if wantsActivityJSON(httpRequest) && hasFederatedIdentity(&account) {
 		document, err := actorDocument(&account)
 		if err != nil {
 			return err
 		}
 		return writeActivityJSON(writer, http.StatusOK, document)
+	}
+	if strings.ToLower(routeParam(httpRequest, "username")) != derefOrEmpty(account.Username) {
+		path := profilePath(&account)
+		if httpRequest.URL.RawQuery != "" {
+			path += "?" + httpRequest.URL.RawQuery
+		}
+		writer.Header().Set("Cache-Control", "private, no-store")
+		return redirectResponse(writer, httpRequest, path, http.StatusFound)
 	}
 	articlePage, err := profilePageNumber(writer, httpRequest, "articles_page")
 	if err != nil {
@@ -222,4 +241,25 @@ func profilePathOf(value any) string {
 		return profilePath(&model.Account{ID: account.AccountID, Username: account.Username})
 	}
 	return ""
+}
+
+// Reuse the public profile's moderation checks for reply feeds.
+func publicCommentRows(db *gorm.DB) *gorm.DB {
+	return db.Model(&model.Comment{}).
+		Where("comments.is_spam = false AND NOT comments.held_while_closed AND NOT comments.private").
+		Where(`NOT EXISTS (
+			WITH RECURSIVE ancestors AS (
+				SELECT parent.id, parent.reply_to, parent.is_spam OR parent.private OR parent.held_while_closed AS hidden FROM comments AS parent WHERE parent.id = comments.reply_to
+				UNION
+				SELECT parent.id, parent.reply_to, parent.is_spam OR parent.private OR parent.held_while_closed AS hidden FROM comments AS parent
+				JOIN ancestors ON ancestors.reply_to = parent.id
+			)
+			SELECT 1 FROM ancestors WHERE ancestors.hidden
+		)`)
+
+}
+func publicProfileComments(db *gorm.DB, accountID string) *gorm.DB {
+	return publicCommentRows(db).Joins("LEFT JOIN articles ON articles.id = comments.article_id").
+		Where("comments.account_id = ? AND (articles.visibility = 'public' OR comments.remote_post_id IS NOT NULL)", accountID).
+		Where("NOT " + hiddenPostBranch("comments.remote_post_id"))
 }

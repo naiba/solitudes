@@ -91,6 +91,8 @@ func readRemotePost(object activitypub.Object, author *model.RemoteActor) (*mode
 		Summary:   activitypub.HTMLToText(object.String("summary"), remoteSummaryMaxRunes),
 		Content:   usercontent.RemoteHTML(content, keepImageAddress),
 		InReplyTo: activitypub.ID(object["inReplyTo"]), Visibility: audienceOf(object, author), PublishedAt: time.Now()}
+	post.Emojis, post.AuthorEmojis = emojiTags(object), author.Emojis
+	post.Poll = encodePoll(object)
 	if !object.IsPublic() {
 		post.AudienceUpdatedAt = post.RemoteUpdatedAt
 		post.Addressees, post.BatchAddressees = remoteAddressees(object, author)
@@ -135,7 +137,7 @@ func readRemotePost(object activitypub.Object, author *model.RemoteActor) (*mode
 }
 
 func readablePost(post *model.RemotePost) bool {
-	return post.Attachments != "" || post.Title != "" || strings.Contains(post.Content, "<img ") || strings.TrimSpace(usercontent.RemoteText(post.Content)) != ""
+	return post.Poll != "" || post.Attachments != "" || post.Title != "" || strings.Contains(post.Content, "<img ") || strings.TrimSpace(usercontent.RemoteText(post.Content)) != ""
 }
 
 // maxRemoteAddressees bounds replies, never the comparison of two deliveries.
@@ -427,7 +429,7 @@ func storeRemotePostIn(db *gorm.DB, post *model.RemotePost, feedURL string, refr
 			if taken == 0 {
 				updates := map[string]any{"remote_updated_at": post.RemoteUpdatedAt, "object_id": post.ObjectID, "kind": post.Kind, "author_id": post.AuthorID,
 					"author_name": post.AuthorName, "author_handle": post.AuthorHandle, "author_url": post.AuthorURL,
-					"author_icon": post.AuthorIcon, "url": post.URL, "title": post.Title, "summary": post.Summary,
+					"poll": post.Poll, "emojis": post.Emojis, "author_emojis": post.AuthorEmojis, "author_icon": post.AuthorIcon, "url": post.URL, "title": post.Title, "summary": post.Summary,
 					"content": post.Content, "attachments": post.Attachments, "sensitive": post.Sensitive, "in_reply_to": post.InReplyTo}
 				if post.DisplayRevisions != nil {
 					data, _ := json.Marshal(post.DisplayRevisions)
@@ -803,12 +805,29 @@ func remotePostChanges(object activitypub.Object, stored, post *model.RemotePost
 	}
 
 	changes := map[string]any{}
+	// A closing Update may omit all options. Preserve the original choices and
+	// apply only newer poll metadata, independently of partial body edits.
+	if next, changed := updatedPoll(stored.Poll, object); changed {
+		prior, ok := clocks["poll"]
+		if !ok {
+			prior = clocks["initial"]
+		}
+		if !staleRevision(prior, post.RemoteUpdatedAt) {
+			changes["poll"] = next
+			if post.RemoteUpdatedAt != nil {
+				clocks["poll"] = post.RemoteUpdatedAt
+				if stored.IsPrivate() {
+					changes["remote_updated_at"] = post.RemoteUpdatedAt
+				}
+			}
+		}
+	}
 	for _, field := range []struct {
 		key, column string
 		value       any
 	}{
 		{"content", "content", post.Content}, {"summary", "summary", post.Summary}, {"name", "title", post.Title},
-		{"attachment", "attachments", post.Attachments}, {"sensitive", "sensitive", post.Sensitive}, {"url", "url", post.URL},
+		{"tag", "emojis", post.Emojis}, {"attachment", "attachments", post.Attachments}, {"sensitive", "sensitive", post.Sensitive}, {"url", "url", post.URL},
 	} {
 		if _, ok := object[field.key]; !ok {
 			continue
@@ -847,6 +866,11 @@ func remotePostChanges(object activitypub.Object, stored, post *model.RemotePost
 func messageReviewText(p *model.RemotePost) string {
 	// Review the entire stored message, including edits beyond the comment limit.
 	parts := []string{p.Title, p.Summary, activitypub.HTMLToText(p.Content, maxRemotePostHTML)}
+	if poll := decodePoll(p.Poll); poll != nil {
+		for _, option := range poll.Options {
+			parts = append(parts, option.Name)
+		}
+	}
 	var attachments []remoteAttachment
 	if p.Attachments != "" && json.Unmarshal([]byte(p.Attachments), &attachments) == nil {
 		for _, a := range attachments {
@@ -858,6 +882,9 @@ func messageReviewText(p *model.RemotePost) string {
 
 func mergedDisplay(stored, post *model.RemotePost, changes map[string]any) *model.RemotePost {
 	merged := *stored
+	if poll, ok := changes["poll"].(string); ok {
+		merged.Poll = poll
+	}
 	if _, ok := changes["content"]; ok {
 		merged.Content = post.Content
 	}
@@ -1247,12 +1274,21 @@ func withdrawLockedPost(tx *gorm.DB, stored model.RemotePost, record moderationR
 		}
 	}
 	if cause != remoteWithdrawal && stored.Kind == model.FollowKindFediverse {
+		// Removing the local original also retires any approved quotes and
+		// in-flight requests, just as a signed remote Delete does.
+		work := &outgoingWork{}
+		if err := retireQuotes(tx, work, "", stored.AuthorID, stored.ObjectID); err != nil {
+			return err
+		}
+		if err := work.storeIn(tx); err != nil {
+			return err
+		}
 		if err := withdrawPostReactions(tx, &stored, ""); err != nil {
 			return err
 		}
 	}
 	// A withdrawn post must not be advertised by pending or failed reactions.
-	if err := tx.Where("object_id=? AND activity IN ?", stored.ObjectID, []string{"Like", "Announce"}).Delete(&model.FediverseDelivery{}).Error; err != nil {
+	if err := tx.Where("object_id=? AND activity IN ?", stored.ObjectID, []string{"Like", "Announce", "Vote"}).Delete(&model.FediverseDelivery{}).Error; err != nil {
 		return err
 	}
 
@@ -1271,7 +1307,7 @@ func withdrawLockedPost(tx *gorm.DB, stored model.RemotePost, record moderationR
 		return tx.Delete(&model.RemotePost{}, "id = ?", stored.ID).Error
 	}
 	return tx.Model(&model.RemotePost{}).Where("id = ?", stored.ID).Updates(map[string]any{"deleted_at": time.Now(), "content": "",
-		"summary": "", "attachments": "", "title": ""}).Error
+		"summary": "", "attachments": "", "title": "", "poll": "", "emojis": "", "author_emojis": ""}).Error
 }
 
 // answerFollow records the remote answer (Accept or Reject) to a Follow a

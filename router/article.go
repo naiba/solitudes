@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -44,7 +45,7 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	// A fediverse server resolving a pasted article URL gets the object.
 	if wantsActivityJSON(httpRequest) && routeParam(httpRequest, "version") == "" {
 		if federated, err := publicFederatedArticle(a.ID); err == nil {
-			return writeActivityJSON(writer, http.StatusOK, withContext(articleObject(federated)))
+			return writeActivityJSON(writer, http.StatusOK, withQuoteContext(articleObject(federated)))
 		}
 	}
 
@@ -82,6 +83,12 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 		title = a.Title
 	}
 
+	// Build share previews before applying the visitor's grants. Page
+	// metadata may be copied out of a signed-in browser by sharing tools.
+	anonymousBody := ""
+	if a.Public() {
+		anonymousBody = a.ContentFor(nil, nil)
+	}
 	// Apply the selected revision's own fragment rules, not the latest body's.
 	a.Content = a.ContentFor(currentAccount(writer, httpRequest), accessNoticeFor(writer, httpRequest))
 	if !a.Public() {
@@ -104,8 +111,12 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return err
 	}
 
-	desc := mdExcerpt(a.Content, 150)
+	desc := mdExcerpt(anonymousBody, 150)
 	isOldVersion := routeParam(httpRequest, "version") != ""
+	// A historical body may ask a different question from today's poll.
+	if isOldVersion || !a.Public() {
+		a.TopicPoll = nil
+	}
 	ogType := "article"
 	if a.TemplateID == solitudes.PageTemplateID {
 		ogType = "website"
@@ -117,11 +128,20 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 		"og_type":            ogType,
 		"keywords":           a.RawTags,
 		"article":            &a,
+		"reader_reply":       isReaderActor(currentAccount(writer, httpRequest)) && federatesAsArticle(&a) && isFederated(&a.Author) && a.Author.FederationPausedAt == nil,
+		"preview_content":    anonymousBody,
 		"can_read_history":   true, // The latest article's audience was checked above.
 		"comment_navigation": navigation,
 		"thread":             thread,
 		"comment_page":       pg,
 		"noindex":            isOldVersion || !a.Public() || pg.Page > 1 || thread != "",
+	}
+	if !isOldVersion && a.TemplateID == solitudes.ArticleTemplateID && !a.IsTopic() && strings.Contains(a.Content, "/read/") && strings.Contains(a.Content, "/poll") {
+		blocks, err := articlePollBlocks(solitudes.System.DB, &a, currentAccount(writer, httpRequest))
+		if err != nil {
+			return fmt.Errorf("failed to load article polls: %w", err)
+		}
+		data["article_blocks"] = blocks
 	}
 	if a.Public() {
 		data["canonical_path"] = siteurl.ArticlePath(a.Slug)
@@ -131,6 +151,7 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 		}
 		data["webmentions"] = mentions
 		if !isOldVersion {
+			data["current_public_article"] = &a
 			links := "<" + articleMarkdownURL(&a) + ">; rel=\"alternate\"; type=\"text/markdown\", <" + publicBaseURL() + "/llms.txt>; rel=\"describedby\""
 			// Webmention discovery (§3.1.2): the HTTP header works for every
 			// theme, including custom ones that do not print <link rel>.

@@ -10,7 +10,8 @@
 {{/* Fediverse replies carry their own label; they used to read as guests. */}}
     <div class="topic-entry" data-testid="topic-entry" data-topic-slug="{{.article.Slug}}">
         <div class="topic-note" data-testid="topic-bubble">
-        <div class="e-content" data-testid="topic-content" data-author-markdown>{{(md .article.ID .article.Content)|unsafe}}</div>
+        <div class="e-content" data-testid="topic-content" data-author-markdown>{{(md .article.ID .article.Content)|localEmojiHTML}}</div>
+        {{template "site/topic_poll" .}}
         {{if $comments}}
         <ul class="topic-comments-preview" role="list" data-testid="topic-comments">
             {{range $comments}}

@@ -135,12 +135,19 @@ func deleteComment(writer http.ResponseWriter, httpRequest *http.Request) error 
 // is optional (the batch actions send only comment IDs).
 func commentForModeration(id, articleID string) (model.Comment, error) {
 	var cm model.Comment
-	if _, err := uuid.Parse(id); err != nil {
+	commentID, err := uuid.Parse(id)
+	if err != nil {
 		return cm, newHTTPError(http.StatusNotFound)
 	}
-	query := solitudes.System.DB.Where("id = ?", id)
+	query := solitudes.System.DB.Where("id = ?", commentID)
 	if articleID != "" {
-		query = query.Where("article_id = ?", articleID)
+		// An invalid article scope must not reach PostgreSQL as a UUID
+		// (500), or be ignored and allow a change to an unrelated comment.
+		scope, err := uuid.Parse(articleID)
+		if err != nil {
+			return cm, newHTTPError(http.StatusNotFound)
+		}
+		query = query.Where("article_id = ?", scope)
 	}
 	if err := query.Take(&cm).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

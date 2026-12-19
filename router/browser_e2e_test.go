@@ -35,7 +35,7 @@ import (
 	"github.com/naiba/solitudes/internal/theme"
 )
 
-// Both browser suites apply the production constraints, including the one on
+// Browser suites apply the production constraints, including the one on
 // form_submissions. Keep the table list shared so previews exercise them too.
 func newThemeBrowserDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -48,6 +48,10 @@ func newThemeBrowserDB(t *testing.T) *gorm.DB {
 		// Sending and withdrawing replies use delivery history even without a worker.
 		&model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
 		&model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{},
+		// Viewing and voting use separate tables for the public tally,
+		// individual ballots and grants to read a remote Question.
+		&model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.TopicVote{},
+		&model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{},
 		&model.OutgoingCharge{}, &model.FormSubmission{}); err != nil {
 		t.Fatal(err)
 	}

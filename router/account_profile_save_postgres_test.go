@@ -27,7 +27,7 @@ func TestPostgresAMemberSavesOnlyTheirOwnValidProfile(t *testing.T) {
 	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(config)
 	now := time.Now()
 	taken := "taken_name"
-	owner := model.Account{Email: "owner@example.com", Nickname: "Owner", Role: model.RoleUser, EmailVerifiedAt: &now}
+	owner := model.Account{Email: "owner@example.com", Nickname: "Owner", Role: model.RoleEditor, EmailVerifiedAt: &now}
 	other := model.Account{Email: "other@example.com", Nickname: "Other", Role: model.RoleUser, EmailVerifiedAt: &now, Username: &taken}
 	for _, account := range []*model.Account{&owner, &other} {
 		if err := db.Create(account).Error; err != nil {

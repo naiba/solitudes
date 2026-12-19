@@ -51,6 +51,7 @@ type SysVariable struct {
 	Cache     *cache.Cache
 	Search    bleve.Index
 	SafeCache *singleflight.Group
+	Emojis    model.EmojiLibrary
 }
 
 // Config returns the running configuration. Treat it as read-only: to
@@ -335,6 +336,9 @@ func migrate() error {
 	if err := initializeDatabase(System.DB); err != nil {
 		return err
 	}
+	if err := System.Emojis.Initialize(System.DB); err != nil {
+		return fmt.Errorf("initialize custom emoji: %w", err)
+	}
 	if err := reconcileArticleComments(System.DB); err != nil {
 		return fmt.Errorf("reconcile article comments: %w", err)
 	}
@@ -357,11 +361,14 @@ func initializeDatabase(db *gorm.DB) error {
 		return fmt.Errorf("failed to create uuid-ossp extension: %w", err)
 	}
 	// RemotePost comes before Comment: comments of reply pages refer to it.
-	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCConsent{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.Article{}, &model.ArticleHistory{}, &model.RedirectRule{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.Comment{}, &model.FeedVisit{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
+	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCConsent{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.Article{}, &model.ArticleHistory{}, &model.RedirectRule{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.Comment{}, &model.FeedVisit{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.InstanceEmoji{}, &model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.TopicVote{}, &model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
 		&model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{}, &model.OutgoingCharge{}, &model.FormSubmission{}); err != nil {
 		return fmt.Errorf("failed to auto migrate models: %w", err)
 	}
-	return model.MigrateDatabasePolicy(db)
+	if err := model.MigrateDatabasePolicy(db); err != nil {
+		return err
+	}
+	return model.InitializeReaderIdentities(db)
 }
 
 func maintainDatabase() {

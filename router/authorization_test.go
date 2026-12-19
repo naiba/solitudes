@@ -33,6 +33,14 @@ func TestMediaDeleteRequiresLoginAndSameOrigin(t *testing.T) {
 	cfg := &model.Config{}
 	solitudes.System = (&solitudes.SysVariable{}).WithConfig(cfg)
 	ledger := useAuditLedger(t)
+	for _, ddl := range []string{
+		"CREATE TABLE articles (id TEXT PRIMARY KEY, title TEXT, slug TEXT, content TEXT, version INTEGER)",
+		"CREATE TABLE article_histories (article_id TEXT, content TEXT, version INTEGER)",
+	} {
+		if err := ledger.Exec(ddl).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	app := newTestRouter()
 	app.Use(auth, csrfGuard)
 	app.Delete("/admin/media", loginRequired, mediaHandler)

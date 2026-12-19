@@ -8,8 +8,10 @@ import (
 
 // Comment 评论表
 type Comment struct {
-	ID        string    `gorm:"type:uuid;primary_key;default:uuid_generate_v4()"`
-	CreatedAt time.Time `gorm:"index"`
+	RemoteEmojis string    `json:"-"`
+	AuthorEmojis string    `json:"-"`
+	ID           string    `gorm:"type:uuid;primary_key;default:uuid_generate_v4()"`
+	CreatedAt    time.Time `gorm:"index"`
 
 	ReplyTo   *string  `gorm:"type:uuid;index;default:NULL" form:"reply_to"`
 	Nickname  string   `form:"nickname" validate:"required"`
@@ -30,6 +32,10 @@ type Comment struct {
 	// EmailTrackingToken is used to verify email tracking requests (prevents spoofing)
 	EmailTrackingToken *string `gorm:"type:varchar(255);uniqueIndex:idx_email_tracking_token"`
 
+	// LocalOnly survives a later promotion. ReaderReply distinguishes
+	// new public replies from an ex-author's private or older posts.
+	LocalOnly   bool `gorm:"not null;default:false" json:"-" form:"-"`
+	ReaderReply bool `gorm:"not null;default:false" json:"-" form:"-"`
 	// Source is "" for comments written on this site and "activitypub" for
 	// replies received from the fediverse. RemoteID is the ActivityPub
 	// object id, so an Update or Delete from the origin finds the comment.

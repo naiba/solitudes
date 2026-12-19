@@ -1,0 +1,47 @@
+/* Cactus places standalone page comments outside main. Both published
+   comments and their preview need to override block image styles. */
+:is(#main-content, #reply, #reply-list) img.custom-emoji {
+  display: inline-block; width: 1.25em; height: 1.25em !important;
+  margin: 0 .08em; vertical-align: -.22em; object-fit: contain; border-radius: 0;
+}
+dialog.emoji-picker {
+  --emoji-paper: #fff;
+  --emoji-ink: #292727;
+  --emoji-edge: #cecdd2;
+  --emoji-highlight: #f0efef;
+  box-sizing: border-box;
+  width: min(29rem, 94vw);
+  max-height: 90dvh;
+  border: 1px solid var(--emoji-edge);
+  border-radius: 1rem;
+  padding: 1rem;
+  margin: auto;
+  background: var(--emoji-paper);
+  color: var(--emoji-ink);
+  font: 15px/1.5 system-ui, sans-serif;
+  box-shadow: 0 16px 60px #0003;
+}
+:is(html.dark, html[data-theme="dark"]) dialog.emoji-picker {
+  --emoji-paper: #232327; --emoji-ink: #fafafa; --emoji-edge: #606068; --emoji-highlight: #3f3f46;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  html:not(.light):not([data-theme="light"]) dialog.emoji-picker {
+    --emoji-paper: #232327; --emoji-ink: #fafafa; --emoji-edge: #606068; --emoji-highlight: #3f3f46;
+    color-scheme: dark;
+  }
+}
+dialog.emoji-picker::backdrop { background: #11182770; }
+.emoji-picker .emoji-heading { display: flex; align-items: center; justify-content: space-between; font-size: 18px; }
+dialog.emoji-picker input {
+  box-sizing: border-box; width: 100%; background: transparent; color: inherit; margin: .6rem 0;
+  font: inherit; font-size: 16px; border: 1px solid var(--emoji-edge); border-radius: .5rem; padding: .5rem;
+}
+.emoji-options:has(button) { display: grid; gap: .2rem; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); max-height: min(54dvh, 24rem); overflow-y: auto; }
+.emoji-options strong { grid-column: 1 / -1; font-size: 13px; margin: .35rem 0; overflow-wrap: anywhere; }
+dialog.emoji-picker button { display: grid; place-items: center; border: none; cursor: pointer; margin: 0; padding: 4px; background: transparent; color: inherit; border-radius: .5rem; min-height: 44px; min-width: 44px; font-size: 22px; }
+dialog.emoji-picker button:is(:hover, :focus-visible) { background: var(--emoji-highlight); }
+.emoji-picker img { width: 36px; height: 36px; margin: 0; object-fit: contain; }
+.emoji-attribution { border-top: 1px solid var(--emoji-edge); margin-top: .8rem; padding-top: .65rem; font-size: 12px; }
+.emoji-attribution a { color: inherit; text-decoration: underline; }
+:is(main, #reply) button.emoji-trigger { display: block; width: fit-content; align-self: flex-start; margin: .4rem 0; font: inherit; font-size: .88rem; padding: .4rem .65rem; border: 1px solid currentColor; border-radius: .5rem; cursor: pointer; background: transparent; color: inherit; }

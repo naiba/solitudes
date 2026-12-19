@@ -131,6 +131,18 @@ func commentHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 			log.Printf("comment on %s not sent: %v", article.ID, err)
 			return errNotSent
 		}
+		// A later promotion or site-wide re-enable must never publish a
+		// local reply retroactively. Recompute the decision on each retry.
+		cm.ReaderReply, cm.LocalOnly = false, false
+		if writer.Role == model.RoleUser {
+			if isReaderActor(writer) && federatesAsArticle(article) && article.AuthorID != nil {
+				if err := solitudes.System.DB.Take(&article.Author, "id=?", *article.AuthorID).Error; err != nil {
+					return err
+				}
+				cm.ReaderReply = isFederated(&article.Author) && article.Author.FederationPausedAt == nil
+			}
+			cm.LocalOnly = !cm.ReaderReply
+		}
 		work := &outgoingWork{}
 		work.dependsOn(writerState, state)
 		if !cm.IsSpam {
@@ -148,6 +160,11 @@ func commentHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 			} else if !ok {
 				return gorm.ErrRecordNotFound
 			}
+			if cm.ReaderReply {
+				if err := chargeOutgoing(tx, writer, 1); err != nil {
+					return err
+				}
+			}
 			if err := tx.Omit("Account").Create(&cm).Error; err != nil {
 				return fmt.Errorf("failed to save comment: %w", err)
 			}
@@ -162,6 +179,9 @@ func commentHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 
 			return nil
 		})
+		if errors.Is(err, errOutgoingLimit) {
+			return newHTTPError(http.StatusTooManyRequests, translatedOr(httpRequest, "reader_interaction_limit", "Comment limit reached."))
+		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return newHTTPError(http.StatusNotFound)
 		}
@@ -185,13 +205,12 @@ func commentHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 		if recipient := replyNotificationRecipient(replyTo); recipient != nil && recipient.PublicRole() != string(model.RoleAdmin) && !commentAuthorIsRecipient(&cm, recipient) {
 			emailErr = notify.Email(&cm, recipient, article, *cm.EmailTrackingToken)
 
-			// Update EmailReadStatus based on email sending result
+			// The mailbox may load the pixel or follow the link before
+			// SMTP acknowledges the message. Never undo that read receipt.
 			if emailErr == nil {
-				// Email sent successfully, set to "unread"
-				status := "unread"
 				if err := solitudes.System.DB.Model(&model.Comment{}).
-					Where("id = ?", cm.ID).
-					Update("email_read_status", &status).Error; err != nil {
+					Where("id = ? AND email_read_status IS NULL", cm.ID).
+					Update("email_read_status", "unread").Error; err != nil {
 					fmt.Printf("Failed to update email status: %v\n", err)
 				}
 			}

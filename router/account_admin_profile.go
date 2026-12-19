@@ -115,12 +115,8 @@ func saveUserProfileEdit(writer http.ResponseWriter, httpRequest *http.Request, 
 			if username == "" {
 				return refuseProfile(http.StatusBadRequest, "profile_error_username_required")
 			}
-			var taken int64
-			if err := tx.Model(&model.Account{}).Where("username = ? AND id <> ?", username, id).Count(&taken).Error; err != nil {
+			if err := reserveUsername(tx, &stored, username); err != nil {
 				return err
-			}
-			if taken > 0 {
-				return refuseProfile(http.StatusConflict, "profile_error_username_taken")
 			}
 			updates["username"] = username
 			details = append(details, "username")

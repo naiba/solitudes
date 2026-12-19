@@ -85,6 +85,8 @@ type remoteAttachmentView struct {
 
 // remotePostView is a followed post ready for a template.
 type remotePostView struct {
+	Poll        *remotePoll
+	DisplayName template.HTML
 	Post        model.RemotePost
 	HTML        template.HTML
 	Text        string
@@ -109,9 +111,12 @@ func remoteContentHTML(raw string) template.HTML {
 func newRemotePostView(post model.RemotePost) remotePostView {
 	// Tombstones retain a thread position, never a previous body.
 	if post.DeletedAt != nil {
-		post.Content, post.Summary, post.Attachments = "", "", ""
+		post.Content, post.Summary, post.Attachments, post.Poll, post.Emojis, post.AuthorEmojis = "", "", "", "", "", ""
 	}
 	view := remotePostView{Post: post, HTML: remoteContentHTML(post.Content), Text: usercontent.RemoteText(post.Content)}
+	view.DisplayName = emojiText(post.AuthorName, post.AuthorEmojis)
+	view.HTML = emojiHTML(view.HTML, post.Emojis)
+	view.Poll = decodePoll(post.Poll)
 	view.Avatar = proxiedImageURL(post.AuthorIcon)
 	if parsed, err := url.Parse(post.URL); err == nil {
 		view.Host = parsed.Hostname()
@@ -208,7 +213,9 @@ func followingTimeline(writer http.ResponseWriter, httpRequest *http.Request) er
 	if sourceID != "" && selected == nil {
 		return newHTTPError(http.StatusNotFound)
 	}
-	entries, total, err := loadTimeline(solitudes.System.DB, account.ID, sourceID, page)
+	group := queryValue(httpRequest, "group")
+	data["group"] = group
+	entries, total, err := loadTimeline(solitudes.System.DB, account.ID, sourceID, page, group)
 	if err != nil {
 		return err
 	}
@@ -235,9 +242,13 @@ type timelineRow struct {
 // read for that page alone. Grouping every arrival with its booster, then
 // reading every post in full, and doing it again to count them, took over
 // 80 ms for a member following 100 accounts.
-func loadTimeline(db *gorm.DB, accountID, sourceID string, page int) ([]remotePostView, int64, error) {
+func loadTimeline(db *gorm.DB, accountID, sourceID string, page int, groups ...string) ([]remotePostView, int64, error) {
 	follows := "f.account_id = ?"
 	arguments := []any{accountID}
+	if len(groups) > 0 && groups[0] != "" {
+		follows += " AND f.group_name=?"
+		arguments = append(arguments, groups[0])
+	}
 	if sourceID != "" {
 		follows += " AND f.id = ?"
 		arguments = append(arguments, sourceID)
@@ -281,6 +292,7 @@ func loadTimeline(db *gorm.DB, accountID, sourceID string, page int) ([]remotePo
 	views := make([]remotePostView, 0, len(rows))
 	for _, row := range rows {
 		view := newRemotePostView(row.RemotePost)
+		view.markVoted(reactions[row.ID])
 		view.ListedAt, view.BoostedBy, view.BoosterName, view.BoosterURL = row.ListedAt, row.BoostedBy, row.BoosterName, row.BoosterURL
 		view.Liked, view.Boosted = reactions[row.ID][model.ReactionLike], reactions[row.ID][model.ReactionAnnounce]
 		view.Replies = replies[row.ID]
@@ -318,7 +330,7 @@ type followedSourceView struct {
 // Source counts and their filtered lists share the timeline's grants,
 // including holds that apply to only one of a post's recipients.
 func visibleSourcePost(post string) string {
-	return post + ".deleted_at IS NULL AND (" + post + ".thread_root_id IS NULL OR " + post + ".id NOT IN (" + hiddenDiscussionPosts(post+".thread_root_id") + ")) AND " + feedAccess(post) + " AND " + privatePostFor(post, "f.account_id")
+	return "NOT EXISTS(SELECT 1 FROM accounts viewer WHERE viewer.id=f.account_id AND (" + post + ".author_id = ANY(coalesce(viewer.muted_actors,ARRAY[]::text[]) || viewer.blocked_actors) OR o.source=ANY(coalesce(viewer.muted_actors,ARRAY[]::text[]) || viewer.blocked_actors))) AND " + post + ".deleted_at IS NULL AND (" + post + ".thread_root_id IS NULL OR " + post + ".id NOT IN (" + hiddenDiscussionPosts(post+".thread_root_id") + ")) AND " + feedAccess(post) + " AND " + privatePostFor(post, "f.account_id")
 }
 
 func feedAccess(post string) string {
@@ -350,12 +362,15 @@ func renderFollowingSources(writer http.ResponseWriter, httpRequest *http.Reques
 	return followingRender(writer, httpRequest, "site/following_sources", followingTr(httpRequest).T("following_sources_title"), data)
 }
 
-// requireFederatedMember lets only members who joined the fediverse use
-// following: posts they reply to and boost are sent under their handle.
+// Following, timeline replies and boosts require a publishing role.
+// An automatically provisioned reader identity cannot unlock them.
 func requireFederatedMember(writer http.ResponseWriter, httpRequest *http.Request) (*model.Account, error) {
 	account := currentAccount(writer, httpRequest)
 	if account == nil {
 		return nil, newHTTPError(http.StatusUnauthorized)
+	}
+	if !account.Role.CanPublish() || !activityPubEnabled() {
+		return nil, newHTTPError(http.StatusForbidden)
 	}
 	if !isFederated(account) {
 		return nil, newHTTPError(http.StatusForbidden, "join the fediverse in your account settings first")
@@ -372,15 +387,24 @@ func checkOutgoingQuota(db *gorm.DB, account *model.Account, now time.Time) erro
 // Serialize the final count and the writes per member. The check before
 // network lookups alone lets simultaneous submissions spend the same slot.
 func reserveOutgoing(tx *gorm.DB, account *model.Account, n int) error {
+	return reserveInteraction(tx, account, n, false)
+}
+
+func reserveInteraction(tx *gorm.DB, account *model.Account, n int, readerVote bool) error {
 	// Moderation and resolution run before this transaction. Keep the
 	// sender eligible through commit, including replies sent by Webmention.
 	current, err := readPreparedAccount(tx, account.ID, true)
 	if err != nil {
 		return err
 	}
-	if !isFederated(current) || current.FederationPausedAt != nil {
+	if !hasFederatedIdentity(current) || current.FederationPausedAt != nil || current.Role != account.Role || !readerVote && !current.Role.CanPublish() {
 		return errChangedMeanwhile
 	}
+	return chargeOutgoing(tx, account, n)
+}
+
+// The caller has locked and verified the writer's account.
+func chargeOutgoing(tx *gorm.DB, account *model.Account, n int) error {
 	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "outgoing:"+account.ID).Error; err != nil {
 		return err
 	}
@@ -525,7 +549,7 @@ func reserveFollow(tx *gorm.DB, account *model.Account) error {
 	return nil
 }
 
-func followSource(parent context.Context, account *model.Account, input string) (string, error) {
+func followSource(parent context.Context, account *model.Account, input string, group ...string) (string, error) {
 	db := solitudes.System.DB
 	// reserveFollow checks capacity only on insert. Renewing a rejected
 	// follow uses its existing slot and still consumes outgoing quota.
@@ -550,7 +574,7 @@ func followSource(parent context.Context, account *model.Account, input string) 
 	// nothing had failed, and the follow was in fact asked or gone.
 	var notice string
 	err = untilUnchanged(func() (err error) {
-		notice, err = followResolvedCandidate(account, candidate)
+		notice, err = followResolvedCandidate(account, candidate, group...)
 		return err
 	})
 	if errors.Is(err, errChangedMeanwhile) {
@@ -564,6 +588,14 @@ func followSource(parent context.Context, account *model.Account, input string) 
 func confirmFollow(tx *gorm.DB, actor *model.RemoteActor, request *preparedDelivery) error {
 	if request == nil || len(request.rows) != 1 || request.rows[0].Inbox != actor.Inbox {
 		return &followError{errNotSentNotice}
+	}
+	// A block may have been saved while WebFinger was resolving.
+	var owner model.Account
+	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Select("blocked_actors").Take(&owner, "id=?", request.accountID).Error; err != nil {
+		return err
+	}
+	if personalBlock(&owner, actor.ID) {
+		return errFollowBlocked
 	}
 	if err := confirmMessageRecipients(tx, []*model.RemoteActor{actor}); err != nil {
 		return err
@@ -579,8 +611,11 @@ func confirmFollow(tx *gorm.DB, actor *model.RemoteActor, request *preparedDeliv
 // followResolvedCandidate follows what followSource resolved;
 // errChangedMeanwhile when the follow it found changed before it was
 // saved.
-func followResolvedCandidate(account *model.Account, candidate *followCandidate) (string, error) {
+func followResolvedCandidate(account *model.Account, candidate *followCandidate, group ...string) (string, error) {
 	db := solitudes.System.DB
+	if candidate.Kind == model.FollowKindFediverse && slices.Contains(account.BlockedActors, candidate.Target) {
+		return "", &followError{"following_error_blocked"}
+	}
 	var existing model.FollowedSource
 	if err := db.Take(&existing, "account_id = ? AND kind = ? AND target = ?", account.ID, candidate.Kind, candidate.Target).Error; err == nil {
 		// A refused or failed follow is asked again.
@@ -639,8 +674,11 @@ func followResolvedCandidate(account *model.Account, candidate *followCandidate)
 		return "", err
 	}
 	now := time.Now()
-	source := model.FollowedSource{AccountID: account.ID, Kind: candidate.Kind, Target: candidate.Target, Name: candidate.Name,
+	source := model.FollowedSource{AccountID: account.ID, Kind: candidate.Kind, Target: candidate.Target, Name: candidate.Name, Emojis: candidate.Emojis,
 		Handle: candidate.Handle, URL: candidate.URL, Icon: candidate.Icon, State: model.FollowStateActive}
+	if len(group) > 0 {
+		source.GroupName = group[0]
+	}
 	if candidate.Kind == model.FollowKindFediverse {
 		actor, err := remoteActorFromCache(candidate.Target)
 		if err != nil {
@@ -817,7 +855,7 @@ func remotePostFor(db *gorm.DB, account *model.Account, postID string) (*model.R
 	// A discussion reply is seen by whoever may see the post it answers; a
 	// private post only by the members it was delivered to.
 	// Participation in a public conversation does not buy a subscription.
-	err := db.Where("id = ?", postID).Where(`remote_posts.kind <> 'feed' OR EXISTS (SELECT 1 FROM remote_post_origins o JOIN followed_sources f ON f.target=o.source WHERE o.post_id=remote_posts.id AND f.account_id=? AND f.kind='feed' AND f.state IN ?)`, account.ID, []string{model.FollowStateActive, model.FollowStateFailing}).Where(privatePostCondition("remote_posts"), account.ID).Where(`EXISTS (SELECT 1 FROM remote_post_recipients x
+	err := db.Where("id = ? AND NOT EXISTS(SELECT 1 FROM accounts a WHERE a.id=? AND remote_posts.author_id=ANY(a.blocked_actors))", postID, account.ID).Where(`remote_posts.kind <> 'feed' OR EXISTS (SELECT 1 FROM remote_post_origins o JOIN followed_sources f ON f.target=o.source WHERE o.post_id=remote_posts.id AND f.account_id=? AND f.kind='feed' AND f.state IN ?)`, account.ID, []string{model.FollowStateActive, model.FollowStateFailing}).Where(privatePostCondition("remote_posts"), account.ID).Where(`EXISTS (SELECT 1 FROM remote_post_recipients x
 		WHERE x.post_id = remote_posts.id AND x.account_id = ?) OR EXISTS (SELECT 1 FROM remote_post_origins o JOIN followed_sources f ON f.target = o.source
 		JOIN remote_posts origin ON origin.id=o.post_id WHERE o.post_id IN (remote_posts.id, remote_posts.thread_root_id) AND f.account_id = ? AND `+feedAccess("origin")+`)
 		OR EXISTS (SELECT 1 FROM comments c WHERE c.remote_post_id IN (remote_posts.id, remote_posts.thread_root_id) AND c.account_id = ?)
@@ -855,7 +893,7 @@ func lockReplyPost(tx *gorm.DB, account *model.Account, id string, publicReply b
 		}
 	}
 	if post.IsPrivate() {
-		if err := tx.Clauses(lock).Take(&model.RemotePostRecipient{}, "post_id=? AND account_id=? AND NOT held_as_spam", id, account.ID).Error; err != nil {
+		if err := tx.Clauses(lock).Take(&model.RemotePostRecipient{}, "post_id=? AND account_id=? AND NOT public_mention AND NOT held_as_spam", id, account.ID).Error; err != nil {
 			return nil, err
 		}
 	} else if !publicReply {
@@ -873,7 +911,7 @@ func confirmReplySubmission(tx *gorm.DB, account *model.Account, comment, expect
 		if len(recipients) != len(strings.Fields(comment.DirectTo+" "+comment.PrivateTo)) {
 			return errChangedMeanwhile
 		}
-		if err := confirmMessageRecipients(tx, recipients); err != nil {
+		if err := confirmPrivateRecipients(tx, account.ID, recipients); err != nil {
 			return err
 		}
 	}
@@ -1014,6 +1052,7 @@ func followedPostPage(writer http.ResponseWriter, httpRequest *http.Request) err
 	if err != nil {
 		return err
 	}
+	view.markVoted(reactions[post.ID])
 	view.Liked, view.Boosted = reactions[post.ID][model.ReactionLike], reactions[post.ID][model.ReactionAnnounce]
 	// A message sent to the member by name belongs to the messages tab.
 	var named int64

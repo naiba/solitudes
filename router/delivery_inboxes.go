@@ -2,6 +2,7 @@ package router
 
 import (
 	"encoding/json"
+	"github.com/google/uuid"
 	"slices"
 	"strings"
 	"time"
@@ -63,7 +64,7 @@ func (p *preparedDelivery) currentRows(tx *gorm.DB) ([]model.FediverseDelivery, 
 		}
 	}
 	if broadcast {
-		inboxes, err := readFollowerInboxes(tx, p.accountID, true)
+		inboxes, err := readFollowerInboxes(tx, broadcastOwner(p.activity, p.accountID), true)
 		if err != nil {
 			return nil, err
 		}
@@ -108,6 +109,9 @@ func refreshDeliveryInboxes(tx *gorm.DB, previous, actor model.RemoteActor) erro
 	destinations = append(destinations, newBroadcast)
 	oldBroadcast := map[string]string{}
 	for _, f := range follows {
+		if f.Pending {
+			continue
+		}
 		old := broadcastInbox(actor.ID, f.Inbox, f.SharedInbox)
 		oldBroadcast[f.AccountID] = old
 		destinations = append(destinations, old)
@@ -134,11 +138,24 @@ func refreshDeliveryInboxes(tx *gorm.DB, previous, actor model.RemoteActor) erro
 
 	current := map[followerRoute]bool{}
 	for _, f := range users {
+		if f.Pending {
+			continue
+		}
 		current[followerRoute{f.AccountID, broadcastInbox(f.ActorID, f.Inbox, f.SharedInbox)}] = true
 	}
 	type identity struct{ account, object, activity, id string }
 	groups := map[identity][]model.FediverseDelivery{}
 	for _, row := range rows {
+		// A forwarded delivery is tied to one follow, even when the remote
+		// server also advertises a shared inbox. Do not merge its grant.
+		if strings.HasPrefix(row.Activity, "Forward ") {
+			if slices.Contains(row.NamedRecipients, actor.ID) && row.Inbox != actor.Inbox {
+				if err := tx.Model(&row).Update("inbox", actor.Inbox).Error; err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		var envelope struct{ ID string }
 		if json.Unmarshal([]byte(row.Payload), &envelope) != nil || envelope.ID == "" {
 			continue
@@ -154,7 +171,8 @@ func refreshDeliveryInboxes(tx *gorm.DB, previous, actor model.RemoteActor) erro
 		if json.Unmarshal([]byte(group[0].Payload), &a) != nil {
 			continue
 		}
-		if err := movePendingCopies(tx, group, actor, isFollowerActivity(a, key.account), oldBroadcast[key.account], newBroadcast, current, created); err != nil {
+		owner := broadcastOwner(a, key.account)
+		if err := movePendingCopies(tx, group, actor, owner, isFollowerActivity(a, owner), oldBroadcast[owner], newBroadcast, current, created); err != nil {
 			return err
 		}
 	}
@@ -175,7 +193,7 @@ func refreshDeliveryInboxes(tx *gorm.DB, previous, actor model.RemoteActor) erro
 
 type followerRoute struct{ account, inbox string }
 
-func movePendingCopies(tx *gorm.DB, group []model.FediverseDelivery, actor model.RemoteActor, broadcast bool, oldBroadcast, newBroadcast string, current map[followerRoute]bool, created map[string]bool) error {
+func movePendingCopies(tx *gorm.DB, group []model.FediverseDelivery, actor model.RemoteActor, owner string, broadcast bool, oldBroadcast, newBroadcast string, current map[followerRoute]bool, created map[string]bool) error {
 	// Keep an existing destination row (and its retry budget) when two
 	// routes converge. A split inherits the original order, hold and failure.
 	byInbox := map[string]*model.FediverseDelivery{}
@@ -224,7 +242,7 @@ func movePendingCopies(tx *gorm.DB, group []model.FediverseDelivery, actor model
 				return err
 			}
 		}
-		if len(row.NamedRecipients) > 0 || broadcast && current[followerRoute{row.AccountID, row.Inbox}] {
+		if len(row.NamedRecipients) > 0 || broadcast && current[followerRoute{owner, row.Inbox}] {
 			if err := tx.Model(row).Update("named_recipients", row.NamedRecipients).Error; err != nil {
 				return err
 			}
@@ -240,7 +258,27 @@ func movePendingCopies(tx *gorm.DB, group []model.FediverseDelivery, actor model
 
 // Withdrawals and suspension notices use the broadcast routes too, even
 // though delivery does not require the original follow to remain active.
+// Only locally composed public article replies use a follower collection
+// other than the signing actor's. Refresh and retry must follow the same
+// collection as the initial enqueue, including after role changes.
+func broadcastOwner(a activitypub.Object, sender string) string {
+	if a.IsPublic() && strings.HasPrefix(activitypub.ID(a["object"]), commentObjectID("")) && activitypub.ID(a["actor"]) == actorID(sender) {
+		for address := range deliveryAddressees(a) {
+			id := strings.TrimSuffix(strings.TrimPrefix(address, actorID("")), "/followers")
+			if len(id) == 36 && uuid.Validate(id) == nil && address == actorID(id)+"/followers" {
+				return id
+			}
+		}
+	}
+	return sender
+}
+
 func isFollowerActivity(a activitypub.Object, account string) bool {
+	// Short posts record each original Follow. Moving an inbox must not
+	// turn their fixed destinations into a new follower broadcast.
+	if strings.HasPrefix(activitypub.ID(a["object"]), statusObjectID("")) {
+		return false
+	}
 	return a.Type() == "Update" && a.Embedded("object").Type() == "Person" || deliveryAddressees(a)[actorID(account)+"/followers"]
 }
 
@@ -303,7 +341,7 @@ func (p *preparedDelivery) reconcileArticleMentions(tx *gorm.DB, rows []model.Fe
 		current[row.Inbox] = row
 	}
 	var outstanding []model.FediverseDelivery
-	if err := tx.Where("account_id=? AND object_id=? AND activity IN ('Create Article','Create Note','Update Article','Update Note') AND cardinality(named_recipients)>0", p.accountID, p.objectID).Clauses(lockForUpdate).Order("created_at,id").Find(&outstanding).Error; err != nil {
+	if err := tx.Where("account_id=? AND object_id=? AND split_part(activity,' ',1) IN ('Create','Update') AND cardinality(named_recipients)>0", p.accountID, p.objectID).Clauses(lockForUpdate).Order("created_at,id").Find(&outstanding).Error; err != nil {
 		return err
 	}
 	for _, old := range outstanding {

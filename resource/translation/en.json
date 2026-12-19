@@ -1,4 +1,9 @@
 [
+    {"locale": "en", "key": "manage_emojis", "trans": "Custom emoji"},
+    {"locale": "en", "key": "reader_interaction_limit", "trans": "Too many requests. Please try again later."},
+    {"locale": "en", "key": "reader_poll_unavailable", "trans": "Check the public poll link, closing time and your selection."},
+    {"locale": "en", "key": "reader_library", "trans": "Activity & saved"},
+    {"locale": "en", "key": "import_subscriptions", "trans": "Import subscriptions"},
     {"locale": "en", "key": "manage_redirects", "trans": "Manage redirects"},
     {"locale": "en", "key": "revision_title_unavailable", "trans": "Title not recorded"},
     {"locale": "en", "key": "403_title", "trans": "403 Access denied"},

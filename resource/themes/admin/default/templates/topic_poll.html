@@ -1,0 +1,189 @@
+{{define "admin/topic_poll"}}
+{{if and .Data.article .Data.article.ID}}
+  {{with .Data.article.TopicPoll}}
+  <section class="topic-poll-editor" data-testid="topic-poll-results">
+    <strong>{{$.Tr.T "topic_poll_locked"}}</strong>
+    {{range $i, $name := .Choices}}<div>{{$name}} · {{index $.Data.article.TopicPoll.Counts $i}}</div>{{end}}
+    <div>{{$.Tr.T "topic_poll_total"}} {{.Voters}} ·
+      {{with .EndsAt}}<time datetime="{{iso8601 .}}">{{tf . "2006-01-02 15:04 MST"}}</time>
+      {{else}}<label>{{$.Tr.T "topic_poll_duration"}}
+        <select id="closeTopicPoll">
+          <option value="">{{$.Tr.T "topic_poll_unlimited"}}</option>
+          <option value="1">{{$.Tr.T "topic_poll_close"}}</option>
+        </select>
+      </label>{{end}}
+    </div>
+  </section>
+  {{end}}
+{{else}}
+{{/* The guard tracks only the applied draft. Cancelling the dialog must not
+     alter what gets published or count as an unsaved change. */}}
+<input type="hidden" id="topicPollDraft">
+<section id="topicPollSummary" class="topic-poll-editor" hidden>
+    <strong></strong>
+    <p></p>
+    <button type="button" class="admin-button compact" id="editTopicPoll">{{.Tr.T "edit"}}</button>
+    <button type="button" class="admin-button compact danger" id="removeTopicPoll">{{.Tr.T "topic_poll_remove"}}</button>
+</section>
+<dialog id="topicPollDialog" class="access-dialog" data-testid="topic-poll-editor" aria-labelledby="topicPollTitle">
+  <form method="dialog">
+    <h2 id="topicPollTitle">{{.Tr.T "topic_poll_add"}}</h2>
+    <p>{{.Tr.T "topic_poll_help"}}</p>
+    <div class="topic-poll-options"></div>
+    <div><button type="button" class="admin-button" id="addPollChoice">＋ {{.Tr.T "topic_poll_add_choice"}}</button></div>
+    <div class="topic-poll-settings">
+      <select id="topicPollMultiple" aria-label="{{.Tr.T "topic_poll_mode"}}">
+        <option value="single">{{.Tr.T "topic_poll_single"}}</option>
+        <option value="multiple">{{.Tr.T "topic_poll_multiple"}}</option>
+      </select>
+      <div class="topic-poll-duration">
+        <input id="topicPollLength" aria-label="{{.Tr.T "topic_poll_duration"}}" type="number" min="1" max="730" value="24" required>
+        <select id="topicPollDuration" aria-label="{{.Tr.T "topic_poll_duration"}}">
+          <option value="minutes" data-min="5" data-max="43829">{{.Tr.T "topic_poll_minutes"}}</option>
+          <option value="hours" data-min="1" data-max="730" selected>{{.Tr.T "topic_poll_hours"}}</option>
+          <option value="days" data-min="1" data-max="30">{{.Tr.T "topic_poll_days"}}</option>
+          <option value="month">{{.Tr.T "topic_poll_month"}}</option>
+          <option value="unlimited">{{.Tr.T "topic_poll_unlimited"}}</option>
+        </select>
+      </div>
+    </div>
+    <p role="alert" hidden>{{.Tr.T "topic_poll_invalid"}}</p>
+    <div class="access-dialog-actions">
+      <button class="admin-button" type="button" id="cancelTopicPoll">{{.Tr.T "cancel"}}</button>
+      <button class="admin-button primary" id="applyTopicPoll">{{.Tr.T "topic_poll_apply"}}</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+<script>
+const topicPollEditor = (() => {
+    const draft = document.getElementById('topicPollDraft');
+    let close = document.getElementById('closeTopicPoll');
+    const dialog = document.getElementById('topicPollDialog');
+    const summary = document.getElementById('topicPollSummary');
+    const tools = [];
+    if (dialog) {
+        const list = dialog.querySelector('.topic-poll-options');
+        const add = document.getElementById('addPollChoice');
+        const mode = document.getElementById('topicPollMultiple');
+        const duration = document.getElementById('topicPollDuration');
+        const length = document.getElementById('topicPollLength');
+        const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
+        const invalid = dialog.querySelector('[role=alert]');
+        const limit = 32;
+        function renumber() {
+            Array.from(list.children).forEach((row, i) => {
+                const label = '{{.Tr.T "topic_poll_choice"}} ' + (i + 1);
+                const input = row.querySelector('input');
+                input.placeholder = label;
+                input.setAttribute('aria-label', label);
+                const remove = row.querySelector('button');
+                remove.setAttribute('aria-label', '{{.Tr.T "delete"}} ' + label);
+                remove.disabled = list.childElementCount <= 2;
+            });
+            add.disabled = list.childElementCount >= limit;
+        }
+        function appendChoice(value) {
+            const row = document.createElement('div');
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.value = value;
+            input.required = true;
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.textContent = '×';
+            remove.onclick = () => { row.remove(); renumber(); };
+            row.append(input, remove);
+            list.append(row);
+            return input;
+        }
+        add.onclick = () => {
+            const input = appendChoice('');
+            renumber();
+            input.focus();
+        };
+        duration.onchange = () => {
+            const {min, max} = duration.selectedOptions[0].dataset;
+            length.hidden = length.disabled = !min;
+            if (min) {
+                length.min = min;
+                length.max = max;
+            }
+        };
+        function open() {
+            const poll = draft.value ? JSON.parse(draft.value) : {choices: ['', ''], unit: 'hours', duration: 24};
+            list.replaceChildren();
+            poll.choices.forEach(appendChoice);
+            renumber();
+            mode.value = poll.multiple ? 'multiple' : 'single';
+            duration.value = poll.unit;
+            length.value = poll.duration ?? 24;
+            duration.onchange();
+            invalid.hidden = true;
+            dialog.showModal();
+        }
+        tools.push({
+            name: 'topic-poll', tip: '{{.Tr.T "topic_poll_add"}}', className: 'poll-tool',
+            icon: '<svg viewBox="0 0 24 24"><path d="M2 3h3v16h17v3H2zM8 9h3v8H8zm5-7h3v15h-3zm5 4h3v11h-3z"/></svg><span>{{.Tr.T "topic_poll_add"}}</span>',
+            click: open,
+        });
+        document.getElementById('editTopicPoll').onclick = open;
+        document.getElementById('cancelTopicPoll').onclick = () => dialog.close();
+        document.getElementById('removeTopicPoll').onclick = () => {
+            draft.value = '';
+            summary.hidden = true;
+        };
+        dialog.querySelector('form').onsubmit = event => {
+            event.preventDefault();
+            const choices = Array.from(list.querySelectorAll('input'), input => input.value.trim());
+            if (choices.length < 2 || choices.length > limit || new Set(choices).size !== choices.length ||
+                choices.some(v => !v || (graphemes && Array.from(graphemes.segment(v)).length > 50))) {
+                invalid.hidden = false;
+                return;
+            }
+            const amount = length.disabled ? undefined : length.valueAsNumber;
+            draft.value = JSON.stringify({choices, unit: duration.value, duration: amount, multiple: mode.value === 'multiple'});
+            summary.querySelector('strong').textContent = mode.selectedOptions[0].text + ' · ' +
+                (length.disabled ? '' : amount + ' ') + duration.selectedOptions[0].text;
+            summary.querySelector('p').textContent = choices.join(' / ');
+            summary.hidden = false;
+            dialog.close();
+        };
+    }
+    function attach(article) {
+        if (close?.value && !close.disabled) article.close_poll = 1;
+        if (!draft?.value || article.id) return true;
+        if (article.visibility !== 'public' || article.template !== 1 || article.is_book || article.book_refer) {
+            alert('{{.Tr.T "topic_poll_public"}}');
+            return false;
+        }
+        const poll = JSON.parse(draft.value);
+        const tags = article.tags.split(',').map(tag => tag.trim()).filter(Boolean);
+        if (!tags.includes('Topic')) tags.push('Topic');
+        article.tags = tags.join(',');
+        article.poll_choices = poll.choices.join('\n');
+        article.poll_unit = poll.unit;
+        if (poll.duration !== undefined) article.poll_duration = poll.duration;
+        article.poll_multiple = poll.multiple;
+        return true;
+    }
+    // The author may continue editing the body during the first save, but
+    // the ballot sent with it becomes immutable as soon as that save succeeds.
+    function lock(locked) {
+        if (close) close.disabled = locked;
+        if (draft) {
+            if (document.getElementById('inputID')?.value) locked = true;
+            document.querySelector('[data-type="topic-poll"]').disabled = locked;
+            summary.querySelectorAll('button').forEach(button => button.disabled = locked);
+        }
+    }
+    function saved() {
+        // A concurrent body edit keeps this page open. Only a confirmed
+        // close is permanent, even if a subsequent body save fails.
+        if (close?.value) close = null;
+        lock(false);
+    }
+    return {tools, attach, lock, saved, active: () => !!draft?.value};
+})();
+</script>
+{{end}}

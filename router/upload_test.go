@@ -48,7 +48,7 @@ func TestIconsAreNotFoundWithoutAnUploadOrTheme(t *testing.T) {
 }
 
 func TestUploadStaticHandlerCannotReadOutsideUpload(t *testing.T) {
-	t.Chdir(t.TempDir())
+	app := newThemeStaticTestApp(t)
 	if err := os.MkdirAll("data/upload", 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,6 @@ func TestUploadStaticHandlerCannotReadOutsideUpload(t *testing.T) {
 	if err := os.Symlink(filepath.Join("..", "conf.yml"), "data/upload/leak.png"); err != nil {
 		t.Fatal(err)
 	}
-	app := newThemeStaticTestApp(t)
 	app.Get("/upload/*", uploadStaticHandler)
 	for _, tc := range []struct {
 		path string

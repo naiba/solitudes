@@ -62,6 +62,18 @@ func init() {
 	// same spacing in linear time (see renderAutoSpacedText).
 	luteEngine.Md2HTMLRendererFuncs[ast.NodeText] = renderAutoSpacedText
 
+	// Preserve instance shortcodes through Markdown. The site expands them
+	// after filtering, while ActivityPub needs the original text and tag.
+	luteEngine.Md2HTMLRendererFuncs[ast.NodeEmoji] = func(n *ast.Node, entering bool) (string, ast.WalkStatus) {
+		if entering && solitudes.System != nil && n.FirstChild != nil {
+			alias := n.FirstChild.ChildByType(ast.NodeEmojiAlias)
+			if alias != nil && solitudes.System.Emojis.Owns(strings.Trim(string(alias.Tokens), ":")) {
+				return string(luteHtml.EscapeHTML(alias.Tokens)), ast.WalkSkipChildren
+			}
+		}
+		return "", ast.WalkContinue
+	}
+
 	// 图片渲染：注入 loading="lazy" 属性
 	luteEngine.Md2HTMLRendererFuncs[ast.NodeImage] = func(n *ast.Node, entering bool) (string, ast.WalkStatus) {
 		if entering {
@@ -298,9 +310,6 @@ func mdRender(id string, raw string) string {
 	return luteEngine.MarkdownStr(id, raw)
 }
 
-var mdImageRegex = regexp.MustCompile(`!\[([^\]]*)\]\(([^)]+)\)`)
-var htmlImageRegex = regexp.MustCompile(`<img\s[^>]*src=["']([^"']+)["']`)
-
 // clipText shortens text to at most limit characters. Text that had to be cut
 // ends with an ellipsis, which counts towards the limit. A bare prefix
 // ("…A thoughtful conversation. A tho") gave the reader no sign that the
@@ -318,19 +327,6 @@ func clipText(text string, limit int) string {
 
 func mdExcerpt(markdown string, maxLen int) string {
 	return content.Excerpt(markdown, maxLen)
-}
-
-func mdFirstImage(content string) string {
-	match := mdImageRegex.FindStringSubmatch(content)
-	if len(match) >= 3 {
-		return strings.TrimSpace(match[2])
-	}
-	// fallback: 提取 raw HTML <img src="...">
-	htmlMatch := htmlImageRegex.FindStringSubmatch(content)
-	if len(htmlMatch) >= 2 {
-		return strings.TrimSpace(htmlMatch[1])
-	}
-	return ""
 }
 
 // DynamicEngine wraps the actual html engine to allow hot-reloading
@@ -495,6 +491,12 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 	app.Get("/ap/articles/{id}/{generation}", serveEndpoint(requireActivityPub, fediverseArticle))
 	app.Get("/ap/articles/{id}/activity", serveEndpoint(requireActivityPub, fediverseArticleCreate))
 	app.Get("/ap/articles/{id}/{generation}/activity", serveEndpoint(requireActivityPub, fediverseArticleCreate))
+	for _, base := range []string{"/ap/articles/{id}", "/ap/comments/{id}"} {
+		app.Get(base+"/replies", serveEndpoint(requireActivityPub, publicReplies))
+		app.Get(base+"/{generation}/replies", serveEndpoint(requireActivityPub, publicReplies))
+	}
+	app.Get("/ap/statuses/{id}", serveEndpoint(requireActivityPub, fediverseStatus))
+	app.Get("/ap/quote-authorizations/{id}", serveEndpoint(requireActivityPub, quoteAuthorization))
 	app.Get("/ap/comments/{id}", serveEndpoint(requireActivityPub, fediverseComment))
 	app.Get("/ap/comments/{id}/{generation}", serveEndpoint(requireActivityPub, fediverseComment))
 	app.Group(func(site chi.Router) {
@@ -502,8 +504,11 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Get("/", serveEndpoint(index))
 		site.Get("/favicon.ico", serveEndpoint(faviconHandler))
 		site.Get("/logo.png", serveEndpoint(logoHandler))
+		site.Get("/api/oembed", serveEndpoint(articleEmbed))
 		site.Get("/feed", serveEndpoint(feedHandler))
 		site.Get("/feed/{format}", serveEndpoint(feedHandler))
+		site.Get("/feed/{scope}/{format}", serveEndpoint(feedHandler))
+		site.Get("/feed/{scope}/{target}/{format}", serveEndpoint(feedHandler))
 		site.Get("/posts", serveEndpoint(posts))
 		site.Get("/posts/{page}", serveEndpoint(posts))
 		site.Get("/books", serveEndpoint(book))
@@ -513,6 +518,10 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		// Following other sites: a member's reading page, what they follow,
 		// one post with its reply form, and the public page of a reply.
 		site.Get("/authorize_interaction", serveEndpoint(requireActivityPub, requireAccount, authorizeInteraction))
+		site.Get("/following/library", serveEndpoint(requireAccount, readerLibrary))
+		site.Post("/following/library", serveEndpoint(requireAccount, updateLibrary))
+		site.Get("/following/library/export", serveEndpoint(requireAccount, exportSources))
+		site.Post("/following/library/import", serveEndpoint(requireAccount, importSources))
 		site.Get("/following", serveEndpoint(requireAccount, followingTimeline))
 		site.Get("/following/sources", serveEndpoint(requireAccount, followingSourcesPage))
 		site.Get("/following/private", serveEndpoint(requireAccount, followingPrivatePage))
@@ -529,6 +538,8 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Get("/replies/{id}", serveEndpoint(replyPage))
 		site.Post("/replies/{id}/delete", serveEndpoint(requireAccount, deleteReplyHandler))
 		site.Get("/users/{id}", serveEndpoint(publicUserProfile))
+		site.Get("/@{username}/{filter}", serveEndpoint(authorSubscription))
+		site.Get("/@{username}/tagged/{tag}", serveEndpoint(authorSubscription))
 		site.Get("/@{username}", serveEndpoint(profileByUsername))
 		site.Get("/tags/{tag}", serveEndpoint(tags))
 		site.Get("/tags/{tag}/{page}", serveEndpoint(tags))
@@ -539,14 +550,18 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Get("/sitemap.xml", serveEndpoint(sitemapHandler))
 		site.Get("/llms.txt", serveEndpoint(llmsDirectory))
 		site.Get("/read/{id}/article.md", serveEndpoint(articleMachineContent))
+		site.Get("/read/{id}/poll", serveEndpoint(readTopicPoll))
 		site.Post("/logout", serveEndpoint(requireAccount, logoutHandler))
 		site.Get("/captcha", serveEndpoint(generateCaptcha))
+		site.Post("/api/topic-vote", serveEndpoint(requireAccount, voteOnTopic))
 		site.Post("/api/comment", serveEndpoint(commentHandler))
 		site.Post("/api/comment/preview", serveEndpoint(commentPreview))
 		site.Post("/api/count", serveEndpoint(count))
 		site.Get("/r/{token}", serveEndpoint(trackEmailReadRedirect))
 		site.Get("/static/i/{token}", serveEndpoint(trackEmailRead))
 		site.Get("/static/{kind}/{theme}/*", serveEndpoint(themeStaticHandler))
+		site.Get("/api/v1/custom_emojis", serveEndpoint(publicEmojis))
+		site.Get("/api/emoji/{id}", serveEndpoint(emojiImage))
 		site.Get("/upload/*", serveEndpoint(uploadStaticHandler))
 		site.Get("/login", serveEndpoint(guestRequired, login))
 		site.Post("/login", serveEndpoint(guestRequired, loginHandler))
@@ -555,6 +570,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Post("/resend-verification", serveEndpoint(resendVerification))
 		site.Get("/verify-email", serveEndpoint(verifyEmailHandler))
 		site.Get("/account", serveEndpoint(requireAccount, accountPage))
+		site.Post("/account/poll", serveEndpoint(requireAccount, openReaderPoll))
 		site.Post("/account/profile", serveEndpoint(requireAccount, updateAccountProfile))
 		site.Post("/account/password", serveEndpoint(requireAccount, changeAccountPassword))
 		site.Post("/account/identities/{provider}/unlink", serveEndpoint(requireAccount, unlinkAccountIdentity))
@@ -637,6 +653,9 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 			admin.Post("/restore-spam", serveEndpoint(requireAdmin, restoreSpam))
 			admin.Get("/articles", serveEndpoint(manageArticle))
 			admin.Delete("/articles", serveEndpoint(deleteArticle))
+			admin.Get("/emojis", serveEndpoint(requireAdmin, manageEmojis))
+			admin.Post("/emojis", serveEndpoint(requireAdmin, saveEmoji))
+			admin.Get("/emojis/{id}", serveEndpoint(requireAdmin, emojiPreview))
 			admin.Get("/media", serveEndpoint(requireAdmin, media))
 			admin.Get("/image-cache", serveEndpoint(requireAdmin, imageCachePage))
 			admin.Get("/image-cache/{name}/raw", serveEndpoint(requireAdmin, imageCachePreview))
@@ -654,6 +673,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 			admin.Patch("/tags", serveEndpoint(requireAdmin, renameTag))
 			admin.Get("/api/search-tags", serveEndpoint(searchTags))
 			admin.Get("/api/search-books", serveEndpoint(searchBooks))
+			admin.Get("/api/polls", serveEndpoint(articlePollChoices))
 			admin.Get("/theme/preview/{kind}/{name}", serveEndpoint(themePreview))
 
 		})
@@ -1056,6 +1076,13 @@ func setFuncMap(engine *html.Engine) {
 		"urlencode": func(s string) string {
 			return url.QueryEscape(s)
 		},
+		"profileImage": func(a model.Article) string {
+			img := articleReference(&a)(mdFirstImage(a.Content))
+			if strings.HasPrefix(img, publicBaseURL()+"/") {
+				return img
+			}
+			return proxiedImageURL(img)
+		},
 		"firstImage": func(content string, fallback string) string {
 			if img := mdFirstImage(content); img != "" {
 				return img
@@ -1067,12 +1094,20 @@ func setFuncMap(engine *html.Engine) {
 			// json.Marshal returns "quoted string", strip outer quotes
 			return string(b[1 : len(b)-1])
 		},
-		"externalLink":     externalLink,
-		"submissionToken":  submissionToken,
-		"profileBio":       profileBio,
-		"bioSummary":       bioSummary,
-		"commentHTML":      commentHTML,
-		"commentText":      commentText,
+		"externalLink":    externalLink,
+		"submissionToken": submissionToken,
+		"profileBio":      profileBio,
+		"bioSummary":      bioSummary,
+
+		"displayedComment":      displayedComment,
+		"displayedPlainComment": displayedPlainComment,
+		"localEmojiHTML":        localEmojiHTML,
+		"localEmojiText":        localEmojiText,
+		"emojiText":             emojiText,
+		"emojiHTML":             emojiHTML,
+		"hasPickerEmojis":       hasPickerEmojis,
+		"commentText":           commentText,
+
 		"egressConfigured": egress.Configured,
 		"byteSize":         byteSize,
 		"maxUploadMB":      func() int { return model.MaxUploadMB },
@@ -1178,6 +1213,7 @@ func guestRequired(writer http.ResponseWriter, httpRequest *http.Request) error 
 }
 
 func injectSiteData(writer http.ResponseWriter, httpRequest *http.Request, data viewData) viewData {
+	publishingDiscovery(data)
 	var title, keywords, desc string
 	siteName := solitudes.System.Config().Site.SpaceName
 	siteDesc := solitudes.System.Config().Site.SpaceDesc

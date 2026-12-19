@@ -97,6 +97,12 @@ func TestPostgresIdentityFixtureIsIsolated(t *testing.T) {
 // delivery. It never relays mail or logs the one-time verification URL.
 func startMailCatcher(t *testing.T) (int, <-chan string) {
 	t.Helper()
+	return startMailCatcherBeforeAck(t, nil)
+}
+
+// A mailbox may serve a message before acknowledging DATA to the sender.
+func startMailCatcherBeforeAck(t *testing.T, receive func(string)) (int, <-chan string) {
+	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -145,6 +151,9 @@ func startMailCatcher(t *testing.T) (int, <-chan string) {
 								break
 							}
 							body.WriteString(part)
+						}
+						if receive != nil {
+							receive(body.String())
 						}
 						messages <- body.String()
 						_, _ = io.WriteString(conn, "250 Queued\r\n")

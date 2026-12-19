@@ -5373,7 +5373,7 @@ test('short pages end at the viewport, with readable links and findable fields i
     // The editor: an earlier case changes the reader's password.
     await signIn(page, editorEmail!, readerPassword!);
     await page.goto('/visual-topic-discussion#comments');
-    expect(await paintedContrast(page, '#id_content', 'borderTopColor'), `comment field edge ${colorScheme}`).toBeGreaterThanOrEqual(3);
+    expect(await paintedContrast(page, '#reply .comment-editor', 'borderTopColor'), `comment field edge ${colorScheme}`).toBeGreaterThanOrEqual(3);
     await page.context().clearCookies();
   }
   await page.emulateMedia({ colorScheme: 'light' });
@@ -5408,21 +5408,21 @@ test('interface text stays legible and keeps to the faces of its theme', async (
       await page.goto(route);
       await expect(page.locator('.auth-eyebrow')).toHaveCount(0);
     }
-    // The comment hint is text above the field; as a placeholder it vanished on the first keystroke.
+    // Reply notifications must remain readable after the first keystroke.
     // The editor: an earlier case changes the reader's password.
     await signIn(page, editorEmail!, readerPassword!);
     await page.goto('/visual-topic-discussion#comments');
     await expect(page.locator('#reply .comment-form-hint')).toBeVisible();
     expect((await page.getByTestId('comment-content').getAttribute('placeholder'))!.length).toBeLessThan(40);
-    // The field is described by the reply hint and by the Markdown hint.
-    await expect(page.getByTestId('comment-content')).toHaveAttribute('aria-describedby', 'comment-reply-hint comment-format-hint');
+    await expect(page.getByTestId('comment-content')).toHaveAttribute('placeholder', /Markdown/);
+    await expect(page.getByTestId('comment-content')).toHaveAttribute('aria-describedby', 'comment-reply-hint');
     await page.context().clearCookies();
   } else {
-    // The label already names the field; an identical placeholder said it twice.
     // The editor: an earlier case changes the reader's password.
     await signIn(page, editorEmail!, readerPassword!);
     await page.goto('/visual-topic-discussion#comments');
-    await expect(page.getByTestId('comment-content')).not.toHaveAttribute('placeholder', /.+/);
+    await expect(page.getByTestId('comment-content')).toHaveAttribute('placeholder', /Markdown/);
+    await expect(page.getByTestId('comment-content')).toHaveAttribute('aria-describedby', 'comment-reply-hint comment_content_error');
     await page.context().clearCookies();
     // The masthead carries the title on the front page, so the header does not repeat it.
     await page.goto('/');
@@ -5494,7 +5494,8 @@ test('comments are Markdown with a live preview, proxied images and no raw HTML'
   // The editor: an earlier case changes the reader's password.
   await signIn(page, editorEmail!, readerPassword!);
   await page.goto('/visual-long-article#reply', { waitUntil: 'load' });
-  await expect(page.locator('#comment-format-hint')).toBeVisible();
+  await expect(page.locator('.comment-toolbar')).toBeVisible();
+  await expect(page.getByTestId('comment-content')).toHaveAttribute('placeholder', /Markdown/);
   const draft = '**Bold words** and `code`\n\n> a quote\n\n![pixel](https://tracker.example/p.gif) <b>typed tag</b> ' + siteTheme;
   await page.getByTestId('comment-content').fill(draft);
   const preview = page.getByTestId('comment-preview');

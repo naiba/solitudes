@@ -20,19 +20,21 @@ const (
 // discussionEntry is one reply in a followed post's discussion: a reply
 // fetched from the fediverse, a member's reply, or an answer to a member.
 type discussionEntry struct {
-	Anchor     string
-	Depth      int
-	AuthorName string
-	AuthorURL  string
-	Handle     string
-	Avatar     string
-	AvatarSeed string
-	External   bool
-	Member     bool
-	Title      string
-	HTML       template.HTML
-	Summary    string
-	Sensitive  bool
+	AuthorEmojis string
+	Poll         *remotePoll
+	Anchor       string
+	Depth        int
+	AuthorName   string
+	AuthorURL    string
+	Handle       string
+	Avatar       string
+	AvatarSeed   string
+	External     bool
+	Member       bool
+	Title        string
+	HTML         template.HTML
+	Summary      string
+	Sensitive    bool
 	// Private marks a followers-only or direct post, or a member's private
 	// reply: only its recipients see it.
 	Private     bool
@@ -197,7 +199,8 @@ func discussionWindow(db *gorm.DB, root *model.RemotePost, viewerID, postID, com
 	merged := map[remoteIdentity]discussionEntry{}
 	for _, post := range posts {
 		view := newRemotePostView(post)
-		entry := discussionEntry{Anchor: "d-" + post.ID, AuthorName: post.AuthorName, AuthorURL: externalLink(post.AuthorURL),
+		view.markVoted(reactions[post.ID])
+		entry := discussionEntry{Anchor: "d-" + post.ID, AuthorName: post.AuthorName, AuthorEmojis: post.AuthorEmojis, Poll: view.Poll, AuthorURL: externalLink(post.AuthorURL),
 			Handle: post.AuthorHandle, Avatar: view.Avatar, AvatarSeed: post.AuthorID, External: true, Title: post.Title, HTML: view.HTML,
 			Summary: view.Post.Summary, Sensitive: post.Sensitive, Private: post.IsPrivate(), Attachments: view.Attachments, Deleted: post.DeletedAt != nil, PublishedAt: post.PublishedAt,
 			Link: externalLink(post.URL)}
@@ -227,7 +230,7 @@ func discussionWindow(db *gorm.DB, root *model.RemotePost, viewerID, postID, com
 		nodes = append(nodes, discussionNode{key: post.ObjectID, parent: parent, entry: entry})
 	}
 	for _, comment := range comments {
-		entry := discussionEntry{Anchor: "d-" + comment.ID, AuthorName: comment.PublicName(), HTML: commentHTML(comment.Content, comment.Markdown),
+		entry := discussionEntry{Anchor: "d-" + comment.ID, AuthorName: comment.PublicName(), AuthorEmojis: comment.AuthorEmojis, HTML: displayedComment(comment.Content, comment.Markdown, comment.Source, comment.RemoteEmojis),
 			PublishedAt: comment.CreatedAt, Private: comment.Private}
 		// History survives withdrawal. Only a live post can host a new reply.
 		if live[*comment.RemotePostID] {

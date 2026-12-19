@@ -1,6 +1,10 @@
 package model
 
-import "time"
+import (
+	"time"
+
+	"github.com/lib/pq"
+)
 
 type Role string
 
@@ -18,15 +22,28 @@ const MaxBioRunes = 5000
 
 // Account is the sole persisted login identity and credential source.
 type Account struct {
+	QuotePolicy      string         `gorm:"not null;default:public" json:"-"`
+	ApproveFollowers bool           `gorm:"not null;default:false" json:"-"`
+	MutedActors      pq.StringArray `gorm:"type:text[]" json:"-"`
+	BlockedActors    pq.StringArray `gorm:"type:text[]" json:"-"`
+	FollowedTags     pq.StringArray `gorm:"type:text[]" json:"-"`
+	SavedPosts       pq.StringArray `gorm:"type:text[]" json:"-"`
+	Aliases          pq.StringArray `gorm:"type:text[]" json:"-"`
+	MovedTo          string         `json:"-"`
+
 	ID       string `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()" json:"id"`
 	Email    string `gorm:"uniqueIndex;not null" json:"email"`
 	Nickname string `gorm:"not null" json:"nickname"`
 	// Bio is the profile introduction ("个人简介"), Markdown. The profile page
 	// shows it whole; author cards and the reader circle show its first
-	// paragraph; other servers get it rendered as HTML.
+	// paragraph. An author's actor includes it as HTML.
 	Bio string `gorm:"type:text" json:"bio,omitempty"`
-	// Username is the stable public handle: /@username and @username@domain
-	// in the fediverse. Accounts can opt in by choosing a username.
+	// ReaderIdentity marks automatic provisioning after verification.
+	// A demoted publisher may have a handle but remains suspended.
+	ReaderIdentity bool `gorm:"not null;default:false" json:"-"`
+	// Old handles still resolve to the same account after a rename.
+	PreviousUsernames pq.StringArray `gorm:"type:text[]" json:"-"`
+	// Readers keep their assigned handle. Authors may choose a new one.
 	Username *string `gorm:"uniqueIndex;default:NULL" json:"username,omitempty"`
 	// Links are the owner's other profiles, one URL per line, published with
 	// rel="me" so other sites can verify the identity.

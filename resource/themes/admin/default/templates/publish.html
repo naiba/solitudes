@@ -114,6 +114,9 @@
         <!-- Editor -->
         <div id="editSection" data-testid="publish-content" style="min-height: 400px;"></div>
         <p class="text-sm text-gray-500 mt-2">{{.Tr.T "access_help"}}</p>
+        {{template "admin/topic_poll" .}}
+        {{template "admin/poll_references" .}}
+        {{template "admin/emoji_picker" .}}
         {{template "admin/access_editor" .}}
 
         <!-- Publish Button -->
@@ -126,7 +129,7 @@
     </div>
 </div>
 
-<script src="/static/admin/default/publish-guard.js?v2026100401"></script>
+<script src="/static/admin/default/publish-guard.js?v=poll-dialog"></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vditor@4.0.1/dist/index.css" crossorigin="anonymous">
 <script src="https://cdn.jsdelivr.net/npm/vditor@4.0.1/dist/index.min.js" crossorigin="anonymous"></script>
 <script>
@@ -138,7 +141,7 @@
         // beside a 134px preview. Below the sidebar breakpoint the editor has
         // the whole width and the toolbar's preview button shows the result.
         preview: { mode: window.matchMedia('(max-width: 1023px)').matches ? 'editor' : 'both' },
-        toolbar: ['emoji', 'headings', 'bold', 'italic', 'strike', '|', 'list', 'ordered-list', 'check', 'quote', 'line', 'code', 'inline-code', 'insert-before', 'insert-after', '|', 'upload', 'link', 'table', SolitudesAccessEditor.tool(() => vditor, 'editSection', '{{.Tr.T "access_insert"}}'), '|', 'undo', 'redo', '|', 'edit-mode', 'content-theme', 'export', 'outline', 'preview', 'fullscreen'],
+        toolbar: [...pollReferenceTools, ...topicPollEditor.tools, instanceEmojiTool(() => vditor, 'editSection'), 'emoji', 'headings', 'bold', 'italic', 'strike', '|', 'list', 'ordered-list', 'check', 'quote', 'line', 'code', 'inline-code', 'insert-before', 'insert-after', '|', 'upload', 'link', 'table', SolitudesAccessEditor.tool(() => vditor, 'editSection', '{{.Tr.T "access_insert"}}'), '|', 'undo', 'redo', '|', 'edit-mode', 'content-theme', 'export', 'outline', 'preview', 'fullscreen'],
         after() {
             vditor.setValue('{{.Data.article.Content}}')
             SolitudesPublishGuard.attach(vditor);
@@ -162,7 +165,6 @@
         if ($(btn).hasClass("disabled")) {
             return
         }
-        $(btn).toggleClass("disabled")
         var article = {
             id: $("#inputID").val(),
             title: $("#inputTitle").val(),
@@ -176,21 +178,35 @@
             new_version: document.getElementById('cbNewVersion').checked ? 1 : 0,
         }
         $("#inputCID").val() && (article.book_refer = $("#inputCID").val())
+        if (!topicPollEditor.attach(article)) return;
+        topicPollEditor.lock(true);
+        $(btn).addClass("disabled");
         const submitted = SolitudesPublishGuard.snapshot();
         document.getElementById('publishStatus').textContent = '';
         $.post("", article, (data, status) => {
             document.getElementById('inputID').value = data.ID;
             SolitudesPublishGuard.saved(submitted);
-            if (SolitudesPublishGuard.changed()) {
+            const changed = SolitudesPublishGuard.changed();
+            if (changed && article.poll_choices) {
+                // Failed saves must not leave the automatic Topic tag behind.
+                // Preserve any separate tag edits made during the request.
+                const tags = document.getElementById('inputTags');
+                if (!tags.value.split(',').some(tag => tag.trim() === 'Topic')) {
+                    tags.value = tags.value.trim() ? tags.value + ',Topic' : 'Topic';
+                }
+            }
+            if (changed) {
+                topicPollEditor.saved();
                 document.getElementById('publishStatus').textContent = '{{.Tr.T "publish_saved_new_changes"}}';
                 return;
             }
             // Keep reserved URL characters inside the article's single path segment.
             window.location.href = "/" + encodeURIComponent(data.Slug)
         }).fail((err) => {
+            topicPollEditor.lock(false);
             alert('{{.Tr.T "publish_failed"}} ' + err.responseText)
         }).always(() => {
-            $(btn).toggleClass("disabled")
+            $(btn).removeClass("disabled")
         })
     }
 

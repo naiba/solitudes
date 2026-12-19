@@ -317,7 +317,9 @@ func applyFediverseBlock(block *model.FediverseBlock) error {
 		return err
 	}
 	var deliveries []model.FediverseDelivery
-	if err := db.Select("id", "account_id", "inbox", "activity", "payload", "updated_at", "named_recipients").Find(&deliveries).Error; err != nil {
+	// Votes and quote decisions need the object key. Forwarded copies also
+	// need the exact Follow ID. Omitting either cancels unrelated deliveries.
+	if err := db.Select("id", "account_id", "inbox", "activity", "payload", "updated_at", "named_recipients", "object_id", "forward_follow_id").Find(&deliveries).Error; err != nil {
 		return err
 	}
 	var refusedRows []model.FediverseDelivery
@@ -380,6 +382,20 @@ func applyFediverseBlock(block *model.FediverseBlock) error {
 	}
 	if err := forgetPrivateRecipients(db, blocks.actor); err != nil {
 		return err
+	}
+	// Keep terminal decisions so unblocking and replaying the same request
+	// cannot reissue an old authorization.
+	var actors []string
+	if err := db.Model(&model.QuoteGrant{}).Where("state IN ('pending','approved')").Distinct("actor").Pluck("actor", &actors).Error; err != nil {
+		return err
+	}
+	for _, actor := range actors {
+		if blocks.actor(actor) {
+			work := &outgoingWork{}
+			if err := saveAndSend(work, func(tx *gorm.DB) error { return expireQuoteGrants(tx, work, "actor=?", actor) }); err != nil {
+				return err
+			}
+		}
 	}
 	return removeBlockedFollows(blocks)
 }
@@ -500,8 +516,23 @@ func (r *deliveryRefusals) refuses(delivery *model.FediverseDelivery) (bool, err
 	if err := json.Unmarshal([]byte(delivery.Payload), &activity); err != nil {
 		return false, err
 	}
-	// A Reject may reach a blocked follower, but an unchecked
-	// inbox must not receive a signed response for a different server.
+	if strings.HasPrefix(delivery.Activity, "Forward ") {
+		return r.refuseForward(delivery, activity)
+	}
+	if activity.Type() == "Accept" && activity.Embedded("object").Type() == "QuoteRequest" {
+		g, err := activeQuoteGrant(solitudes.System.DB, strings.TrimPrefix(delivery.ObjectID, quoteStamp("")))
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return g.AccountID != delivery.AccountID || r.blocks.actor(g.Actor) || !sameHost(g.Actor, delivery.Inbox) || activitypub.ID(activity["result"]) != quoteStamp(g.ID), nil
+	}
+	if delivery.Activity == "Vote" {
+		return r.refuseVote(delivery, activity)
+	}
+	// A Reject can reach a blocked follower but only on its own server.
 	if activity.Type() == "Reject" {
 		follower := activitypub.ID(activity.Embedded("object")["actor"])
 		return follower != "" && !sameHost(follower, delivery.Inbox), nil
@@ -513,13 +544,17 @@ func (r *deliveryRefusals) refuses(delivery *model.FediverseDelivery) (bool, err
 			return true, nil
 		}
 		var count int64
-		err := solitudes.System.DB.Model(&model.FediverseFollower{}).Where("actor_id=? AND account_id=? AND follow_id=?", actor, delivery.AccountID, follow.String("id")).Count(&count).Error
+		err := solitudes.System.DB.Model(&model.FediverseFollower{}).Where("NOT pending AND actor_id=? AND account_id=? AND follow_id=?", actor, delivery.AccountID, follow.String("id")).Count(&count).Error
 		return count == 0, err
+	}
+	if strings.HasPrefix(delivery.ObjectID, statusObjectID("")) && activity.Type() != "Delete" {
+		return r.refuseStatus(delivery, activity)
 	}
 	// A queued broadcast is no longer authorized by an ended follow.
 	// Withdrawals still need to reach former followers.
 	named := deliveryAddressees(activity)
-	followers := named[actorID(delivery.AccountID)+"/followers"] && (activity.Type() == "Create" || activity.Type() == "Update" || activity.Type() == "Announce")
+	owner := broadcastOwner(activity, delivery.AccountID)
+	followers := named[actorID(owner)+"/followers"] && (activity.Type() == "Create" || activity.Type() == "Update" || activity.Type() == "Announce" || activity.Type() == "Move" || activity.Type() == "Add" || activity.Type() == "Remove")
 	// Profile broadcasts name Public only. Suspension notices still go out.
 	if obj := activity.Embedded("object"); activity.Type() == "Update" && obj.Type() == "Person" && obj["suspended"] != true {
 		followers = true
@@ -534,7 +569,7 @@ func (r *deliveryRefusals) refuses(delivery *model.FediverseDelivery) (bool, err
 
 	audience := map[string]bool{}
 	for _, user := range users {
-		if named[user.Actor] || followers && user.Followed == delivery.AccountID {
+		if named[user.Actor] || followers && user.Followed == owner {
 			audience[user.Actor] = true
 		}
 	}
@@ -583,6 +618,10 @@ func (r *deliveryRefusals) filterPrivateAudience(d *model.FediverseDelivery, a a
 	}
 	// An unblock cannot restore a recipient removed from the saved message.
 	// An old queued copy is not proof of the original authorized audience.
+	var owner model.Account
+	if err := solitudes.System.DB.Select("blocked_actors").Take(&owner, "id=?", d.AccountID).Error; err != nil {
+		return true, err
+	}
 	recorded := cm.DirectTo
 	if recorded == "" {
 		recorded = cm.PrivateTo
@@ -594,7 +633,7 @@ func (r *deliveryRefusals) filterPrivateAudience(d *model.FediverseDelivery, a a
 	original := activitypub.IDs(obj["to"])
 	var kept, owners []string
 	for _, actor := range original {
-		if !r.blocks.actor(actor) && allowed[actor] {
+		if !r.blocks.actor(actor) && !personalBlock(&owner, actor) && allowed[actor] {
 			kept = append(kept, actor)
 			// Every group copy names the whole audience in its payload. Only
 			// recipients assigned to this copy can authorize its destination.
@@ -648,7 +687,7 @@ func (r *deliveryRefusals) filterPrivateAudience(d *model.FediverseDelivery, a a
 func (r *deliveryRefusals) usersOf(inbox string) ([]inboxUser, error) {
 	var users []inboxUser
 	if err := solitudes.System.DB.Raw(`SELECT id AS actor, '' AS followed FROM remote_actors WHERE inbox = @inbox OR shared_inbox = @inbox
-		UNION SELECT actor_id, account_id::text FROM fediverse_followers WHERE inbox = @inbox OR shared_inbox = @inbox`,
+		UNION SELECT actor_id, account_id::text FROM fediverse_followers WHERE NOT pending AND (inbox = @inbox OR shared_inbox = @inbox)`,
 		sql.Named("inbox", inbox)).Scan(&users).Error; err != nil {
 		return nil, fmt.Errorf("fediverse block lookup: %w", err)
 	}

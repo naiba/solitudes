@@ -78,11 +78,26 @@ func TestPostgresOutboxAnonymousHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := s.db.Model(&s.author).Update("quote_policy", "manual").Error; err != nil {
+		t.Fatal(err)
+	}
+	checkQuoteContext := func(doc activitypub.Object) {
+		t.Helper()
+		contexts, _ := doc["@context"].([]any)
+		for _, item := range contexts {
+			terms, _ := item.(map[string]any)
+			if activitypub.Object(terms).Embedded("canQuote").String("@id") == "https://gotosocial.org/ns#canQuote" {
+				return
+			}
+		}
+		t.Errorf("missing quote vocabulary on %s: %v", doc.String("id"), doc["@context"])
+	}
 	collection := read(root)
 	if collection.Type() != "OrderedCollection" || collection["totalItems"] != float64(2) || collection.String("first") == "" {
 		t.Fatalf("outbox metadata: %+v", collection)
 	}
 	page := read(collection.String("first"))
+	checkQuoteContext(page)
 	items, _ := page["orderedItems"].([]any)
 	if page.Type() != "OrderedCollectionPage" || page.String("partOf") != root || len(items) != 2 || page["next"] != nil || page["prev"] != nil {
 		t.Fatalf("first page: %+v", page)
@@ -90,7 +105,12 @@ func TestPostgresOutboxAnonymousHistory(t *testing.T) {
 	for i, post := range []*model.Article{&note, &s.post} {
 		activity := activitypub.Object(items[i].(map[string]any))
 		object := activity.Embedded("object")
+		policy := object.Embedded("interactionPolicy").Embedded("canQuote")
+		if !slices.Equal(activitypub.IDs(policy["manualApproval"]), []string{activitypub.PublicAudience}) || policy["automaticApproval"] != nil {
+			t.Errorf("outbox does not reflect manual quote approval: %v", policy)
+		}
 		want := read(articleObjectIDOf(post))
+		checkQuoteContext(want)
 		delete(want, "@context")
 		if activity.Type() != "Create" || activity.String("actor") != actor || !activity.IsPublic() || !object.IsPublic() || object.Type() != []string{"Note", "Article"}[i] || activity.String("published") != object.String("published") || !reflect.DeepEqual(object, want) {
 			t.Fatalf("public activity %d: %+v", i, activity)
@@ -102,6 +122,7 @@ func TestPostgresOutboxAnonymousHistory(t *testing.T) {
 			t.Fatalf("missing image: %+v", object)
 		}
 		direct := read(activity.String("id"))
+		checkQuoteContext(direct)
 		delete(direct, "@context")
 		if !reflect.DeepEqual(activity, direct) {
 			t.Fatalf("Create differs on direct fetch: %+v", direct)

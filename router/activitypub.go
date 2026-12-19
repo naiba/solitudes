@@ -114,10 +114,19 @@ func remoteReadClient(ctx context.Context) *http.Client {
 	return &c
 }
 
-// isFederated reports whether an account is an active ActivityPub actor.
-// The fediverse presence of this site serves its writers: editors and
-// administrators federate once they have a username; readers do not, their
-// comments stay on the site.
+// A reader actor can sign public article replies and vote. It never
+// grants publishing, follow, messaging or timeline permissions.
+func hasActorIdentity(a *model.Account) bool {
+	return accountFederates(a) || a != nil && a.Role == model.RoleUser && a.ReaderIdentity && a.EmailVerifiedAt != nil && a.DisabledAt == nil && derefOrEmpty(a.Username) != ""
+}
+
+func hasFederatedIdentity(a *model.Account) bool { return activityPubEnabled() && hasActorIdentity(a) }
+
+func isReaderActor(a *model.Account) bool {
+	return hasFederatedIdentity(a) && a.Role == model.RoleUser && a.FederationPausedAt == nil
+}
+
+// isFederated checks full author permissions, including the site switch.
 func isFederated(account *model.Account) bool {
 	return activityPubEnabled() && accountFederates(account)
 }
@@ -135,7 +144,7 @@ func isSuspendedActor(account *model.Account) bool {
 }
 
 func accountSuspended(account *model.Account) bool {
-	return account != nil && account.FederationPausedAt != nil && account.Username != nil && *account.Username != "" && !accountFederates(account)
+	return account != nil && account.FederationPausedAt != nil && account.Username != nil && *account.Username != "" && !hasActorIdentity(account)
 }
 
 // mayWithdraw reports whether what an account published may need taking
@@ -307,7 +316,7 @@ func storeRemoteActorDocument(id string, document activitypub.Object) (*model.Re
 		return nil, fmt.Errorf("actor document %q does not describe %q", document.String("id"), id)
 	}
 	key := document.Embedded("publicKey")
-	actor := model.RemoteActor{ID: id, Inbox: document.String("inbox"), PreferredUsername: document.String("preferredUsername"),
+	actor := model.RemoteActor{Emojis: emojiTags(document), ID: id, Inbox: document.String("inbox"), PreferredUsername: document.String("preferredUsername"),
 		Name: document.String("name"), URL: activitypub.ID(document["url"]), FetchedAt: time.Now()}
 	if key != nil && activitypub.ID(key["owner"]) == id {
 		actor.KeyID, actor.PublicKeyPEM = key.String("id"), key.String("publicKeyPem")
@@ -350,7 +359,7 @@ func storeRemoteActorDocument(id string, document activitypub.Object) (*model.Re
 		}
 		// The sources page reads its own snapshot. Refresh display fields
 		// without modifying acceptance or the outstanding Follow activity.
-		if err := tx.Model(&model.FollowedSource{}).Where("kind=? AND target=?", model.FollowKindFediverse, id).Updates(map[string]any{"name": remoteDisplayName(&actor), "handle": remoteHandle(&actor), "url": actor.URL, "icon": actor.Icon}).Error; err != nil {
+		if err := tx.Model(&model.FollowedSource{}).Where("kind=? AND target=?", model.FollowKindFediverse, id).Updates(map[string]any{"emojis": actor.Emojis, "name": remoteDisplayName(&actor), "handle": remoteHandle(&actor), "url": actor.URL, "icon": actor.Icon}).Error; err != nil {
 			return err
 		}
 		// Fanout and Reject use the follower snapshot. Clear a removed
@@ -441,11 +450,24 @@ func actorDocument(account *model.Account) (map[string]any, error) {
 		"featured":                  id + "/featured",
 		"following":                 id + "/following",
 		"endpoints":                 map[string]any{"sharedInbox": sharedInboxURL()},
-		"manuallyApprovesFollowers": false,
+		"manuallyApprovesFollowers": account.ApproveFollowers,
 		"discoverable":              true,
+		"attributionDomains":        []string{siteHost()},
 		"published":                 account.CreatedAt.UTC().Format(time.RFC3339),
 		"icon":                      map[string]any{"type": "Image", "mediaType": "image/png", "url": avatarPNG(account.ID)},
 		"publicKey":                 map[string]any{"id": actorKeyID(account.ID), "owner": id, "publicKeyPem": key.PublicKeyPEM},
+	}
+	if !account.Role.CanPublish() {
+		// Provisioning readers must not republish bios or linked profiles.
+		document["summary"], document["discoverable"], document["manuallyApprovesFollowers"] = "", false, true
+		delete(document, "attributionDomains")
+		return document, nil
+	}
+	if len(account.Aliases) > 0 {
+		document["alsoKnownAs"] = account.Aliases
+	}
+	if account.MovedTo != "" {
+		document["movedTo"] = account.MovedTo
 	}
 	var attachments []any
 	for _, link := range profileLinks(account.Links) {
@@ -498,7 +520,7 @@ func actorAccountByID(id string) (*model.Account, error) {
 	if err := solitudes.System.DB.Take(&account, "id = ?", id).Error; err != nil {
 		return nil, err
 	}
-	if !isFederated(&account) && !isSuspendedActor(&account) {
+	if !hasFederatedIdentity(&account) && !isSuspendedActor(&account) {
 		return nil, gorm.ErrRecordNotFound
 	}
 	return &account, nil
@@ -560,7 +582,7 @@ func instanceActor(writer http.ResponseWriter, httpRequest *http.Request) error 
 // Count actors, not delivery inboxes. Several followers can share one inbox.
 func fediverseFollowerCount(ctx context.Context, accountID string) (int64, error) {
 	var count int64
-	err := solitudes.System.DB.WithContext(ctx).Model(&model.FediverseFollower{}).Where("account_id = ?", accountID).Count(&count).Error
+	err := solitudes.System.DB.WithContext(ctx).Model(&model.FediverseFollower{}).Where("account_id = ? AND NOT pending", accountID).Count(&count).Error
 	return count, err
 }
 
@@ -586,6 +608,7 @@ func fediverseCollection(writer http.ResponseWriter, httpRequest *http.Request) 
 		// Only accepted federated relationships count. Keep the membership private.
 		err = solitudes.System.DB.Model(&model.FollowedSource{}).Where("account_id=? AND kind=? AND state=?", account.ID, model.FollowKindFediverse, model.FollowStateActive).Count(&total).Error
 	case "featured":
+		return featuredPosts(writer, httpRequest, account)
 	default:
 		return writeStatus(writer, http.StatusNotFound)
 	}
@@ -617,7 +640,7 @@ func webfinger(writer http.ResponseWriter, httpRequest *http.Request) error {
 		if strings.EqualFold(user, siteHost()) {
 			return writeInstanceWebfinger(writer)
 		}
-		err = db.Take(&account, "username = ?", strings.ToLower(user)).Error
+		err = accountByHandle(db, &account, user)
 	case resource == instanceActorID():
 		return writeInstanceWebfinger(writer)
 	case strings.HasPrefix(resource, actorID("")):
@@ -625,11 +648,11 @@ func webfinger(writer http.ResponseWriter, httpRequest *http.Request) error {
 	case strings.HasPrefix(resource, publicBaseURL()+"/users/"):
 		err = db.Take(&account, "id = ?", strings.TrimPrefix(resource, publicBaseURL()+"/users/")).Error
 	case strings.HasPrefix(resource, publicBaseURL()+"/@"):
-		err = db.Take(&account, "username = ?", strings.ToLower(strings.TrimPrefix(resource, publicBaseURL()+"/@"))).Error
+		err = accountByHandle(db, &account, strings.TrimPrefix(resource, publicBaseURL()+"/@"))
 	default:
 		return writeStatus(writer, http.StatusBadRequest)
 	}
-	if err != nil || (!isFederated(&account) && !isSuspendedActor(&account)) {
+	if err != nil || (!hasFederatedIdentity(&account) && !isSuspendedActor(&account)) {
 		return writeStatus(writer, http.StatusNotFound)
 	}
 	body, err := json.Marshal(map[string]any{
@@ -745,16 +768,20 @@ func articleObject(article *model.Article) map[string]any {
 func articleBodyObject(article *model.Article) map[string]any {
 	content := article.ContentFor(nil, accessNotice)
 	if article.IsTopic() {
-		return shortPostObject(article, content)
+		obj := shortPostObject(article, content)
+		articleQuotePolicy(obj, article.Author)
+		addEmojiTags(obj)
+		return obj
 	}
 	author := actorID(*article.AuthorID)
+	rendered := federatedArticleHTML(article, content)
 	object := map[string]any{
-		"id":           articleObjectIDOf(article),
+		"id": articleObjectIDOf(article), "replies": articleObjectIDOf(article) + "/replies",
 		"type":         "Article",
 		"attributedTo": author,
 		"name":         article.Title,
 		"summary":      html.EscapeString(mdExcerpt(content, 300)),
-		"content":      federatedArticleHTML(article, content),
+		"content":      rendered,
 		"mediaType":    "text/html",
 		"url":          publicBaseURL() + articlePathOf(article),
 		"published":    article.CreatedAt.UTC().Format(time.RFC3339),
@@ -765,13 +792,14 @@ func articleBodyObject(article *model.Article) map[string]any {
 	if article.UpdatedAt.After(article.CreatedAt) {
 		object["updated"] = article.UpdatedAt.UTC().Format(activityEditTime)
 	}
+	articleQuotePolicy(object, article.Author)
 	if tags := articleHashtags(article, ""); tags != nil {
 		object["tag"] = tags
 	}
-	if image := mdFirstImage(content); image != "" {
-		if absolute := articleReference(article)(image); absolute != "" {
-			object["image"] = map[string]any{"type": "Image", "url": absolute}
-		}
+	addEmojiTags(object)
+	// Use the anonymous HTML whose image URLs were already resolved above.
+	if image := webURLOrEmpty(firstRenderedImage(rendered)); image != "" {
+		object["image"] = map[string]any{"type": "Image", "url": image}
 	}
 	return object
 }
@@ -825,12 +853,12 @@ func servePublicArticle(writer http.ResponseWriter, httpRequest *http.Request, c
 		return writeStatus(writer, status)
 	}
 	if create {
-		return writeActivityJSON(writer, http.StatusOK, withContext(articleCreateActivity(articleObject(article))))
+		return writeActivityJSON(writer, http.StatusOK, withQuoteContext(articleCreateActivity(articleObject(article))))
 	}
 	if !wantsActivityJSON(httpRequest) {
 		return redirectResponse(writer, httpRequest, siteurl.ArticlePath(article.Slug), http.StatusFound)
 	}
-	return writeActivityJSON(writer, http.StatusOK, withContext(articleObject(article)))
+	return writeActivityJSON(writer, http.StatusOK, withQuoteContext(articleObject(article)))
 }
 
 // generationStatus answers a fetch of an object id: the current id is
@@ -863,6 +891,9 @@ func generationStatus(text string, article *model.Article, comments ...*model.Co
 
 func withContext(object map[string]any) map[string]any {
 	object["@context"] = "https://www.w3.org/ns/activitystreams"
+	if object["type"] == "Note" && object["tag"] != nil {
+		object["@context"] = quoteContext
+	}
 	return object
 }
 
@@ -935,7 +966,7 @@ func commentPublication(comment *model.Comment, article *model.Article, withdraw
 // A pause prevents new publications. Outstanding Notes still need their
 // parent and audience updated before the delivery worker resumes.
 func eligibleCommentPublication(comment *model.Comment, article *model.Article, withdrawing bool) (*model.Article, error) {
-	if comment.Source != "" || comment.IsSpam || comment.HeldWhileClosed || !(accountFederates(comment.Account) || withdrawing && mayWithdraw(comment.Account)) {
+	if comment.LocalOnly || comment.Source != "" || comment.IsSpam || comment.HeldWhileClosed || !(commentPublisher(comment) || withdrawing && mayWithdraw(comment.Account)) {
 		return nil, gorm.ErrRecordNotFound
 	}
 	// A reply to a followed post has no article: it lives on its reply page.
@@ -960,10 +991,29 @@ func eligibleCommentPublication(comment *model.Comment, article *model.Article, 
 	}
 	// Closing comments stops new ones; the comments already written stay
 	// fediverse posts.
-	if !federatesAsArticle(article) {
+	if !federatesAsArticle(article) || comment.ReaderReply && !withdrawing && (!accountFederates(&article.Author) || article.Author.FederationPausedAt != nil) {
 		return nil, gorm.ErrRecordNotFound
 	}
 	return article, nil
+}
+
+func commentPublisher(c *model.Comment) bool {
+	if c.LocalOnly {
+		return false
+	}
+	if c.ReaderReply {
+		return c.ArticleID != nil && !c.Private && c.DirectTo == "" && c.RemotePostID == nil && hasActorIdentity(c.Account) && c.Account.FederationPausedAt == nil
+	}
+	return accountFederates(c.Account)
+}
+
+// Reader replies are signed by the reader but addressed to the article's
+// audience. Keep that audience even if the reader later becomes an author.
+func commentAudience(c *model.Comment, a *model.Article) string {
+	if c.ReaderReply && a != nil && a.AuthorID != nil {
+		return *a.AuthorID
+	}
+	return c.Account.ID
 }
 
 // commentObject describes a local comment as a Note replying to the
@@ -977,7 +1027,8 @@ func commentObject(comment *model.Comment, article *model.Article) (map[string]a
 		return conversationCommentObject(comment)
 	}
 	inReplyTo := articleObjectIDOf(article)
-	cc := []string{actorID(comment.Account.ID) + "/followers"}
+	var replyMention *fediverseMention
+	cc := []string{actorID(commentAudience(comment, article)) + "/followers"}
 	if accountFederates(&article.Author) {
 		cc = append(cc, actorID(article.Author.ID))
 	}
@@ -991,14 +1042,24 @@ func commentObject(comment *model.Comment, article *model.Article) (map[string]a
 			case parent.RemoteID != nil:
 				inReplyTo = *parent.RemoteID
 				cc = append(cc, parent.RemoteAuthorURL)
-			case accountFederates(parent.Account):
+				// A remote server may accept a reply from someone it does
+				// not follow and then drop it unless its user is mentioned.
+				// Keep routing by actor ID even without a cached handle.
+				actor, err := cachedRemoteActor(parent.RemoteAuthorURL)
+				if err != nil {
+					return nil, err
+				}
+				if actor != nil {
+					replyMention = &fediverseMention{actor: parent.RemoteAuthorURL, handle: remoteHandle(actor)}
+				}
+			case commentPublisher(parent):
 				inReplyTo = publishedCommentID(parent, article)
 				cc = append(cc, actorID(parent.Account.ID))
 			}
 		}
 	}
 	object := map[string]any{
-		"id":           publishedCommentID(comment, article),
+		"id": publishedCommentID(comment, article), "replies": publishedCommentID(comment, article) + "/replies",
 		"type":         "Note",
 		"attributedTo": actorID(comment.Account.ID),
 		"inReplyTo":    inReplyTo,
@@ -1008,9 +1069,13 @@ func commentObject(comment *model.Comment, article *model.Article) (map[string]a
 		"to":           []string{activitypub.PublicAudience},
 		"cc":           cc,
 	}
+	if replyMention != nil && replyMention.handle != "" {
+		object["tag"] = []any{replyMention.tag()}
+	}
 	if comment.Markdown {
 		object["source"] = map[string]any{"content": comment.Content, "mediaType": "text/markdown"}
 	}
+	addEmojiTags(object)
 	return object, nil
 }
 
@@ -1035,7 +1100,7 @@ func fediverseComment(writer http.ResponseWriter, httpRequest *http.Request) err
 		if err != nil {
 			return err
 		}
-		if requester == nil || !wantsActivityJSON(httpRequest) {
+		if requester == nil || personalBlock(comment.Account, requester.ID) || !wantsActivityJSON(httpRequest) {
 			return writeStatus(writer, http.StatusNotFound)
 		}
 	}
@@ -1070,6 +1135,12 @@ func publishedNow(objectID string) (bool, error) {
 	var article *model.Article
 	var generation int
 	switch {
+	case strings.HasPrefix(objectID, statusObjectID("")):
+		_, err := statusAvailable(solitudes.System.DB, strings.TrimPrefix(objectID, statusObjectID("")))
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+		return err == nil, err
 	case strings.HasPrefix(objectID, base+"/ap/articles/"):
 		id, g, ok := splitObjectGeneration(strings.TrimPrefix(objectID, base+"/ap/articles/"))
 		if _, err := uuid.Parse(id); !ok || err != nil {

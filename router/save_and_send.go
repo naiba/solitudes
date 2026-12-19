@@ -21,6 +21,7 @@ import (
 // through solitudes.System.DB, which waited for a second connection while
 // the save held one: with the pool in use, it waited forever.
 type outgoingWork struct {
+	withdrawnArticle string
 	// Validate and advance the affected reply generations under the parent lock.
 	checkAncestors   func(*gorm.DB) error
 	moderatedReplies func(*gorm.DB) error
@@ -69,6 +70,11 @@ func (w *outgoingWork) storeIn(tx *gorm.DB) error {
 	}
 	for _, rewrite := range w.promotedNotes {
 		if err := rewrite(tx); err != nil {
+			return err
+		}
+	}
+	if w.withdrawnArticle != "" {
+		if err := expireQuoteGrants(tx, w, "target=?", w.withdrawnArticle); err != nil {
 			return err
 		}
 	}

@@ -1,4 +1,9 @@
 [
+    {"locale": "zh", "key": "manage_emojis", "trans": "自定义表情"},
+    {"locale": "zh", "key": "reader_interaction_limit", "trans": "操作过于频繁，请稍后再试。"},
+    {"locale": "zh", "key": "reader_poll_unavailable", "trans": "无法参与该投票，请检查公开投票链接、截止时间和选项。"},
+    {"locale": "zh", "key": "reader_library", "trans": "通知与收藏"},
+    {"locale": "zh", "key": "import_subscriptions", "trans": "导入订阅"},
     {"locale": "zh", "key": "manage_redirects", "trans": "重定向管理"},
     {"locale": "zh", "key": "revision_title_unavailable", "trans": "标题未记录"},
     {"locale": "zh", "key": "403_title", "trans": "403 无权访问"},

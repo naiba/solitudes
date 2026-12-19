@@ -46,6 +46,7 @@ type preparedDelivery struct {
 	withdrawn                 []string
 	rows                      []model.FediverseDelivery
 	resolveFollowers          bool
+	pollTally                 bool
 	// Non-nil on edits that must reconcile named destinations. An empty
 	// map means this edit adds the first mentions.
 	previousMentions map[string]string
@@ -85,7 +86,7 @@ func prepareDeliveryWithBlocks(accountID string, inboxes []string, activity map[
 	case "Delete":
 		// Sent after the Delete, a Create waiting for a retry brought
 		// the deleted content back.
-		withdrawn = []string{"Create", "Update"}
+		withdrawn = []string{"Create", "Update", "Add", "Remove"}
 	case "Undo":
 		// An Undo is keyed by what the activity it withdraws is about (see
 		// DeliveryKey). Keyed by the withdrawn activity's own id, it went
@@ -159,6 +160,9 @@ func (p *preparedDelivery) storeIn(tx *gorm.DB) error {
 	rows, err := p.currentRows(tx)
 	if err != nil {
 		return err
+	}
+	if p.pollTally {
+		return p.storePollTally(tx, rows)
 	}
 	accountID, kind, objectID, withdrawn, activity := p.accountID, p.kind, p.objectID, p.withdrawn, p.activity
 	if p.replaces != "" {
@@ -285,7 +289,7 @@ func readFollowerInboxes(db *gorm.DB, accountID string, lock bool) ([]string, er
 		locking = " ORDER BY actor_id FOR SHARE"
 	}
 	if err := db.Raw(`SELECT destination FROM (SELECT CASE WHEN `+origin("shared_inbox")+` = `+actorHost+` THEN shared_inbox ELSE inbox END AS destination,created_at FROM fediverse_followers
-        WHERE account_id = ? AND `+origin("inbox")+` = `+actorHost+` AND NOT EXISTS (SELECT 1 FROM fediverse_blocks b WHERE b.kind = ? AND b.target = fediverse_followers.actor_id)
+        WHERE account_id = ? AND NOT pending AND `+origin("inbox")+` = `+actorHost+` AND NOT EXISTS (SELECT 1 FROM fediverse_blocks b WHERE b.kind = ? AND b.target = fediverse_followers.actor_id)
 		`+locking+`) destinations GROUP BY 1 ORDER BY min(created_at)`, accountID, model.FediverseBlockActor).Scan(&inboxes).Error; err != nil {
 		return nil, err
 	}
@@ -391,10 +395,11 @@ func prepareArticleDelivery(article *model.Article, kind string, discover bool) 
 			inboxes = append(inboxes, inbox)
 		}
 		if kind == "Create" {
-			activity = withContext(articleCreateActivity(obj))
+			activity = articleCreateActivity(obj)
 		} else {
 			activity["object"], activity["cc"] = completeArticleObject(article, obj, kind), obj["cc"]
 		}
+		withQuoteContext(activity)
 	}
 	pending := pendingDelivery{accountID: author.ID, inboxes: inboxes, namedInboxes: named, activity: activity}
 	delivery, err := pending.prepare()
@@ -423,7 +428,7 @@ func deliveryArticleObject(article *model.Article, kind string) map[string]any {
 func completeArticleObject(article *model.Article, obj map[string]any, kind string) map[string]any {
 	if kind == "Update" {
 		// Mastodon also needs an explicit edit time within the first minute.
-		obj["updated"] = article.UpdatedAt.UTC().Format(activityEditTime)
+		obj["updated"] = articleActivityTime(article).UTC().Format(activityEditTime)
 		for key, empty := range map[string]any{"name": "", "summary": "", "attachment": []any{}, "image": []any{}, "tag": []any{}} {
 			if _, ok := obj[key]; !ok {
 				obj[key] = empty
@@ -469,10 +474,11 @@ func articleCommentWithdrawals(article *model.Article) ([]*preparedDelivery, err
 	var withdrawals []*preparedDelivery
 	for i := range comments {
 		comment := &comments[i]
-		if !mayWithdraw(comment.Account) {
+		if comment.LocalOnly || !mayWithdraw(comment.Account) {
 			continue
 		}
-		inboxes, err := followerInboxes(comment.Account.ID)
+		audience := commentAudience(comment, article)
+		inboxes, err := followerInboxes(audience)
 		if err != nil {
 			return nil, err
 		}
@@ -497,7 +503,7 @@ func articleCommentWithdrawals(article *model.Article) ([]*preparedDelivery, err
 		// what is still queued about the comment (see preparedDelivery.storeIn).
 		author := actorID(comment.Account.ID)
 		activity := map[string]any{"@context": "https://www.w3.org/ns/activitystreams", "id": newActivityID(comment.Account.ID), "type": "Delete",
-			"actor": author, "to": []string{activitypub.PublicAudience}, "cc": []string{author + "/followers"},
+			"actor": author, "to": []string{activitypub.PublicAudience}, "cc": []string{actorID(audience) + "/followers"},
 			"object": map[string]any{"id": publishedCommentID(comment, article), "type": "Tombstone"}}
 		prepared, err := (&pendingDelivery{accountID: comment.Account.ID, inboxes: inboxes, namedInboxes: named, activity: activity}).prepare()
 		if err != nil {
@@ -602,7 +608,7 @@ func commentActivityOf(comment *model.Comment, article *model.Article, kind stri
 	var inboxes []string
 	// A private reply goes to its named recipients, never to all followers.
 	if !comment.Private {
-		if inboxes, err = followerInboxes(comment.Account.ID); err != nil {
+		if inboxes, err = followerInboxes(commentAudience(comment, article)); err != nil {
 			return nil, err
 		}
 	}
@@ -648,6 +654,9 @@ func commentActivityOf(comment *model.Comment, article *model.Article, kind stri
 	}
 	activity := map[string]any{"@context": "https://www.w3.org/ns/activitystreams", "id": newActivityID(comment.Account.ID),
 		"type": kind, "actor": actorID(comment.Account.ID), "to": object["to"], "cc": object["cc"], "object": object}
+	if object["tag"] != nil && kind != "Delete" {
+		withQuoteContext(activity)
+	}
 	if kind == "Delete" {
 		activity["object"] = map[string]any{"id": publishedCommentID(comment, article), "type": "Tombstone"}
 	}
@@ -666,7 +675,7 @@ func (p *pendingDelivery) prepareWithBlocks(lookup func([]string) (map[string]bo
 	}
 	delivery, err := prepareDeliveryWithBlocks(p.accountID, p.inboxes, p.activity, lookup)
 	if delivery != nil {
-		delivery.resolveFollowers = isFollowerActivity(p.activity, p.accountID)
+		delivery.resolveFollowers = isFollowerActivity(p.activity, broadcastOwner(p.activity, p.accountID))
 		for i := range delivery.rows {
 			row := &delivery.rows[i]
 			row.NamedRecipients = p.recipientsAt(row.Inbox)
@@ -890,6 +899,7 @@ func (r *deliveryRefusals) allowQueuedDelivery(d *model.FediverseDelivery) bool 
 			return false
 		}
 		obj := deliveryArticleObject(article, a.Type())
+		withQuoteContext(a)
 		// An old envelope must not authorize a removed mention on a retry.
 		a["object"], a["cc"] = obj, obj["cc"]
 		// At a shared destination only the addresses still on this copy
@@ -1005,6 +1015,7 @@ type senderState int
 const (
 	senderNone senderState = iota
 	senderPaused
+	senderReader
 	senderFederated
 )
 
@@ -1017,6 +1028,11 @@ func (s senderState) maySend(activity string) bool {
 	switch s {
 	case senderFederated:
 		return true
+	case senderReader:
+		if activity == "Vote" || activity == "Create Note" || activity == "Update Note" {
+			return true
+		}
+		fallthrough
 	case senderPaused:
 		switch strings.SplitN(activity, " ", 2)[0] {
 		case "Delete", "Undo", "Reject":
@@ -1047,6 +1063,9 @@ func (c *passChecks) mayStillSend(accountID string) (senderState, error) {
 		}
 		if isFederated(&account) {
 			return senderFederated, nil
+		}
+		if isReaderActor(&account) {
+			return senderReader, nil
 		}
 		if isSuspendedActor(&account) {
 			return senderPaused, nil
@@ -1091,7 +1110,20 @@ func (c *passChecks) maySend(delivery *model.FediverseDelivery) (bool, error) {
 	if !state.maySend(delivery.Activity) {
 		return false, nil
 	}
+	// A reader's other Notes (including queued messages from an earlier
+	// role) are never authorized. publishedNow rechecks comment eligibility.
+	if state == senderReader && (delivery.Activity == "Create Note" || delivery.Activity == "Update Note") && !strings.HasPrefix(delivery.ObjectID, commentObjectID("")) {
+		return false, nil
+	}
 	switch strings.SplitN(delivery.Activity, " ", 2)[0] {
+	case "Add", "Remove":
+		id, generation, ok := splitObjectGeneration(strings.TrimPrefix(delivery.ObjectID, articleObjectID("")))
+		if !ok || uuid.Validate(id) != nil {
+			return false, nil
+		}
+		var n int64
+		err := solitudes.System.DB.Model(&model.Article{}).Where("id=? AND author_id=? AND visibility='public' AND federation_generation=? AND pinned=?", id, delivery.AccountID, generation, delivery.Activity == "Add").Count(&n).Error
+		return n > 0, err
 	case "Follow", "Like", "Announce":
 		return interactionStillAllowed(delivery)
 	case "Create", "Update":
@@ -1375,7 +1407,7 @@ func (e authorKeyError) Unwrap() error { return e.err }
 // address, the directory choice) sent every follower's server an Update
 // of a profile that had not changed.
 func profileShownChanged(stored, saved *model.Account) bool {
-	return stored.Nickname != saved.Nickname || stored.Bio != saved.Bio || stored.Links != saved.Links ||
+	return stored.ApproveFollowers != saved.ApproveFollowers || stored.MovedTo != saved.MovedTo || !slices.Equal(stored.Aliases, saved.Aliases) || stored.Nickname != saved.Nickname || stored.Bio != saved.Bio || stored.Links != saved.Links ||
 		derefOrEmpty(stored.Username) != derefOrEmpty(saved.Username)
 }
 
@@ -1387,7 +1419,7 @@ func profileShownChanged(stored, saved *model.Account) bool {
 // after they fixed what the server refused.
 func profileUpdateDelivery(account *model.Account) (*preparedDelivery, error) {
 	// Turning off the sender must not preserve an obsolete queued profile.
-	if !accountFederates(account) {
+	if !hasActorIdentity(account) {
 		return nil, nil
 	}
 	replacing := &preparedDelivery{accountID: account.ID, replaces: profileUpdateActivity}
@@ -1419,9 +1451,9 @@ func profileUpdateDelivery(account *model.Account) (*preparedDelivery, error) {
 // save holds it (locked), in what the Update says: sent as prepared, it
 // would tell followers' servers the wrong thing.
 func profileMovedMeanwhile(read, locked *model.Account) bool {
-	return read.Role != locked.Role || (read.DisabledAt == nil) != (locked.DisabledAt == nil) ||
+	return read.ReaderIdentity != locked.ReaderIdentity || (read.EmailVerifiedAt == nil) != (locked.EmailVerifiedAt == nil) || read.Role != locked.Role || (read.DisabledAt == nil) != (locked.DisabledAt == nil) ||
 		(read.FederationPausedAt == nil) != (locked.FederationPausedAt == nil) || derefOrEmpty(read.Username) != derefOrEmpty(locked.Username) ||
-		read.Nickname != locked.Nickname || read.Bio != locked.Bio || read.Links != locked.Links
+		profileShownChanged(read, locked)
 }
 
 // Register a named public copy before releasing it to the network. A parent

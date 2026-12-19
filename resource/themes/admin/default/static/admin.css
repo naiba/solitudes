@@ -374,3 +374,49 @@ tr.is-selected > td { background: color-mix(in srgb, var(--accent-primary-bg) 80
 .remote-posts-filter label { font-size: 13px; }
 .remote-posts-filter input { width: min(100%, 20rem); }
 .comment-reply-target { min-width: 0; overflow-wrap: anywhere; }
+
+/* Quick publishing and the article editor use the same poll fields. */
+.topic-poll-editor { margin: .75rem 0; padding: .8rem 1rem; border: 1px solid var(--border-color); border-radius: 8px; overflow-wrap: anywhere; }
+.topic-poll-editor label { display: inline-flex; flex-wrap: wrap; max-width: 100%; gap: .5rem; align-items: center; cursor: pointer; }
+.topic-poll-editor label select { max-width: 100%; }
+.topic-poll-editor p { font-size: .875rem; color: var(--text-secondary); margin: .5rem 0; }
+/* Vditor sizes icon-only tools at 25px. Keep both poll commands readable on touch screens. */
+.vditor-toolbar .poll-tool .vditor-tooltipped { display: inline-flex; gap: .3rem; align-items: center; padding: 0 .45rem; width: auto; font-size: 13px; white-space: nowrap; }
+.vditor-toolbar .poll-tool .vditor-tooltipped:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+@media (max-width: 767px) {
+  /* Keep the writing area visible when the text buttons wrap onto a new row. */
+  :is(#editSection, #topicContent) .vditor-toolbar__item { padding-inline: 0; }
+  :is(#editSection, #topicContent) .vditor-toolbar__item:not(.poll-tool) > .vditor-tooltipped { width: 34px; }
+  #topicContent.vditor:not(.vditor--fullscreen) { min-height: 250px; }
+}
+.topic-poll-options { display: grid; gap: .5rem; max-height: 42dvh; overflow: auto; padding: 3px; }
+.topic-poll-options > div { display: flex; align-items: center; gap: .5rem; }
+.topic-poll-options input { flex: 1; }
+.topic-poll-options button { width: 2rem; height: 2rem; font-size: 1.25rem; border-radius: 6px; }
+.topic-poll-options button:enabled:hover { background: var(--danger-light); color: var(--danger-strong); }
+.topic-poll-options button:disabled { visibility: hidden; }
+#topicPollDialog [role=alert] { color: var(--danger-strong); opacity: 1; }
+.topic-poll-settings { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.topic-poll-settings select { width: auto; flex: 1 1 auto; }
+.topic-poll-duration { flex: 2 1 auto; display: flex; gap: .5rem; }
+.topic-poll-settings input[type=number] { width: 6rem; }
+#pollReferences form { grid-template-columns: minmax(0, 1fr); }
+.poll-reference-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+.poll-reference-info { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+#pollReferencePagination:not([hidden]) { display: flex; align-items: center; gap: .75rem; font-size: .85rem; }
+#pollReferencePagination button { min-width: 2.5rem; font-size: 1rem; }
+#pollReferencePagination button:disabled { opacity: .4; cursor: default; }
+#pollReferenceChoices { display: grid; gap: .5rem; overflow: auto; overflow-wrap: anywhere; max-height: 41dvh; padding: 2px; }
+#selectedPolls { display: flex; flex-wrap: wrap; gap: .375rem; max-height: 12dvh; overflow: auto; padding: .3rem 2px; }
+#selectedPolls button { display: flex; gap: .4rem; max-width: 100%; border-radius: 6px; padding: .4rem .625rem; background: var(--bg-secondary); font-size: .825rem; }
+#selectedPolls span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#selectedPolls button:hover { background: var(--danger-light); color: var(--danger-strong); }
+@media (max-width: 480px) {
+  :is(#topicPollDialog, #pollReferences) { padding: 16px; }
+  .poll-reference-filters { grid-template-columns: minmax(0, 1fr); }
+  #pollReferenceChoices { max-height: 35dvh; }
+}
+.poll-reference-row { text-align: left; width: 100%; display: flex; align-items: center; gap: .75rem; padding: .75rem; border: 1px solid var(--border-color); border-radius: 8px; }
+.poll-reference-row > span:first-child { flex: 0 0 1.5rem; line-height: 1.5rem; height: 1.5rem; text-align: center; border-radius: 50%; background: var(--bg-accent); font-size: .8rem; }
+.poll-reference-row:hover, .poll-reference-row[aria-pressed=true] { border-color: var(--accent-primary); background: var(--bg-secondary); }
+.poll-reference-row[aria-pressed=true] > span:first-child { color: var(--accent-primary-contrast); background: var(--accent-primary); }

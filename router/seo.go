@@ -27,7 +27,7 @@ func canonicalURLRedirect(writer http.ResponseWriter, httpRequest *http.Request)
 // a literal route precedes a parameter (r/go and static/i). Parameters and file
 // wildcards deliberately remain opaque, including their original escaping.
 var canonicalSystemRoutePatterns = [][]string{
-	{"favicon.ico"}, {"logo.png"}, {"feed", ":format?"},
+	{"favicon.ico"}, {"logo.png"}, {"feed", ":format?"}, {"feed", ":scope", ":format"}, {"feed", ":scope", ":target", ":format"}, {"api", "oembed"}, {"api", "v1", "custom_emojis"}, {"api", "emoji", ":id"}, {"following", "library"}, {"following", "library", "export"},
 	{"posts", ":page?"}, {"books", ":page?"}, {"search"}, {"readers"},
 	{"authorize_interaction"}, {"following"}, {"following", "sources"}, {"following", "posts", ":id"}, {"replies", ":id"},
 	{"users", ":id"}, {"tags", ":tag", ":page?"}, {"tags"},
@@ -42,7 +42,7 @@ var canonicalSystemRoutePatterns = [][]string{
 	{"admin", "audit"}, {"admin", "auth", "providers"},
 	{"admin", "oidc", "clients"}, {"admin", "oidc", "clients", ":id"},
 	{"admin", "publish"}, {"admin", "comments"}, {"admin", "articles"},
-	{"admin", "media"}, {"admin", "settings"}, {"admin", "redirects"}, {"admin", "tags"},
+	{"admin", "emojis"}, {"admin", "emojis", ":id"}, {"admin", "media"}, {"admin", "settings"}, {"admin", "redirects"}, {"admin", "tags"},
 	{"admin", "api", "search-tags"}, {"admin", "api", "search-books"},
 	{"admin", "theme", "preview", ":kind", ":name"},
 }
@@ -117,6 +117,12 @@ func canonicalPath(path string) string {
 				parts[len(parts)-1] = strconv.Itoa(page)
 			}
 			target = "/" + strings.Join(parts, "/")
+		}
+	}
+	// A trailing slash still identifies a tag whose literal name ends in .rss.
+	if len(parts) == 2 && parts[0] == "tags" && !strings.HasSuffix(path, "/") {
+		if _, format := splitFeedExtension(parts[1]); format != "" {
+			list = false
 		}
 	}
 	if list {

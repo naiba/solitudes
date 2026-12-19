@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -39,10 +40,22 @@ func newIdentityTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	// PostgreSQL's uuid_generate_v4() default is not supported by SQLite.
 	// Define equivalent tables for portable handler/transaction tests.
 	for _, ddl := range []string{
-		`CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, nickname TEXT, bio TEXT, username TEXT UNIQUE, links TEXT NOT NULL DEFAULT '', federation_paused_at DATETIME, directory_hidden BOOL NOT NULL DEFAULT FALSE, password_hash TEXT, role TEXT, email_verified_at datetime, pending_email TEXT NOT NULL DEFAULT '', disabled_at datetime, created_at datetime, updated_at datetime)`,
+		`CREATE TABLE accounts (
+			id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, nickname TEXT, bio TEXT, username TEXT UNIQUE,
+			links TEXT NOT NULL DEFAULT '', federation_paused_at DATETIME, directory_hidden BOOL NOT NULL DEFAULT FALSE,
+			quote_policy TEXT NOT NULL DEFAULT 'public', approve_followers BOOL NOT NULL DEFAULT FALSE,
+			muted_actors TEXT, blocked_actors TEXT, followed_tags TEXT, saved_posts TEXT, aliases TEXT, moved_to TEXT,
+			reader_identity BOOL NOT NULL DEFAULT FALSE, previous_usernames TEXT,
+			password_hash TEXT, role TEXT, email_verified_at datetime, pending_email TEXT NOT NULL DEFAULT '',
+			disabled_at datetime, created_at datetime, updated_at datetime)`,
 		`CREATE TABLE login_sessions (id TEXT PRIMARY KEY, account_id TEXT, token_hash TEXT UNIQUE, expires_at datetime, created_at datetime)`,
 		`CREATE TABLE email_actions (id TEXT PRIMARY KEY, account_id TEXT, token_hash TEXT UNIQUE, purpose TEXT, email TEXT NOT NULL DEFAULT '', expires_at datetime, used_at datetime, created_at datetime)`,
 		`CREATE TABLE external_identities (id TEXT PRIMARY KEY, account_id TEXT, provider TEXT, subject TEXT)`,
@@ -71,6 +84,15 @@ func newIdentityTestDB(t *testing.T) *gorm.DB {
 func TestIdentityTablesAccessible(t *testing.T) {
 	db := newIdentityTestDB(t)
 	account := testAccount(t, db, model.RoleUser)
+	account.PreviousUsernames = []string{"first", "second"}
+	if err := db.Model(&account).Update("previous_usernames", account.PreviousUsernames).Error; err != nil {
+		t.Fatal(err)
+	}
+	var reader model.Account
+	if err := db.Take(&reader, "id = ?", account.ID).Error; err != nil || reader.QuotePolicy != "public" ||
+		reader.ApproveFollowers || reader.ReaderIdentity || !slices.Equal(reader.PreviousUsernames, account.PreviousUsernames) {
+		t.Fatalf("identity defaults or handle history lost: %q %v %v %v, %v", reader.QuotePolicy, reader.ApproveFollowers, reader.ReaderIdentity, reader.PreviousUsernames, err)
+	}
 	client := model.OIDCClient{ID: "consent-fixture", Name: "Consent fixture", RedirectURIsJSON: "[]"}
 	if err := db.Create(&client).Error; err != nil {
 		t.Fatal(err)
@@ -310,7 +332,9 @@ func TestDBSessionsAndVerification(t *testing.T) {
 	if _, err := findLoginSession(raw); err == nil {
 		t.Fatal("accepted expired session")
 	}
-	if err := db.Model(&account).Update("email_verified_at", nil).Error; err != nil {
+	// Reverification must preserve the assigned handle. First-time allocation
+	// uses PostgreSQL transaction locks and is covered by the registration tests.
+	if err := db.Model(&account).Updates(map[string]any{"email_verified_at": nil, "username": "reader_existing"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Model(&session).Update("expires_at", time.Now().Add(time.Hour)).Error; err != nil {
@@ -329,11 +353,12 @@ func TestDBSessionsAndVerification(t *testing.T) {
 	if err := verifyAccountEmail(context.Background(), token); err != nil {
 		t.Fatal(err)
 	}
-	if err := verifyAccountEmail(context.Background(), token); err == nil {
-		t.Fatal("reused email token")
+	if err := verifyAccountEmail(context.Background(), token); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("reused email token: %v", err)
 	}
-	if found, err := findLoginSession(raw); err != nil || found.ID != account.ID {
-		t.Fatalf("verified account session: %v, %v", found, err)
+	if found, err := findLoginSession(raw); err != nil || found.ID != account.ID ||
+		!found.ReaderIdentity || found.Username == nil || *found.Username != "reader_existing" {
+		t.Fatalf("verification lost the existing reader identity: %v", err)
 	}
 }
 
@@ -343,8 +368,9 @@ func TestUpstreamIdentityCannotSilentlyTakeOverEmail(t *testing.T) {
 	owner := testAccount(t, db, model.RoleUser)
 	attempt := &model.OAuthAttempt{Provider: "github"}
 	identity := upstreamIdentity{Subject: "12345", Email: owner.Email, Name: "Imposter", Verified: true}
-	if _, err := findOrLinkExternalIdentity(attempt, identity, nil); err == nil {
-		t.Fatal("external identity with matching email silently took over an existing account")
+	var conflict *httpError
+	if _, err := findOrLinkExternalIdentity(attempt, identity, nil); !errors.As(err, &conflict) || conflict.Code != http.StatusConflict {
+		t.Fatalf("external identity claiming a registered email: want conflict, got %v", err)
 	}
 	var count int64
 	if err := db.Model(&model.ExternalIdentity{}).Count(&count).Error; err != nil || count != 0 {

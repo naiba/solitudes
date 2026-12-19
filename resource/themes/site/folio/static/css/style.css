@@ -825,8 +825,7 @@ blockquote.pullquote {
   border-color: var(--accent);
 }
 
-.comment-form input::placeholder,
-.comment-form textarea::placeholder {
+.comment-form input::placeholder {
   color: #6b6560;
 }
 
@@ -866,8 +865,9 @@ blockquote.pullquote {
   min-height: 0;
 }
 
-.comment-form [aria-invalid="true"] {
-  border-color: #b91c1c;
+.comment-form .comment-editor:has([aria-invalid="true"]) {
+  --editor-border: #b91c1c;
+  --editor-focus: #b91c1c;
 }
 
 /* The reply note is a ruled aside, and cancelling is a quiet text control.

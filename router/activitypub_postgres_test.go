@@ -109,7 +109,7 @@ type fediverseTestSite struct {
 func newFediverseTestSite(t *testing.T) *fediverseTestSite {
 	t.Helper()
 	db := newWebmentionTestSite(t)
-	if err := db.AutoMigrate(&model.ActorKey{}, &model.FediverseFollower{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{}, &model.OutgoingWebmention{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{}); err != nil {
+	if err := db.AutoMigrate(&model.ActorKey{}, &model.FediverseFollower{}, &model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.TopicVote{}, &model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{}, &model.OutgoingWebmention{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{}); err != nil {
 		t.Fatal(err)
 	}
 	previousClient := newFediverseClient
@@ -135,6 +135,8 @@ func newFediverseTestSite(t *testing.T) *fediverseTestSite {
 	site.app.Get("/.well-known/webfinger", webfinger)
 	site.app.Get("/ap/users/:id", fediverseActor)
 	site.app.Get("/ap/articles/:id", fediverseArticle)
+	site.app.Get("/ap/statuses/:id", fediverseStatus)
+	site.app.Get("/ap/quote-authorizations/:id", quoteAuthorization)
 	site.app.Get("/ap/comments/:id", fediverseComment)
 	site.app.Post("/ap/users/:id/inbox", fediverseInbox)
 	site.app.Post("/inbox", fediverseInbox)
@@ -443,9 +445,9 @@ func TestPostgresFediverseRepliesBecomeCommentsAndFollowTheirOrigin(t *testing.T
 	}
 }
 
-// Readers' comments stay on the site; an author's comments are fediverse
-// posts.
-func TestPostgresFediverseOnlyAuthorsCommentsAreFederated(t *testing.T) {
+// An unverified reader cannot publish as a federated actor. After a
+// promotion, a new author reply can reach a remote parent.
+func TestPostgresFediverseUnverifiedReaderCannotPublish(t *testing.T) {
 	site := newFediverseTestSite(t)
 	remote := newFakeFediverseServer(t)
 	remoteID := remote.server.URL + "/notes/9"
@@ -459,27 +461,41 @@ func TestPostgresFediverseOnlyAuthorsCommentsAreFederated(t *testing.T) {
 	}
 	reply := model.Comment{Nickname: "Morgan", Content: "First line\n\nAn <answer>", Version: 1, ArticleID: &site.post.ID,
 		AccountID: &site.reader.ID, ReplyTo: &parent.ID}
-	site.db.Omit("Account").Create(&reply)
+	if err := site.db.Omit("Account").Create(&reply).Error; err != nil {
+		t.Fatal(err)
+	}
 
-	federateComment(reply.ID, "Create")
+	if err := federateComment(reply.ID, "Create"); err != nil {
+		t.Fatal(err)
+	}
 	deliverDueActivities()
 	if len(remote.deliveries()) != 0 {
-		t.Fatal("a reader's comment was published")
+		t.Fatal("an unverified reader's comment was published")
 	}
 	if status, _, _ := site.get(t, "/ap/comments/"+reply.ID, activitypub.ContentType); status != http.StatusNotFound {
-		t.Fatalf("a reader's comment is a fediverse object: %d", status)
+		t.Fatalf("an unverified reader's comment is a fediverse object: %d", status)
 	}
 
 	if err := site.db.Model(&site.reader).Update("role", model.RoleEditor).Error; err != nil {
 		t.Fatal(err)
 	}
-	federateComment(reply.ID, "Create")
+	reply = model.Comment{Nickname: "Morgan", Content: "First line\n\nAn <answer>", Version: 1, ArticleID: &site.post.ID,
+		AccountID: &site.reader.ID, ReplyTo: &parent.ID}
+	if err := site.db.Omit("Account").Create(&reply).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := federateComment(reply.ID, "Create"); err != nil {
+		t.Fatal(err)
+	}
 	deliverDueActivities()
 	deliveries := remote.deliveries()
 	if len(deliveries) != 1 {
 		t.Fatalf("deliveries %d", len(deliveries))
 	}
 	object := deliveries[0].Embedded("object")
+	if tags := activitypub.IDs(object["tag"]); len(tags) != 1 || tags[0] != remote.actorID() {
+		t.Errorf("reply must mention its remote parent author: %v", object["tag"])
+	}
 	if deliveries[0].Type() != "Create" || object.String("inReplyTo") != remoteID || object.String("attributedTo") != actorID(site.reader.ID) ||
 		object.String("content") != "<p>First line</p><p>An &lt;answer&gt;</p>" || remote.received[0].URL.Path != "/users/alice/inbox" {
 		t.Fatalf("reply delivery: %+v", deliveries[0])

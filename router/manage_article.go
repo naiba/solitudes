@@ -276,6 +276,7 @@ func articleChangeWork(before model.Article, after *model.Article, deleted bool)
 		withdrawn = &gone
 	}
 	if withdrawn != nil {
+		work.withdrawnArticle = articleObjectIDOf(withdrawn)
 		comments, err := articleCommentWithdrawals(withdrawn)
 		if err != nil {
 			return nil, err
@@ -314,6 +315,11 @@ func articleChangeWork(before model.Article, after *model.Article, deleted bool)
 }
 
 type publishArticle struct {
+	PollChoices    string                  `form:"poll_choices"`
+	PollDuration   string                  `form:"poll_duration"`
+	PollUnit       string                  `form:"poll_unit"`
+	PollMultiple   bool                    `form:"poll_multiple"`
+	ClosePoll      bool                    `form:"close_poll"`
 	ID             string                  `form:"id"`
 	Title          string                  `form:"title"`
 	Slug           string                  `form:"slug"`
@@ -380,6 +386,14 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 		Version:        1,
 	}
 
+	// Reject tags that cannot be stored or opened through the tag archive
+	// before preparing any delivery or saving a revision.
+	newArticle.ParseTags()
+	for _, tag := range newArticle.Tags {
+		if !validTagParam(tag) {
+			return newHTTPError(http.StatusBadRequest, "invalid tag name")
+		}
+	}
 	if newArticle.IsTopic() {
 		if len(newArticle.Slug) == 0 {
 			newArticle.Slug = time.Now().Format("20060102150405")
@@ -418,6 +432,7 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 			return newHTTPError(http.StatusForbidden)
 		}
 		newArticle.AuthorID = originalArticle.AuthorID
+		newArticle.Pinned = originalArticle.Pinned && federatesAsArticle(newArticle)
 	}
 	if !account.Role.IsAdmin() && !editorContentAllowed(originalArticle.Content, newArticle.Content) {
 		requestValue(httpRequest, "audit_reason", "privileged_markdown_rejected")
@@ -432,12 +447,38 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 	// time now, as the activities name them; leaving the public, the
 	// article takes the next generation (see below).
 	if newArticle.ID == "" {
-		now := time.Now()
+		// Base JSON poll deadlines on the same microsecond that PostgreSQL
+		// will store in created_at, including for a five-minute poll.
+		now := time.Now().Truncate(time.Microsecond)
 		newArticle.ID, newArticle.CreatedAt, newArticle.UpdatedAt = uuid.NewString(), now, now
 	}
 	// Prepare and persist one revision at PostgreSQL precision. GORM's
 	// later automatic timestamp could make a GET newer than the Update.
 	newArticle.UpdatedAt = newArticle.UpdatedAt.Truncate(time.Microsecond)
+	// Vote names are the protocol identifiers. Editing or reordering the
+	// choices would reassign votes and late replies to different answers.
+	newArticle.TopicPoll = originalArticle.TopicPoll
+	if newArticle.TopicPoll != nil && (!newArticle.IsTopic() || newArticle.TemplateID != solitudes.ArticleTemplateID || newArticle.IsBook || newArticle.BookRefer != nil) {
+		return newHTTPError(400, "a poll must keep its Topic tag and article template")
+	}
+	if choices := strings.TrimSpace(pa.PollChoices); choices != "" || pa.PollMultiple || pa.PollDuration != "" || pa.PollUnit != "" {
+		if originalArticle.ID != "" || !newArticle.IsTopic() || !federatesAsArticle(newArticle) || newArticle.IsBook || newArticle.BookRefer != nil {
+			return newHTTPError(400, "polls can only be added to new public short posts")
+		}
+		newArticle.TopicPoll, err = newPoll(choices, pa.PollDuration, pa.PollUnit, pa.PollMultiple, newArticle.CreatedAt)
+		if err != nil {
+			return err
+		}
+	}
+	if pa.ClosePoll {
+		if originalArticle.TopicPoll == nil || originalArticle.TopicPoll.EndsAt != nil {
+			return newHTTPError(400, "only an existing open-ended poll can be closed")
+		}
+		// Leave the previous revision unchanged while preparing its Update.
+		closed := *originalArticle.TopicPoll
+		closed.EndsAt = &newArticle.UpdatedAt
+		newArticle.TopicPoll = &closed
+	}
 	planned := *newArticle
 	// Prepared as saving prepares it: without its tags, parsed only when
 	// the article was saved, a Create went out without hashtags and an
@@ -485,6 +526,17 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 			}
 			if !mayEditArticle(account, &originalArticle) {
 				return newHTTPError(http.StatusForbidden)
+			}
+			// A ballot may commit while an edit is preparing deliveries.
+			// Keep the locked tally even when the body is saved as a new revision.
+			if pa.ClosePoll {
+				// Votes do not advance the article's updated_at. Never send a
+				// final tally prepared before a concurrent ballot committed.
+				if originalArticle.TopicPoll == nil || !originalArticle.TopicPoll.LastVote.Equal(newArticle.TopicPoll.LastVote) {
+					return errArticleChangedMeanwhile
+				}
+			} else {
+				newArticle.TopicPoll = originalArticle.TopicPoll
 			}
 			newArticle.Version = originalArticle.Version
 			if pa.NewVersion == 1 {

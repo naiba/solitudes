@@ -54,9 +54,16 @@ jobs:
           bunx playwright install --with-deps chromium
       - name: Typecheck browser tests
         run: e2e/node_modules/.bin/tsc --noEmit -p e2e/tsconfig.json
+      - name: Comment formatting and selection handling
+        working-directory: e2e
+        run: bun test ./comment-format.test.ts
+      - name: Comment toolbar, live previews and site emoji in Chromium
+        run: go test -p 2 -tags 'e2e postgres_test' ./router -run '^TestBrowserInstanceEmoji$' -count=1 -v -timeout 9m
       - name: Article image viewer, redirect management and leaving-site page interactions
         working-directory: e2e
         run: bunx playwright test recipient-picker.spec.ts article-images.spec.ts redirect-management.spec.ts site-redirect.spec.ts
+      - name: Publish, embed and vote on polls in Chromium
+        run: go test -p 2 -tags 'e2e postgres_test' ./router -run '^TestBrowserPollPublishing$' -count=1 -v -timeout 4m
       - name: Site-theme and default-admin Chromium browser matrix
         run: go test -p 2 -tags 'e2e postgres_test' ./router -run TestBrowserThemeMatrix -count=1 -v -timeout 20m
       - name: Upload browser failure diagnostics

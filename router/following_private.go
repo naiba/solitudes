@@ -39,7 +39,7 @@ func privatePostCondition(alias string) string {
 // account is a placeholder or the account column of the joined subscription.
 func privatePostFor(alias, account string) string {
 	return "(" + alias + ".visibility NOT IN ('" + model.AudienceFollowers + "', '" + model.AudienceDirect + "')" +
-		" OR EXISTS (SELECT 1 FROM remote_post_recipients x WHERE x.post_id = " + alias + ".id AND x.account_id = " + account + " AND NOT x.held_as_spam))"
+		" OR EXISTS (SELECT 1 FROM remote_post_recipients x WHERE x.post_id = " + alias + ".id AND x.account_id = " + account + " AND NOT x.public_mention AND NOT x.held_as_spam))"
 }
 
 // privateCommentCondition keeps comments everyone may see and the
@@ -117,7 +117,7 @@ func privateRecipients(db *gorm.DB, object activitypub.Object, sender *model.Rem
 	}
 	if len(named) > 0 {
 		var accounts []model.Account
-		if err := db.Where("id IN ?", named).Find(&accounts).Error; err != nil {
+		if err := db.Where("id IN ? AND NOT coalesce(?=ANY(blocked_actors),false)", named, sender.ID).Find(&accounts).Error; err != nil {
 			return nil, err
 		}
 		for i := range accounts {
@@ -129,7 +129,7 @@ func privateRecipients(db *gorm.DB, object activitypub.Object, sender *model.Rem
 	if addressesFollowers(object, sender) {
 		var followers []string
 		if err := db.Table("followed_sources AS f").Where("f.target = ? AND f.kind = ? AND f.state = ?", sender.ID, model.FollowKindFediverse, model.FollowStateActive).
-			Where(activeFollowerCondition).Pluck("f.account_id", &followers).Error; err != nil {
+			Where(activeFollowerCondition).Where("NOT EXISTS(SELECT 1 FROM accounts b WHERE b.id=f.account_id AND ?=ANY(b.blocked_actors))", sender.ID).Pluck("f.account_id", &followers).Error; err != nil {
 			return nil, err
 		}
 		for _, id := range followers {
@@ -323,6 +323,15 @@ func storePrivateNote(ctx context.Context, activity activitypub.Object, sender *
 		blocks, err := lockRecipientBlocks(tx)
 		if err != nil || blocks.actor(sender.ID) {
 			return err
+		}
+		allowed, err := lockIncomingRecipients(tx, ids, sender.ID)
+		if err != nil || len(allowed) == 0 {
+			return err
+		}
+		for id := range recipients {
+			if !allowed[id] {
+				delete(recipients, id)
+			}
 		}
 		var current model.RemotePost
 		// An Update closes the initial, possibly multi-batch delivery.

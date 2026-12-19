@@ -7,6 +7,41 @@ import (
 	"golang.org/x/net/html"
 )
 
+// A Markdown pattern in a code sample or a comment isn't an image.
+// Read the same rendered src as a browser, excluding captions and keeping
+// reference links, balanced parentheses and inline HTML in document order.
+func mdFirstImage(markdown string) string {
+	if !strings.Contains(markdown, "![") && !strings.Contains(markdown, "<") {
+		return ""
+	}
+	return firstRenderedImage(mdRender("", markdown))
+}
+
+func firstRenderedImage(rendered string) string {
+	tokens := html.NewTokenizer(strings.NewReader(rendered))
+	for {
+		switch tokens.Next() {
+		case html.ErrorToken:
+			return ""
+		case html.StartTagToken, html.SelfClosingTagToken:
+			name, more := tokens.TagName()
+			if string(name) != "img" {
+				continue
+			}
+			for more {
+				key, value, next := tokens.TagAttr()
+				if string(key) == "src" {
+					if src := strings.TrimSpace(string(value)); src != "" {
+						return src
+					}
+					break
+				}
+				more = next
+			}
+		}
+	}
+}
+
 // articleMarkdown enhances standalone images only; comments, feeds and inline
 // icons retain the regular Markdown renderer and links keep their destinations.
 func articleMarkdown(id, raw string) string {

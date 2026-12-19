@@ -161,6 +161,15 @@ func verifyAccountEmail(ctx context.Context, raw string) error {
 		default:
 			return gorm.ErrRecordNotFound
 		}
+		// Assign once, at first verification. Changing an email must never
+		// rotate an existing handle or reactivate a suspended publisher.
+		if account.Role == model.RoleUser && account.EmailVerifiedAt == nil && account.FederationPausedAt == nil {
+			name, err := model.ReaderHandle(tx, &account)
+			if err != nil {
+				return err
+			}
+			updates["username"], updates["reader_identity"] = name, true
+		}
 		if err := tx.Model(&account).Updates(updates).Error; err != nil {
 			return err
 		}

@@ -26,6 +26,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"os"
@@ -327,12 +328,24 @@ func eventually(t *testing.T, what string, check func() bool) {
 	t.Fatalf("timed out: %s", what)
 }
 
+type gtsPoll struct {
+	ExpiresAt *string `json:"expires_at"`
+	Expired   bool    `json:"expired"`
+	ID        string  `json:"id"`
+	Multiple  bool    `json:"multiple"`
+	Options   []struct {
+		Title string `json:"title"`
+		Votes int    `json:"votes_count"`
+	} `json:"options"`
+}
+
 type gtsStatus struct {
-	ID         string `json:"id"`
-	Visibility string `json:"visibility"`
-	URI        string `json:"uri"`
-	URL        string `json:"url"`
-	Content    string `json:"content"`
+	Poll       *gtsPoll `json:"poll"`
+	ID         string   `json:"id"`
+	Visibility string   `json:"visibility"`
+	URI        string   `json:"uri"`
+	URL        string   `json:"url"`
+	Content    string   `json:"content"`
 	Account    struct {
 		Acct string `json:"acct"`
 	} `json:"account"`
@@ -345,7 +358,7 @@ func TestFediverseInteropWithGoToSocial(t *testing.T) {
 
 	site := newFediverseTestSite(t)
 	// The outbound follow reserves quota before contacting GoToSocial.
-	if err := site.db.AutoMigrate(&model.OutgoingCharge{}); err != nil {
+	if err := site.db.AutoMigrate(&model.OutgoingCharge{}, &model.LoginSession{}); err != nil {
 		t.Fatal(err)
 	}
 	solitudes.System.Config().Site.Domain = interopBlogHost
@@ -485,6 +498,97 @@ func TestFediverseInteropWithGoToSocial(t *testing.T) {
 		return true
 	})
 
+	// An actual client sees the options, sends one private Note per choice
+	// and receives the aggregate Update after a local reader votes too.
+	// The fifth option and absent deadline exceed Mastodon's local composer limits.
+	poll, err := newPoll("Tea\nCoffee\nJuice\nMilk\nWater", "", "unlimited", true, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	question := model.Article{Title: "Drinks", Slug: "drinks", Content: "What would you like?", TemplateID: solitudes.ArticleTemplateID, Version: 1, Visibility: model.VisibilityPublic, AuthorID: &site.author.ID, RawTags: "Topic", TopicPoll: poll}
+	if err := site.db.Create(&question).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := federateArticle(&question, "Create"); err != nil {
+		t.Fatal(err)
+	}
+	var pollID string
+	eventually(t, "public poll reaches GoToSocial", func() bool {
+		var found map[string][]gtsStatus
+		gts.getJSON(t, "/api/v2/search?"+url.Values{"q": {articleObjectIDOf(&question)}, "resolve": {"false"}, "type": {"statuses"}}.Encode(), &found)
+		if len(found["statuses"]) != 1 {
+			return false
+		}
+		p := found["statuses"][0].Poll
+		if p == nil || p.ID == "" || !p.Multiple || len(p.Options) != 5 || p.Options[0].Title != "Tea" || p.Options[4].Title != "Water" || p.ExpiresAt != nil || p.Expired {
+			t.Fatalf("poll on GoToSocial: %+v", p)
+		}
+		pollID = p.ID
+		return true
+	})
+	gts.postForm(t, "/api/v1/polls/"+pollID+"/votes", url.Values{"choices[]": {"0", "4"}}, nil)
+	eventually(t, "GoToSocial ballot counts once for two choices", func() bool {
+		var post model.Article
+		if err := site.db.Take(&post, "id=?", question.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		return post.TopicPoll.Voters == 1 && post.TopicPoll.Counts[0] == 1 && post.TopicPoll.Counts[4] == 1
+	})
+	if err := site.db.Model(&site.reader).Update("email_verified_at", time.Now()).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (topicBallot{id: question.ID, choices: []string{"Tea"}, accountID: site.reader.ID}).submit(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "GoToSocial receives the tally including the local ballot", func() bool {
+		var tally gtsPoll
+		return gts.getJSON(t, "/api/v1/polls/"+pollID, &tally) == http.StatusOK && len(tally.Options) == 5 && tally.Options[0].Votes == 2 && tally.Options[4].Votes == 1
+	})
+
+	// A reader can open a permalink and vote without following Alice.
+	if err := model.InitializeReaderIdentities(site.db); err != nil {
+		t.Fatal(err)
+	}
+	var reader model.Account
+	if err := site.db.Take(&reader, "id=?", site.reader.ID).Error; err != nil || !isReaderActor(&reader) || isFederated(&reader) {
+		t.Fatalf("expected restricted reader identity: %v", err)
+	}
+	var colours gtsStatus
+	gts.postForm(t, "/api/v1/statuses", url.Values{"status": {"Pick a colour"}, "visibility": {"public"}, "poll[options][]": {"Blue", "Green"}, "poll[expires_in]": {"3600"}}, &colours)
+	if colours.Poll == nil || colours.URL == "" {
+		t.Fatalf("missing public poll: %+v", colours)
+	}
+	const readerToken = "reader-session"
+	if err := site.db.Create(&model.LoginSession{AccountID: reader.ID, TokenHash: secretHash(readerToken), ExpiresAt: time.Now().Add(time.Hour)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	pages := newTestRouter()
+	pages.Use(auth, csrfGuard)
+	pages.Post("/account/poll", requireAccount, openReaderPoll)
+	pages.Post("/following/library", requireAccount, updateLibrary)
+	submitReaderForm := func(path string, form url.Values) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, publicBaseURL()+path, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", publicBaseURL())
+		req.AddCookie(&http.Cookie{Name: solitudes.AuthCookie, Value: readerToken})
+		result := httptest.NewRecorder()
+		pages.ServeHTTP(result, req)
+		if result.Code != http.StatusSeeOther {
+			t.Fatalf("reader %s: %d %s", path, result.Code, result.Body.String())
+		}
+		return result.Header().Get("Location")
+	}
+	location, err := url.Parse(submitReaderForm("/account/poll", url.Values{"url": {colours.URL}}))
+	if err != nil || location.Query().Get("poll") == "" {
+		t.Fatalf("poll redirect %v: %v", location, err)
+	}
+	submitReaderForm("/following/library", url.Values{"action": {"vote"}, "id": {location.Query().Get("poll")}, "choice": {"Green"}})
+	eventually(t, "GoToSocial counts the reader's ballot", func() bool {
+		var tally gtsPoll
+		return gts.getJSON(t, "/api/v1/polls/"+colours.Poll.ID, &tally) == http.StatusOK && len(tally.Options) == 2 && tally.Options[0].Votes == 0 && tally.Options[1].Votes == 1
+	})
+
 	// Alice's public reply becomes a comment.
 	var reply gtsStatus
 	gts.postForm(t, "/api/v1/statuses", url.Values{"status": {"@ada@" + interopBlogHost + " Thanks for writing this."},
@@ -529,6 +633,28 @@ func TestFediverseInteropWithGoToSocial(t *testing.T) {
 		gts.getJSON(t, "/api/v1/statuses/"+reply.ID+"/context", &context)
 		for _, status := range context.Descendants {
 			if strings.Contains(status.Content, "Glad it helped.") && status.Account.Acct == "ada@"+interopBlogHost {
+				return true
+			}
+		}
+		return false
+	})
+
+	// A reader signs a reply as themselves, even when the article author
+	// has already replied in the same thread.
+	readerReply := model.Comment{ReaderReply: true, Nickname: reader.Nickname, Content: "I enjoyed this too.", Version: 1, ArticleID: &site.post.ID, AccountID: &reader.ID, ReplyTo: &remoteComment.ID}
+	if err := site.db.Omit("Account").Create(&readerReply).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := federateComment(readerReply.ID, "Create"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the reader's comment appears under Alice's reply", func() bool {
+		var thread struct {
+			Descendants []gtsStatus `json:"descendants"`
+		}
+		gts.getJSON(t, "/api/v1/statuses/"+reply.ID+"/context", &thread)
+		for _, status := range thread.Descendants {
+			if strings.Contains(status.Content, readerReply.Content) && status.Account.Acct == "morgan@"+interopBlogHost {
 				return true
 			}
 		}

@@ -83,6 +83,7 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 				}
 				if name == "article" {
 					binding["OgType"] = "article"
+					data["preview_content"] = story.ContentFor(nil, nil)
 				}
 				var output bytes.Buffer
 				if err := engine.Render(&output, "site/"+name, binding); err != nil {

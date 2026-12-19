@@ -36,12 +36,10 @@
     {{if .Data.article}}<link rel="alternate" type="text/markdown" href="{{articleMarkdownURL .Data.article}}">{{end}}{{end}}
     <meta name="description" content="{{.Desc}}">
     <meta name="keywords" content="{{.Keywords}}">
-    <link rel="alternate" type="application/rss+xml" title="{{.Conf.Site.SpaceName}} » Feed"
-        href="https://{{.Conf.Site.Domain}}/feed/rss">
-    <link rel="alternate" type="application/atom+xml" title="{{.Conf.Site.SpaceName}} » Feed"
-        href="https://{{.Conf.Site.Domain}}/feed/atom">
-    <link rel="alternate" type="application/json" title="{{.Conf.Site.SpaceName}} » Feed"
-        href="https://{{.Conf.Site.Domain}}/feed/json">
+    {{range .Data.subscription_links}}<link rel="alternate" type="{{.Media}}" title="{{.Title}}" href="{{.URL}}">
+    {{end}}{{with .Data.activity_url}}<link rel="alternate" type="application/activity+json" href="{{.}}">{{end}}
+    {{with .Data.fediverse_creator}}<meta name="fediverse:creator" content="{{.}}">{{end}}
+    {{with .Data.oembed_url}}<link rel="alternate" type="application/json+oembed" href="{{.}}">{{end}}
     {{if .CanonicalPath}}<link rel="canonical" href="https://{{.Conf.Site.Domain}}{{.CanonicalPath}}">{{else if not .Noindex}}<link rel="canonical" href="https://{{.Conf.Site.Domain}}{{.Path}}">{{end}}
     <meta name="author" content="{{if .Data.article.Author.Nickname}}{{.Data.article.Author.Nickname}}{{else if .Data.profile.Nickname}}{{.Data.profile.Nickname}}{{else}}{{.Conf.Site.SpaceName}}{{end}}">
     <meta property="og:title" content="{{.Title}}">
@@ -50,7 +48,7 @@
     <meta property="og:url" content="https://{{.Conf.Site.Domain}}{{if .CanonicalPath}}{{.CanonicalPath}}{{else}}{{.Path}}{{end}}">
     <meta property="og:type" content="{{.OgType}}">
     <meta property="og:site_name" content="{{.Conf.Site.SpaceName}}">
-    {{if eq .OgType "article"}}<meta property="og:image" content="{{firstImage .Data.article.Content (printf "https://%s/logo.png" .Conf.Site.Domain)}}">
+    {{if eq .OgType "article"}}<meta property="og:image" content="{{firstImage .Data.preview_content (printf "https://%s/logo.png" .Conf.Site.Domain)}}">
     {{else}}<meta property="og:image" content="https://{{.Conf.Site.Domain}}/logo.png">{{end}}
     {{if eq .OgType "article"}}
     <meta property="article:published_time" content="{{iso8601 .Data.article.CreatedAt}}">
@@ -61,16 +59,19 @@
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="{{.Title}}">
     <meta name="twitter:description" content="{{.Desc}}">
-    {{if eq .OgType "article"}}<meta name="twitter:image" content="{{firstImage .Data.article.Content (printf "https://%s/logo.png" .Conf.Site.Domain)}}">
+    {{if eq .OgType "article"}}<meta name="twitter:image" content="{{firstImage .Data.preview_content (printf "https://%s/logo.png" .Conf.Site.Domain)}}">
     {{else}}<meta name="twitter:image" content="https://{{.Conf.Site.Domain}}/logo.png">{{end}}
     <link rel="stylesheet" href="/static/site/cactus/css/reading.css?v=classic-layout">
     <link rel="stylesheet" href="/static/site/cactus/css/layout.css?v=classic-layout">
-    <link rel="stylesheet" href="/static/site/cactus/css/community.css?v=reader-avatars">
+    <link rel="stylesheet" href="/static/site/cactus/css/community.css?v=topic-polls">
     <link rel="stylesheet" href="/static/site/cactus/css/signature.css?v=classic-layout">
     {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/cactus/css/compare.css?v=2.3.0">{{end}}
     {{/* Other sites discover where to send replies (W3C Webmention). The
          article handler also sends this as an HTTP Link header. */}}
     {{if .Data.webmention_endpoint}}<link rel="webmention" href="{{.Data.webmention_endpoint}}">{{end}}
+    {{if or .Data.profile .Data.federated}}<link rel="stylesheet" href="/static/site/cactus/css/library.css?v=poll-duration">{{end}}
+    <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
+    <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
 </head>
 
 <body class="max-width mx-auto px3 ltr">

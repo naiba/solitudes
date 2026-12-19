@@ -19,7 +19,7 @@ const maxShortPostImages = 4
 // post and means nothing to other servers.
 const shortPostTag = "Topic"
 
-// shortPostObject describes a short post as a Note. Mastodon shows a Note
+// shortPostObject describes a short post as a Note or a Question. Mastodon shows a Note
 // whole but turns an Article into its title, summary and a link, and the
 // title of a short post is often only a timestamp. Its pictures become
 // attachments, as servers drop images inside a post's text.
@@ -27,19 +27,22 @@ func shortPostObject(article *model.Article, content string) map[string]any {
 	author := actorID(*article.AuthorID)
 	body, images := shortPostBody(federatedArticleHTML(article, content))
 	object := map[string]any{
-		"id":           articleObjectIDOf(article),
+		"id": articleObjectIDOf(article), "replies": articleObjectIDOf(article) + "/replies",
 		"type":         "Note",
 		"attributedTo": author,
 		"content":      body,
 		"mediaType":    "text/html",
 		"url":          publicBaseURL() + articlePathOf(article),
-		"published":    article.CreatedAt.UTC().Format(time.RFC3339),
+		"published":    article.CreatedAt.UTC().Format(time.RFC3339Nano),
 		"to":           []string{activitypub.PublicAudience},
 		"cc":           []string{author + "/followers"},
 	}
 	// A fetch must carry the same revision as an Update, even in the first second.
-	if article.UpdatedAt.After(article.CreatedAt) {
-		object["updated"] = article.UpdatedAt.UTC().Format(activityEditTime)
+	if article.TopicPoll != nil {
+		addPollToObject(object, article.TopicPoll)
+	}
+	if edited := articleActivityTime(article); edited.After(article.CreatedAt) {
+		object["updated"] = edited.UTC().Format(activityEditTime)
 	}
 	if tags := articleHashtags(article, shortPostTag); tags != nil {
 		object["tag"] = tags
