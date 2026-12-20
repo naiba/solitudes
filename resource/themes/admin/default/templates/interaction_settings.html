@@ -1,0 +1,39 @@
+{{define "admin/interaction_settings"}}
+{{template "admin/header" .}}
+<div id="main-content" class="following-page reader-library">
+  <header class="account-subheading">
+    <a href="/account">← {{.Tr.T "my_account"}}</a>
+    <h1 class="page-title">{{.Tr.T "interaction_settings"}}</h1>
+  </header>
+  <section id="followers">
+    <h2>{{.Tr.T "follow_requests"}}</h2>
+    <form method="post" action="/following/library"><label><input type="checkbox" value="1" name="manual" {{if .Account.ApproveFollowers}}checked{{end}}> {{.Tr.T "approval_required"}}</label><button name="action" value="approval">{{.Tr.T "save_changes"}}</button></form>
+  </section>
+  <section id="quotes">
+    <h2>{{.Tr.T "quote_permissions"}}</h2>
+    <form method="post" action="/following/library">
+      <span class="library-select">
+        <select name="id" aria-label="{{.Tr.T "quote_permissions"}}">
+          <option value="public"{{if eq .Account.QuotePolicy "public"}} selected{{end}}>{{.Tr.T "quotes_public"}}</option>
+          <option value="followers"{{if eq .Account.QuotePolicy "followers"}} selected{{end}}>{{.Tr.T "quotes_followers"}}</option>
+          <option value="manual"{{if eq .Account.QuotePolicy "manual"}} selected{{end}}>{{.Tr.T "quotes_manual"}}</option>
+          <option value="none"{{if eq .Account.QuotePolicy "none"}} selected{{end}}>{{.Tr.T "quotes_none"}}</option>
+        </select>
+      </span>
+      <button name="action" value="quote_policy">{{.Tr.T "save_changes"}}</button>
+    </form>
+  </section>
+  <section id="moderation">
+    <h2>{{.Tr.T "reader_preferences"}}</h2>
+    <form method="post" action="/following/library"><input type="url" name="id" required aria-label="ActivityPub actor URL" placeholder="https://example.org/users/name"><button name="action" value="mute">{{.Tr.T "reader_mute"}}</button><button name="action" value="block">{{.Tr.T "reader_block"}}</button></form>
+    {{range .Account.MutedActors}}<form method="post" action="/following/library"><input type="hidden" name="id" value="{{.}}">{{.}} <button name="action" value="unmute">{{$.Tr.T "reader_unmute"}}</button></form>{{end}}
+    {{range .Account.BlockedActors}}<form method="post" action="/following/library"><input type="hidden" name="id" value="{{.}}">{{.}} <button name="action" value="unblock">{{$.Tr.T "reader_unblock"}}</button></form>{{end}}
+  </section>
+  <details id="migration"{{if or .Account.Aliases .Account.MovedTo}} open{{end}}><summary>{{.Tr.T "account_move"}}</summary>
+    <form method="post" action="/following/library"><input name="id" aria-label="{{.Tr.T "actor_alias"}}" value="{{range .Account.Aliases}}{{.}}{{end}}" placeholder="@name@example.org"><button name="action" value="alias">{{.Tr.T "actor_alias"}}</button></form>
+    {{if .Account.MovedTo}}<p>{{.Account.MovedTo}}</p>{{else}}
+    <form method="post" action="/following/library"><input name="id" aria-label="{{.Tr.T "account_move"}}" required placeholder="@name@example.org"><label><input type="checkbox" name="confirm" value="1" required> {{.Tr.T "move_confirm"}}</label><button name="action" value="move">{{.Tr.T "account_move"}}</button></form>{{end}}
+  </details>
+</div>
+{{template "admin/footer" .}}
+{{end}}

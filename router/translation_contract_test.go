@@ -130,7 +130,7 @@ func TestTranslationCatalogContracts(t *testing.T) {
 					// Profile forms: every reason a save that failed shows.
 					if strings.Contains(string(body), ".Data.profile_notice") {
 						notices := memberProfileNotices
-						if kind == "admin" {
+						if filepath.Base(path) == "user_detail.html" {
 							notices = adminProfileNotices
 						}
 						for _, key := range notices {

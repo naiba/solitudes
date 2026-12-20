@@ -206,9 +206,14 @@ func (b topicBallot) submit() (*model.Article, error) {
 // Reuse confirmed mentions. Voting must never rediscover an actor, perform
 // network I/O, or wait for a second DB connection while holding the poll.
 func queueTopicTally(tx *gorm.DB, work *outgoingWork, a *model.Article) error {
+	return queueTopicUpdate(tx, work, a, true)
+}
+
+func queueTopicUpdate(tx *gorm.DB, work *outgoingWork, a *model.Article, tally bool) error {
 	owner := a.Author.ID
 	inboxes, err := readFollowerInboxes(tx, owner, false)
-	if err != nil || len(inboxes) == 0 && len(a.FederationMentions) == 0 {
+	quoted := quotedRecipient(a)
+	if err != nil || len(inboxes) == 0 && len(a.FederationMentions) == 0 && quoted == "" {
 		return err
 	}
 	blocks, err := readFediverseBlocks(tx)
@@ -217,8 +222,11 @@ func queueTopicTally(tx *gorm.DB, work *outgoingWork, a *model.Article) error {
 	}
 	filterArticleMentions(a, blocks)
 	named := map[string]string{}
-	if len(a.FederationMentions) > 0 {
+	if len(a.FederationMentions) > 0 || quoted != "" {
 		var ids []string
+		if quoted != "" {
+			ids = append(ids, quoted)
+		}
 		for _, id := range a.FederationMentions {
 			ids = append(ids, id)
 		}
@@ -242,7 +250,7 @@ func queueTopicTally(tx *gorm.DB, work *outgoingWork, a *model.Article) error {
 		return err
 	}
 	if d != nil {
-		d.pollTally = true
+		d.pollTally = tally
 		work.deliver(d)
 	}
 	return nil

@@ -132,7 +132,7 @@ func authorizedApplicationsPage(writer http.ResponseWriter, httpRequest *http.Re
 		}
 	}
 	writer.Header().Set("Cache-Control", "private, no-store")
-	return renderPage(writer, httpRequest, http.StatusOK, "site/account_authorizations", injectSiteData(writer, httpRequest, viewData{
+	return renderPage(writer, httpRequest, http.StatusOK, "admin/account_authorizations", injectSiteData(writer, httpRequest, viewData{
 		"title": "Authorized applications", "noindex": true, "authorizations": applications,
 		"revoked": queryValue(httpRequest, "revoked") == "1", "navigation": countedNavigation(writer, httpRequest, "page", page, total, 20, "authorizations"),
 	}))

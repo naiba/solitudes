@@ -77,7 +77,7 @@
     <ul class="response-list home-comments-list" role="list">{{range $comments}}<li class="response" data-testid="home-recent-comment">
       <p class="response-byline">{{if .AccountID}}<a class="response-author" href="{{profilePath .}}" data-testid="home-comment-author">{{.Nickname}}</a>{{else}}<span class="response-author">{{.Nickname}}</span>{{end}}{{if ne .Role "user"}}<span class="comment-role role-{{.Role}}">{{if eq .Role "admin"}}{{$.Tr.T "role_admin"}}{{else if eq .Role "editor"}}{{$.Tr.T "role_editor"}}{{else if eq .Role "fediverse"}}{{$.Tr.T "role_fediverse"}}{{else}}{{$.Tr.T "role_guest"}}{{end}}</span>{{end}}<time datetime="{{iso8601 .CreatedAt}}" title="{{tf .CreatedAt ($.Tr.T "date_format")}}">{{tf .CreatedAt "2006-01-02"}}</time></p>
       <p class="response-text"><a href="/{{pathEscape .ArticleSlug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="home-comment-link">{{commentExcerpt .Content .Markdown .Source .RemoteEmojis 200}}</a></p>
-      <p class="response-context">{{$.Tr.T "comment_on"}} <a href="/{{pathEscape .ArticleSlug}}">{{noteTitle .ArticleTitle ($.Tr.T "date_format")}}</a></p>
+      <p class="response-context">{{$.Tr.T "comment_on"}} <a href="/{{pathEscape .ArticleSlug}}">{{noteTitle .ArticleTitle .GeneratedNoteTitle ($.Tr.T "date_format")}}</a></p>
     </li>{{end}}</ul>
   </section>
   {{end}}

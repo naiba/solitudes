@@ -16,12 +16,20 @@ type FederatedStatus struct {
 	Body      string
 	Warning   string
 	Poll
+	OutgoingQuote
+	// Published quotes keep their own audience when permission changes.
+	// An earlier pending or declined submission was only a private draft.
+	QuotePublished bool `gorm:"not null;default:false"`
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+// OutgoingQuote stores the consent for one remote object. Never copy its body into local content.
+type OutgoingQuote struct {
 	Quote              string `gorm:"index"`
 	QuoteAuthor        string
 	QuoteAuthorization string `gorm:"index"`
 	Rejected           bool   `gorm:"not null;default:false"`
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
 }
 
 // Poll holds the public tally. Voter identifiers stay in separate tables
@@ -72,7 +80,7 @@ type PollVote struct {
 	Choice   int              `gorm:"primaryKey;autoIncrement:false"`
 }
 
-func (p *FederatedStatus) AwaitingApproval() bool {
+func (p OutgoingQuote) AwaitingApproval() bool {
 	return p.Quote != "" && p.QuoteAuthorization == "" && !p.Rejected
 }
 

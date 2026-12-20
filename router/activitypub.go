@@ -327,6 +327,9 @@ func storeRemoteActorDocument(id string, document activitypub.Object) (*model.Re
 	if followers := activitypub.ID(document["followers"]); validateFetchURL(followers) == nil {
 		actor.Followers = followers
 	}
+	if following := activitypub.ID(document["following"]); validateFetchURL(following) == nil {
+		actor.Following = following
+	}
 	if endpoints := document.Embedded("endpoints"); endpoints != nil {
 		actor.SharedInbox = endpoints.String("sharedInbox")
 	}
@@ -772,6 +775,7 @@ func articleBodyObject(article *model.Article) map[string]any {
 	content := article.ContentFor(nil, accessNotice)
 	if article.IsTopic() {
 		obj := shortPostObject(article, content)
+		addQuote(obj, article.OutgoingQuote)
 		articleQuotePolicy(obj, article.Author)
 		addEmojiTags(obj)
 		return obj

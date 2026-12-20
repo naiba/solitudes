@@ -722,7 +722,7 @@ func privateConversationPage(writer http.ResponseWriter, httpRequest *http.Reque
 		"entries": entries, "people": peopleViews, "people_names": mentionNames(recipients, tr.T("name_separator")),
 		"context": conversation.context(account.ID), "answer": answerID, "audience": mentionAudience(recipients), "target_missing": answerID == ""}
 	writer.Header().Set("Cache-Control", "private, no-store")
-	return renderFollowingPage(writer, httpRequest, "site/following_conversation", tr.T("private_conversation_title", mentionNames(people, tr.T("name_separator"))), data, receivedIDs)
+	return renderFollowingPage(writer, httpRequest, "admin/following_conversation", tr.T("private_conversation_title", mentionNames(people, tr.T("name_separator"))), data, followingReceipts{messages: receivedIDs})
 }
 
 // conversationReplyTarget is a reply to one message of a conversation: it

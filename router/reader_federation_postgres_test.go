@@ -21,6 +21,8 @@ func readerInteractionSite(t *testing.T, theme string) *followingTestSite {
 	s := newFollowingTestSite(t, theme)
 	migrateProfilePageTables(t, s.db)
 	s.pages.Get("/account", requireAccount, accountPage)
+	s.pages.Get("/account/profile", requireAccount, accountProfilePage)
+	s.pages.Get("/account/security", requireAccount, accountSecurityPage)
 	s.pages.Post("/account/poll", requireAccount, openReaderPoll)
 	s.pages.Post("/account/profile", requireAccount, updateAccountProfile)
 	s.pages.Post("/following/private/new", requireAccount, sendPrivateMessage)
@@ -43,6 +45,10 @@ func TestPostgresReaderUsernamePermissions(t *testing.T) {
 			code, body, _ := s.page(t, "GET", "/account", session, nil)
 			if code != 200 || strings.Contains(body, `name="username"`) || strings.Contains(body, `/account/federation`) || !strings.Contains(body, "@reader_") || !strings.Contains(body, `action="/account/poll"`) {
 				t.Errorf("reader profile %d must show a generated handle and voting, without controls for username or federation", code)
+			}
+			code, body, _ = s.page(t, "GET", "/account/profile", session, nil)
+			if code != 200 || !strings.Contains(body, `data-testid="account-profile-form"`) || strings.Contains(body, `name="username"`) || strings.Contains(body, "/account/federation") || !strings.Contains(body, "@reader_") {
+				t.Errorf("reader settings %d must show the assigned handle without letting the reader change it", code)
 			}
 			for _, values := range [][]string{{"forged"}, {""}, {"", "override"}, {"not valid"}} {
 				if code, _, _ := s.page(t, "POST", "/account/profile", session, url.Values{"nickname": {"Changed"}, "username": values}); code != 403 {

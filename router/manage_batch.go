@@ -16,7 +16,7 @@ import (
 // maxBatchItems bounds one batch request: at most a page or two of a list.
 const maxBatchItems = 100
 
-// batchOperation acts on one item of an admin list. audit names the
+// batchOperation acts on one item of a workspace list. audit names the
 // security audit action recorded per changed item; empty means upkeep that
 // is not recorded (see auditRoutine).
 type batchOperation struct {
@@ -175,7 +175,7 @@ func batchOperator(db *gorm.DB, id string, authors, lock bool) (*model.Account, 
 	return current, err
 }
 
-// batchHandler applies one action to the items selected on an admin list.
+// batchHandler applies one action to the items selected on a workspace list.
 // Items are handled one by one with the same code as the single actions;
 // one failing does not stop the rest, and the answer lists which failed.
 func batchHandler(writer http.ResponseWriter, httpRequest *http.Request) error {

@@ -37,22 +37,48 @@ func standaloneHandle(text string, start, end int) bool {
 	return true
 }
 
-// Match only text in the anonymous HTML. A raw Markdown scan would contact
-// servers named inside restricted fragments, link destinations and code.
-// Reuse this walk when rebuilding a queued delivery or serving the object.
 func linkArticleMentions(obj map[string]any, lookup func(string) string) {
 	content, _ := obj["content"].(string)
-	if strings.Count(content, "@") < 2 {
-		return
-	}
-	doc, err := goquery.NewDocumentFromReader(strings.NewReader("<body>" + content + "</body>"))
-	if err != nil {
-		return
-	}
-	body := doc.Find("body")
 	tags, _ := obj["tag"].([]any)
 	cc := activitypub.IDs(obj["cc"])
 	seen := map[string]string{}
+	linked := replaceArticleMentions(content, func(text string) string {
+		handle := strings.ToLower(text)
+		actor, known := seen[handle]
+		if !known {
+			if len(seen) >= maxArticleMentions {
+				return ""
+			}
+			actor = lookup(handle)
+			seen[handle] = actor
+		}
+		if actor == "" {
+			return ""
+		}
+		mention := fediverseMention{handle: handle, actor: actor}
+		if !slices.Contains(cc, actor) {
+			cc = append(cc, actor)
+			tags = append(tags, mention.tag())
+		}
+		return mention.link()
+	})
+	if linked != content {
+		obj["content"], obj["tag"], obj["cc"] = linked, tags, cc
+	}
+}
+
+// Match text after audience filtering and Markdown rendering. Web pages and
+// ActivityPub must agree about explicit links, code and hidden text. Only
+// publication may use the callback to discover new accounts.
+func replaceArticleMentions(content string, link func(string) string) string {
+	if strings.Count(content, "@") < 2 {
+		return content
+	}
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader("<body>" + content + "</body>"))
+	if err != nil {
+		return content
+	}
+	body := doc.Find("body")
 	changed := false
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
@@ -82,27 +108,17 @@ func linkArticleMentions(obj map[string]any, lookup func(string) string) {
 				if !standaloneHandle(n.Data, start, end) {
 					continue
 				}
-				handle := strings.ToLower(n.Data[start:end])
-				actor, known := seen[handle]
-				if !known {
-					if len(seen) >= maxArticleMentions {
-						continue
-					}
-					actor = lookup(handle)
-					seen[handle] = actor
-				}
-				if actor == "" {
+				markup := link(n.Data[start:end])
+				if markup == "" {
 					continue
 				}
-				mention := fediverseMention{handle: handle, actor: actor}
-				if !slices.Contains(cc, actor) {
-					cc = append(cc, actor)
-					tags = append(tags, mention.tag())
+				nodes, err := html.ParseFragment(strings.NewReader(markup), body.Get(0))
+				if err != nil || len(nodes) == 0 {
+					continue
 				}
 				if last < start {
 					n.Parent.InsertBefore(&html.Node{Type: html.TextNode, Data: n.Data[last:start]}, n)
 				}
-				nodes, _ := html.ParseFragment(strings.NewReader(mention.link()), body.Get(0))
 				for _, link := range nodes {
 					n.Parent.InsertBefore(link, n)
 				}
@@ -115,9 +131,10 @@ func linkArticleMentions(obj map[string]any, lookup func(string) string) {
 	walk(body.Get(0))
 	if changed {
 		if linked, err := body.Html(); err == nil {
-			obj["content"], obj["tag"], obj["cc"] = linked, tags, cc
+			return linked
 		}
 	}
+	return content
 }
 
 // Resolve new handles only during an explicit publication. An edit keeps

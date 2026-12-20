@@ -41,6 +41,7 @@ func withQuoteContext(obj map[string]any) map[string]any {
 }
 
 var quoteContext = []any{"https://www.w3.org/ns/activitystreams", map[string]any{
+	"quote": fepQuoteIRI("quote"), "quoteAuthorization": fepQuoteIRI("quoteAuthorization"), "sensitive": "as:sensitive",
 	"Emoji":              "http://joinmastodon.org/ns#Emoji",
 	"votersCount":        "http://joinmastodon.org/ns#votersCount",
 	"QuoteAuthorization": "https://w3id.org/fep/044f#QuoteAuthorization", "QuoteRequest": "https://w3id.org/fep/044f#QuoteRequest",

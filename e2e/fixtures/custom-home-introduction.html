@@ -1,0 +1,61 @@
+<div>
+  <span class="text-3xl font-black inline-block mb-2">🌱 你好</span>
+  <span class="text-xl font-black inline-block ml-2">欢迎来到</span>
+  <span class="text-xl inline-block" style="color:var(--accent);">花园手记</span>
+</div>
+<div class="text-xl font-black">garden.example</div>
+<div>
+  花园里有
+  <a id="garden-beds" href="https://garden.example/beds" target="_blank" rel="noopener noreferrer">…</a>
+  块花圃，种着
+  <a id="garden-plants" href="https://garden.example/plants" target="_blank" rel="noopener noreferrer">…</a>
+  株植物。
+</div>
+<a class="mt-2 inline-block rounded-md px-3 py-1 text-sm font-semibold no-underline homepage-btn"
+   href="https://garden.example/guide"
+   style="color:var(--accent);border:2px solid var(--accent);">
+  花园指南
+</a>
+<style>
+@keyframes homepage-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 var(--accent-alpha, rgba(180, 83, 9, .4));
+  }
+  50% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+
+.homepage-btn {
+  background-image: none !important;
+  animation: homepage-pulse 2s ease-in-out infinite;
+}
+
+.homepage-btn:hover {
+  color: var(--accent-contrast) !important;
+  background-color: var(--accent);
+  background-image: none !important;
+  animation: none;
+}
+</style>
+<script>
+(function () {
+    var beds = [4, 6, 2];
+    document.getElementById('garden-beds').textContent = beds.length;
+    document.getElementById('garden-plants').textContent = beds.reduce(function (total, count) {
+        return total + count;
+    }, 0);
+    var button = document.querySelector('.homepage-btn');
+    if (button) {
+        var borderColor = getComputedStyle(button).borderColor;
+        var match = borderColor.match(/\d+/g);
+
+        if (match && match.length >= 3) {
+            button.style.setProperty(
+                '--accent-alpha',
+                'rgba(' + match[0] + ',' + match[1] + ',' + match[2] + ',.4)'
+            );
+        }
+    }
+})();
+</script>

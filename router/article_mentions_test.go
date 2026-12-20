@@ -15,7 +15,7 @@ func TestArticleMentionText(t *testing.T) {
 		want []string
 	}{
 		{"", nil},
-		{"@1link@techhub.social，收到吗？向 **@Alice@example.com** 打招呼。(@alice@EXAMPLE.com).", []string{"@1link@techhub.social", "@alice@example.com"}},
+		{"@3birds@social.example，收到吗？向 **@Alice@example.com** 打招呼。(@alice@EXAMPLE.com).", []string{"@3birds@social.example", "@alice@example.com"}},
 		{"@robot_name@social.example.com:8443! @echo@bots.example.org?", []string{"@robot_name@social.example.com:8443", "@echo@bots.example.org"}},
 		{"john@example.com hi@eve@example.com @@eve@example.com https://example.com/@eve@example.org /@eve@example.com @eve@example.org/path", nil},
 		{"[ @eve@example.org ](https://example.com/) ![@eve@example.org](photo.png) <b title='@eve@example.org'>x</b> <!-- @eve@example.org -->", nil},

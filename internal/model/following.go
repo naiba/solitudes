@@ -141,6 +141,7 @@ type RemotePost struct {
 	// audience separately to compare Create batches without expanding replies.
 	BatchAddressees string `gorm:"type:text;not null;default:''"`
 	Addressees      string `gorm:"type:text;not null;default:''"`
+	QuotePolicy     string `json:"-"`
 	// Visibility is the post's audience. A followers-only or direct post is
 	// shown only to the members listed as its recipients.
 	Visibility string `gorm:"type:varchar(16);not null;default:public"`

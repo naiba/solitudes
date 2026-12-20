@@ -3,26 +3,35 @@
 <html lang="{{.Tr.Locale}}">
 <head>
     {{template "admin/css"}}
+    {{if .Personal}}
+    <link rel="stylesheet" href="/static/admin/default/account.css?v=personal-dashboard">
+    <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
+    <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
+    {{end}}
     <title>{{.Title}}</title>
 </head>
-<body class="admin-shell">
+<body class="admin-shell" data-workspace="{{.WorkspaceRoot}}">
     <a href="#admin-main-content" class="admin-skip-link">{{.Tr.T "skip_to_content"}}</a>
     <aside class="admin-sidebar" id="admin-sidebar" aria-label="{{.Tr.T "menu"}}" data-testid="admin-sidebar">
         <div class="sidebar-brand">
-            <a href="{{if .Account.Role.IsAdmin}}/admin{{else if .Account.Role.CanPublish}}/admin/articles{{else}}/account{{end}}" class="admin-logo">
+            <a href="{{if and (not .Personal) .Account.Role.IsAdmin}}/admin{{else}}/account{{end}}" class="admin-logo">
                 <span class="brand-mark" aria-hidden="true"><i class="fa-solid fa-feather-pointed"></i></span>
-                <span>Solitudes<small>{{.Tr.T "admin_workspace"}}</small></span>
+                <span>Solitudes<small>{{if .Personal}}{{.Tr.T "personal_workspace"}}{{else}}{{.Tr.T "admin_workspace"}}{{end}}</small></span>
             </a>
             <button type="button" class="admin-icon-button sidebar-close" aria-label="{{.Tr.T "close_menu"}}" data-testid="admin-nav-close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <nav id="admin-navigation" class="admin-navigation" aria-label="{{.Tr.T "menu"}}">
-            {{if .Account.Role.CanPublish}}
-            <a href="/admin/publish" class="admin-button primary sidebar-compose" data-testid="admin-nav-publish" {{if hasPrefix .Path "/admin/publish"}}aria-current="page"{{end}}><i class="fa-solid fa-plus" aria-hidden="true"></i>{{.Tr.T "compose"}}</a>
-            {{if .Account.Role.IsAdmin}}<a href="/admin" class="sidebar-link {{if eq .Path "/admin"}}active{{end}}" {{if eq .Path "/admin"}}aria-current="page"{{end}}><i class="fa-solid fa-gauge" aria-hidden="true"></i>{{.Tr.T "dashboard"}}</a>{{end}}
+            {{if .Personal}}
+            {{template "admin/personal_navigation" .}}
+            {{else if .Account.Role.IsAdmin}}
+            <div class="sidebar-compose">
+                <a href="/admin/publish" class="admin-button primary" data-testid="admin-nav-publish" {{if hasPrefix .Path "/admin/publish"}}aria-current="page"{{end}}><i class="fa-solid fa-plus" aria-hidden="true"></i>{{.Tr.T "compose"}}</a>
+                <a href="/admin/topic" class="admin-button" data-testid="admin-nav-topic" {{if eq .Path "/admin/topic"}}aria-current="page"{{end}}><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>{{.Tr.T "quick_topic_publish"}}</a>
+            </div>
+            <a href="/admin" class="sidebar-link {{if eq .Path "/admin"}}active{{end}}" {{if eq .Path "/admin"}}aria-current="page"{{end}}><i class="fa-solid fa-gauge" aria-hidden="true"></i>{{.Tr.T "dashboard"}}</a>
             <section class="sidebar-group" data-testid="admin-nav-content-menu">
                 <h2>{{.Tr.T "content_management"}}</h2>
                 <a href="/admin/articles" class="sidebar-link {{if hasPrefix .Path "/admin/articles"}}active{{end}}" {{if hasPrefix .Path "/admin/articles"}}aria-current="page"{{end}}><i class="fa-regular fa-file-lines" aria-hidden="true"></i>{{.Tr.T "articles"}}</a>
-                {{if .Account.Role.IsAdmin}}
                 <a href="/admin/comments" class="sidebar-link {{if hasPrefix .Path "/admin/comments"}}active{{end}}" {{if hasPrefix .Path "/admin/comments"}}aria-current="page"{{end}}><i class="fa-regular fa-comments" aria-hidden="true"></i>{{.Tr.T "comments"}}</a>
                 <a href="/admin/webmentions" class="sidebar-link {{if hasPrefix .Path "/admin/webmentions"}}active{{end}}" {{if hasPrefix .Path "/admin/webmentions"}}aria-current="page"{{end}}><i class="fa-solid fa-at" aria-hidden="true"></i>{{.Tr.T "manage_webmentions"}}</a>
                 <a href="/admin/fediverse/followers" data-testid="admin-nav-fediverse" class="sidebar-link {{if hasPrefix .Path "/admin/fediverse"}}active{{end}}" {{if hasPrefix .Path "/admin/fediverse"}}aria-current="page"{{end}}><i class="fa-solid fa-globe" aria-hidden="true"></i>{{.Tr.T "manage_fediverse"}}</a>
@@ -31,9 +40,7 @@
                 <a href="/admin/image-cache" data-testid="admin-nav-image-cache" class="sidebar-link {{if hasPrefix .Path "/admin/image-cache"}}active{{end}}" {{if hasPrefix .Path "/admin/image-cache"}}aria-current="page"{{end}}><i class="fa-regular fa-images" aria-hidden="true"></i>{{.Tr.T "image_cache"}}</a>
                 <a href="/admin/redirects" data-testid="admin-nav-redirects" class="sidebar-link {{if hasPrefix .Path "/admin/redirects"}}active{{end}}" {{if hasPrefix .Path "/admin/redirects"}}aria-current="page"{{end}}><i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i>{{.Tr.T "manage_redirects"}}</a>
                 <a href="/admin/tags" class="sidebar-link {{if hasPrefix .Path "/admin/tags"}}active{{end}}" {{if hasPrefix .Path "/admin/tags"}}aria-current="page"{{end}}><i class="fa-solid fa-tags" aria-hidden="true"></i>{{.Tr.T "tags"}}</a>
-                {{end}}
             </section>
-            {{if .Account.Role.IsAdmin}}
             <section class="sidebar-group" data-testid="admin-nav-identity-menu">
                 <h2>{{.Tr.T "identity_management"}}</h2>
                 <a href="/admin/users" class="sidebar-link {{if hasPrefix .Path "/admin/users"}}active{{end}}" {{if hasPrefix .Path "/admin/users"}}aria-current="page"{{end}}><i class="fa-solid fa-users" aria-hidden="true"></i>{{.Tr.T "users"}}</a>
@@ -43,10 +50,9 @@
             </section>
             <section class="sidebar-group"><h2>{{.Tr.T "admin_system"}}</h2><a href="/admin/settings" class="sidebar-link {{if hasPrefix .Path "/admin/settings"}}active{{end}}" {{if hasPrefix .Path "/admin/settings"}}aria-current="page"{{end}}><i class="fa-solid fa-gear" aria-hidden="true"></i>{{.Tr.T "site_settings"}}</a></section>
             {{end}}
-            {{end}}
         </nav>
         <div class="sidebar-account">
-            <a href="/account" data-testid="admin-account-nav" aria-label="{{.Tr.T "my_account"}}">
+            <a href="/account" {{if not .Personal}}data-testid="admin-account-nav"{{end}} aria-label="{{.Tr.T "my_account"}}">
                 <span class="admin-user-avatar">{{substr .Account.Nickname 0 1}}</span>
                 <span class="sidebar-account-name">{{.Account.Nickname}}<small>{{if .Account.Role.IsAdmin}}{{.Tr.T "role_admin"}}{{else if .Account.Role.CanPublish}}{{.Tr.T "role_editor"}}{{else}}{{.Tr.T "role_user"}}{{end}}</small></span>
             </a>
@@ -57,15 +63,19 @@
     <div class="admin-workspace" id="admin-workspace">
         <header class="admin-topbar">
             <button type="button" class="admin-icon-button admin-mobile-toggle" data-testid="admin-nav-toggle" aria-label="{{.Tr.T "menu"}}" aria-controls="admin-sidebar" aria-expanded="false"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>
-            <nav class="admin-breadcrumb" aria-label="{{.Tr.T "admin_breadcrumb"}}"><span>{{.Tr.T "admin_workspace"}}</span><span aria-hidden="true">/</span><span id="admin-current-page">{{.Title}}</span></nav>
+            <nav class="admin-breadcrumb" aria-label="{{.Tr.T "admin_breadcrumb"}}"><span>{{if .Personal}}{{.Tr.T "personal_workspace"}}{{else}}{{.Tr.T "admin_workspace"}}{{end}}</span><span aria-hidden="true">/</span><span id="admin-current-page">{{.Title}}</span></nav>
             <div class="admin-topbar-actions">
+                {{if .Account.Role.IsAdmin}}
+                {{if .Personal}}<a class="admin-button compact" href="/admin/" data-testid="account-admin-dashboard">{{.Tr.T "admin_dashboard"}}</a>
+                {{else}}<a class="admin-button compact" href="/account">{{.Tr.T "personal_workspace"}}</a>{{end}}
+                {{end}}
                 <button class="admin-icon-button" type="button" data-testid="admin-theme-toggle" aria-label="{{.Tr.T "toggle_color_scheme"}}" title="{{.Tr.T "toggle_color_scheme"}}" aria-pressed="false"><i class="fa-regular fa-moon" aria-hidden="true"></i></button>
-                <a href="/" class="admin-button compact" data-testid="admin-view-site">{{.Tr.T "view_site"}}<i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+                <a href="/" class="admin-button compact admin-view-site" data-testid="admin-view-site" aria-label="{{.Tr.T "view_site"}}"><span>{{.Tr.T "view_site"}}</span><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
             </div>
         </header>
         <main class="admin-main" id="admin-main-content" tabindex="-1">
             <div class="loading-overlay" id="loadingOverlay" aria-hidden="true"><div class="loading-spinner"></div></div>
             {{/* Without an outgoing proxy the site contacts no other server:
                  say so on every admin page, since much quietly stops. */}}
-            {{if and .Account .Account.Role.IsAdmin (not egressConfigured)}}<p class="admin-notice admin-egress-notice" role="status" data-testid="egress-missing-notice">{{.Tr.T "egress_missing_notice"}} <a href="/admin/settings#settings-egress">{{.Tr.T "egress_set_up"}}</a></p>{{end}}
+            {{if and (not .Personal) .Account .Account.Role.IsAdmin (not egressConfigured)}}<p class="admin-notice admin-egress-notice" role="status" data-testid="egress-missing-notice">{{.Tr.T "egress_missing_notice"}} <a href="/admin/settings#settings-egress">{{.Tr.T "egress_set_up"}}</a></p>{{end}}
 {{end}}

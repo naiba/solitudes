@@ -3,7 +3,10 @@
 package router
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -11,6 +14,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/activitypub"
 )
@@ -69,9 +73,9 @@ func TestPostgresReaderLibraryPrivacy(t *testing.T) {
 			t.Errorf("%s %s: status=%d location=%q pinned=%v", tc.token, tc.action, code, location, a.Pinned)
 		}
 	}
-	code, body, _ := s.page(t, "GET", "/following/library", "author-session", nil)
+	code, body, _ := s.page(t, "GET", "/following/sources", "author-session", nil)
 	if code != 200 || !strings.Contains(body, "/following/library/export") {
-		t.Errorf("library %d", code)
+		t.Errorf("no subscription export from sources %d", code)
 	}
 }
 
@@ -126,9 +130,11 @@ func TestPostgresApprovalUndoAndLibraryControls(t *testing.T) {
 	action("author-session", "save", post.ID, 303)
 	check := func(notice, saved bool) {
 		t.Helper()
-		code, body, _ := s.page(t, "GET", libraryPath, "author-session", nil)
-		if code != 200 || strings.Count(body, "/following/posts/"+post.ID) != map[bool]int{true: 1}[notice]+map[bool]int{true: 1}[saved] {
-			t.Errorf("notice=%v saved=%v links=%d status=%d", notice, saved, strings.Count(body, "/following/posts/"+post.ID), code)
+		for path, shouldLink := range map[string]bool{libraryPath: notice, savedPostsPath: saved} {
+			code, body, _ := s.page(t, "GET", path, "author-session", nil)
+			if code != 200 || strings.Count(body, "/following/posts/"+post.ID) != map[bool]int{true: 1}[shouldLink] {
+				t.Errorf("%s notice=%v saved=%v links=%d status=%d", path, notice, saved, strings.Count(body, "/following/posts/"+post.ID), code)
+			}
 		}
 	}
 	check(true, true)
@@ -373,14 +379,248 @@ func TestPostgresSubscriptionGroupChanges(t *testing.T) {
 	count(&model.FediverseDelivery{}, "activity='Follow'", 1)
 }
 
+func TestPostgresWorkspaceAccess(t *testing.T) {
+	site := newFollowingTestSite(t, "indie")
+	migrateProfilePageTables(t, site.db)
+	if err := site.db.AutoMigrate(&model.OIDCCryptoKey{}, &model.OIDCSigningKey{}); err != nil {
+		t.Fatal(err)
+	}
+	old := activeOIDCProvider
+	t.Cleanup(func() { activeOIDCProvider = old })
+	app := newApp()
+	request := func(token, method, path string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, "https://example.test"+path, nil)
+		r.Header.Set("Origin", "https://example.test")
+		if method == http.MethodGet {
+			r.Header.Set("Accept", "text/html")
+		}
+		if token != "" {
+			r.AddCookie(&http.Cookie{Name: solitudes.AuthCookie, Value: token})
+		}
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("%s %s %s got %d, want %d", token, method, path, w.Code, want)
+		}
+		return w.Body.String()
+	}
+	for _, path := range []string{"/admin", "/admin/publish", "/account/publish"} {
+		request("", "GET", path, 302)
+	}
+	request("author-session", "GET", "/admin/topic", 200)
+	// The same administrator has a personal list and a site-wide list.
+	// An author filter from the administrative view cannot change whose
+	// articles appear in either user's personal workspace.
+	editorPost := model.Article{AuthorID: &site.reader.ID, Title: "Editor article", Slug: "editor-article", Content: "Written by Morgan.", TemplateID: solitudes.ArticleTemplateID, Version: 1}
+	if err := site.db.Create(&editorPost).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		token, path                         string
+		adminPostVisible, editorPostVisible bool
+	}{
+		{"author-session", "/admin/articles", true, true},
+		{"author-session", "/admin/articles?author=" + site.reader.ID, false, true},
+		{"author-session", "/account/articles", true, false},
+		{"author-session", "/account/articles?author=" + site.reader.ID, true, false},
+		{"reader-session", "/account/articles", false, true},
+		{"reader-session", "/account/articles?author=" + site.author.ID, false, true},
+	} {
+		body := request(tc.token, "GET", tc.path, 200)
+		if strings.Contains(body, site.post.ID) != tc.adminPostVisible || strings.Contains(body, editorPost.ID) != tc.editorPostVisible {
+			t.Errorf("wrong article ownership for %s on %s", tc.token, tc.path)
+		}
+	}
+	tools := map[string][]string{
+		"GET":    {"/publish", "/topic", "/articles", "/api/search-tags", "/api/search-books", "/api/polls"},
+		"POST":   {"/publish", "/publish/check", "/upload", "/batch/articles"},
+		"DELETE": {"/articles"},
+	}
+	for _, role := range []model.Role{model.RoleEditor, model.RoleUser} {
+		if err := site.db.Model(&site.reader).Update("role", role).Error; err != nil {
+			t.Fatal(err)
+		}
+		for method, paths := range tools {
+			for _, path := range paths {
+				request("reader-session", method, "/admin"+path, 403)
+				if role == model.RoleUser {
+					request("reader-session", method, "/account"+path, 403)
+				}
+			}
+		}
+		for _, path := range []string{"/admin", "/admin/users", "/admin/settings", "/admin/theme/preview/site/indie"} {
+			body := request("reader-session", "GET", path, 403)
+			if strings.Contains(body, "admin-nav-content-menu") || !strings.Contains(body, "personal-navigation") || !strings.Contains(body, `href="/account"`) {
+				t.Errorf("forbidden page for %v should link back to the personal workspace on %s", role, path)
+			}
+		}
+		for _, path := range []string{"/fetch", "/batch/comments", "/settings"} {
+			request("reader-session", "POST", "/admin"+path, 403)
+			want := http.StatusMethodNotAllowed // The public catch-all accepts GET only.
+			if path == "/batch/comments" {
+				want = http.StatusNotFound
+			}
+			request("reader-session", "POST", "/account"+path, want)
+		}
+		if role == model.RoleEditor {
+			for _, path := range []string{"/account/api/search-tags", "/account/api/search-books", "/account/api/polls"} {
+				if body := request("reader-session", "GET", path, 200); !json.Valid([]byte(body)) {
+					t.Errorf("expected JSON for %s", path)
+				}
+			}
+			payload, err := json.Marshal(batchRequest{Action: "delete", IDs: []string{site.post.ID}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			batch := httptest.NewRequest(http.MethodPost, "https://example.test/account/batch/articles", strings.NewReader(string(payload)))
+			batch.Header.Set("Origin", "https://example.test")
+			batch.Header.Set("Content-Type", "application/json")
+			batch.AddCookie(&http.Cookie{Name: solitudes.AuthCookie, Value: "reader-session"})
+			result := httptest.NewRecorder()
+			app.ServeHTTP(result, batch)
+			var response batchResult
+			if err := json.Unmarshal(result.Body.Bytes(), &response); err != nil || result.Code != 200 || response.Done != 0 || len(response.Failed) != 1 || response.Failed[0] != site.post.ID {
+				t.Errorf("editor batch deleting another author's article: %d %+v %v", result.Code, response, err)
+			}
+			if err := site.db.Take(&model.Article{}, "id = ?", site.post.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{"/account", "/account/publish", "/account/topic", "/account/articles"} {
+				body := request("reader-session", "GET", path, 200)
+				if !strings.Contains(body, "personal-navigation") || strings.Contains(body, `href="/admin`) || strings.Contains(body, "/admin/fetch") || !strings.Contains(body, `href="/account/publish"`) {
+					t.Errorf("editor navigation or requests cross workspaces on %s", path)
+				}
+			}
+		}
+	}
+}
+
+func TestPostgresPersonalWorkspace(t *testing.T) {
+	for _, theme := range []string{"indie", "cactus", "folio"} {
+		t.Run(theme, func(t *testing.T) {
+			s := readerInteractionSite(t, theme)
+			if err := s.db.AutoMigrate(&model.OIDCConsent{}); err != nil {
+				t.Fatal(err)
+			}
+			s.pages.Get("/account/oidc/clients", requireAccount, oidcClientsPage)
+			s.pages.Get("/account/oidc/authorizations", requireAccount, authorizedApplicationsPage)
+			for _, path := range []string{"/account", "/account/profile", "/account/security", "/account/oidc/clients", "/account/oidc/authorizations", accountStatusesPath, interactionSettingsPath, "/following", "/following/sources", "/following/private", libraryPath, savedPostsPath, followedTagsPath} {
+				code, body, _ := s.page(t, "GET", path, "author-session", nil)
+				if code != 200 || !strings.Contains(body, `data-testid="personal-navigation"`) || !strings.Contains(body, `href="/static/admin/default/account.css`) || !strings.Contains(body, `href="/account"`) {
+					t.Errorf("%s returned %d without the personal workspace", path, code)
+				}
+				for _, leak := range []string{"/static/site/" + theme + "/", `data-testid="admin-nav-identity-menu"`, `href="/admin/settings"`, `data-testid="egress-missing-notice"`} {
+					if strings.Contains(body, leak) {
+						t.Errorf("%s mixes personal and public/system UI: %s", path, leak)
+					}
+				}
+			}
+			code, body, _ := s.page(t, "GET", "/account", "reader-session", nil)
+			if code != 200 || !strings.Contains(body, `data-testid="personal-navigation"`) || strings.Contains(body, `href="/admin`) || !strings.Contains(body, `href="/account/oidc/clients"`) {
+				t.Errorf("reader must see own settings without management access (%d)", code)
+			}
+			code, body, _ = s.page(t, "GET", "/admin/topic", "author-session", nil)
+			if code != 200 || !strings.Contains(body, `data-testid="admin-account-nav"`) || strings.Contains(body, `data-testid="personal-navigation"`) {
+				t.Errorf("publishing should stay in its own workspace (%d)", code)
+			}
+			code, body, _ = s.page(t, "GET", profilePath(&s.author), "author-session", nil)
+			if code != 200 || !strings.Contains(body, "/static/site/"+theme+"/") || strings.Contains(body, `data-testid="personal-navigation"`) {
+				t.Errorf("public profile lost its site theme (%d)", code)
+			}
+		})
+	}
+}
+
+func TestPostgresAccountDestinations(t *testing.T) {
+	for _, theme := range []string{"indie", "cactus", "folio"} {
+		t.Run(theme, func(t *testing.T) {
+			s := readerInteractionSite(t, theme)
+			paths := []string{"/account/topic", "/account/statuses", "/account/interactions", "/following", "/following/saved", libraryPath, "/following/private"}
+			for _, token := range []string{"author-session", "reader-session"} {
+				code, body, _ := s.page(t, "GET", "/account", token, nil)
+				if code != 200 {
+					t.Fatalf("account returned %d", code)
+				}
+				if strings.Contains(body, `class="account-shortcuts"`) != (token == "author-session") {
+					t.Error("incorrect author shortcuts for account role")
+				}
+				for _, path := range paths {
+					if strings.Contains(body, `href="`+path+`"`) != (token == "author-session") {
+						t.Errorf("%s wrong access link %s", token, path)
+					}
+				}
+			}
+			for _, tc := range []struct {
+				path, want string
+				exclude    []string
+			}{
+				{libraryPath, `id="notifications"`, []string{`value="quote_policy"`, `value="publish_status"`, `value="approval"`, `value="tag"`, `type="file"`}},
+				{"/account/statuses", `value="publish_status"`, []string{`value="quote_policy"`, `class="following-tabs"`}},
+				{"/account/interactions", `value="quote_policy"`, []string{`value="publish_status"`, `class="following-tabs"`}},
+				{"/following/saved", `id="saved"`, []string{`value="approval"`, `value="publish_status"`}},
+				{"/following/tags", `value="tag"`, []string{`value="approval"`, `value="publish_status"`}},
+				{"/account/topic", `id="topicContent"`, []string{`data-testid="health-database"`}},
+			} {
+				code, body, _ := s.page(t, "GET", tc.path, "author-session", nil)
+				if code != 200 || !strings.Contains(body, tc.want) {
+					t.Errorf("%s status %d missing %s", tc.path, code, tc.want)
+				}
+				for _, forbidden := range tc.exclude {
+					if strings.Contains(body, forbidden) {
+						t.Errorf("%s contains %s", tc.path, forbidden)
+					}
+				}
+				if code, _, _ := s.page(t, "GET", tc.path, "reader-session", nil); code != 403 {
+					t.Errorf("reader GET %s returned %d", tc.path, code)
+				}
+			}
+			for _, tc := range []struct{ action, id, location string }{
+				{"quote_policy", "manual", "/account/interactions#quotes"},
+				{"approval", "", "/account/interactions#followers"},
+				{"tag", "garden", "/following/tags"},
+				{"untag", "garden", "/following/tags"},
+			} {
+				code, _, location := s.page(t, "POST", libraryPath, "author-session", url.Values{"action": {tc.action}, "id": {tc.id}, "manual": {"1"}, "return_to": {"https://elsewhere.example/"}})
+				if code != 303 || location != tc.location {
+					t.Errorf("%s redirected %d to %s", tc.action, code, location)
+				}
+			}
+			code, settings, _ := s.page(t, "GET", interactionSettingsPath, "author-session", nil)
+			if code != 200 || !strings.Contains(settings, `value="manual" selected`) || !strings.Contains(settings, `name="manual" checked`) {
+				t.Errorf("saved quote and follow policies missing from settings, status %d", code)
+			}
+
+			// An editor without a handle can still write on the blog and reach
+			// the sign-up guidance, but cannot open the federation forms.
+			if err := s.db.Model(&s.author).Updates(map[string]any{"role": model.RoleEditor, "username": nil}).Error; err != nil {
+				t.Fatal(err)
+			}
+			code, account, _ := s.page(t, "GET", "/account", "author-session", nil)
+			if code != 200 || !strings.Contains(account, `href="/account/topic"`) || !strings.Contains(account, `href="/following"`) || strings.Contains(account, `href="/admin/"`) {
+				t.Errorf("editor account has incorrect navigation, status %d", code)
+			}
+			for _, path := range []string{accountStatusesPath, interactionSettingsPath, followedTagsPath, savedPostsPath, libraryPath} {
+				code, _, _ := s.page(t, "GET", path, "author-session", nil)
+				if strings.Contains(account, `href="`+path+`"`) || code != 403 {
+					t.Errorf("editor without a handle has access to %s, status %d", path, code)
+				}
+			}
+			if code, _, _ := s.page(t, "GET", "/account/topic", "author-session", nil); code != 200 {
+				t.Errorf("editor quick post status %d", code)
+			}
+		})
+	}
+}
+
 func TestPostgresReaderLibraryThemes(t *testing.T) {
 	// Folio puts navigation in the header. Calling a standalone menu partial
-	// breaks both the main library and import feedback on that theme.
+	// breaks both the status composer and import feedback on that theme.
 	for _, theme := range []string{"indie", "cactus", "folio"} {
 		t.Run(theme, func(t *testing.T) {
 			s := newFollowingTestSite(t, theme)
-			if code, body, _ := s.page(t, "GET", libraryPath, "author-session", nil); code != 200 || !strings.Contains(body, "publish_status") {
-				t.Fatalf("library %d", code)
+			if code, body, _ := s.page(t, "GET", accountStatusesPath, "author-session", nil); code != 200 || !strings.Contains(body, "publish_status") {
+				t.Fatalf("status composer %d", code)
 			}
 			if code, body, _ := s.page(t, "POST", libraryPath+"/import", "author-session", url.Values{"subscriptions": {"not-an-address"}}); code != 200 || !strings.Contains(body, "not-an-address") {
 				t.Fatalf("import failure hidden %d", code)
@@ -450,8 +690,8 @@ func TestPostgresOlderStatusWithdrawal(t *testing.T) {
 	if err := s.db.Order("created_at ASC").First(&oldest).Error; err != nil {
 		t.Fatal(err)
 	}
-	path := libraryPath + "?statuses_page=2"
-	code, body, _ := s.page(t, "GET", libraryPath, "author-session", nil)
+	path := accountStatusesPath + "?statuses_page=2"
+	code, body, _ := s.page(t, "GET", accountStatusesPath, "author-session", nil)
 	if code != 200 || !strings.Contains(body, path+"#statuses") || strings.Contains(body, oldest.ID) {
 		t.Errorf("no next page for old statuses %d", code)
 	}
@@ -459,13 +699,13 @@ func TestPostgresOlderStatusWithdrawal(t *testing.T) {
 	if code != 200 || !strings.Contains(body, oldest.ID) || strings.Contains(body, "post-30") {
 		t.Errorf("cannot find older withdrawal form %d", code)
 	}
-	if code, _, _ := s.page(t, "POST", libraryPath, "author-session", url.Values{"id": {oldest.ID}, "action": {"withdraw_status"}}); code != 303 {
+	if code, _, to := s.page(t, "POST", libraryPath, "author-session", url.Values{"id": {oldest.ID}, "action": {"withdraw_status"}}); code != 303 || to != accountStatusesPath+"#statuses" {
 		t.Fatalf("withdrawal %d", code)
 	}
 	if err := s.db.First(&model.FederatedStatus{}, "id=?", oldest.ID).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("withdrawal not persisted: %v", err)
 	}
-	if code, _, _ := s.page(t, "GET", libraryPath+"?statuses_page=-1", "author-session", nil); code != 400 {
+	if code, _, _ := s.page(t, "GET", accountStatusesPath+"?statuses_page=-1", "author-session", nil); code != 400 {
 		t.Errorf("invalid page %d", code)
 	}
 }

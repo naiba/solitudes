@@ -395,7 +395,6 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
   text-decoration: underline;
 }
 
-
 /* Header */
 #header {
   margin: 0 auto 2rem;
@@ -484,7 +483,6 @@ a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 }
 
 #header #nav ul li:last-child a { margin-right: 0; }
-
 
 #header:hover #logo { filter: none; }
 
@@ -1302,7 +1300,6 @@ article footer {
   color: var(--color-accent-text);
 }
 
-
 /* 非移动端搜索输入框加长 - Wider search input on desktop */
 @media (min-width: 769px) {
   .search-input {
@@ -1562,23 +1559,6 @@ ul:has(li.vditor-task) {
 .content img, .content video, .content iframe { max-width: 100%; height: auto; }
 .content pre, .content table { max-width: 100%; overflow-x: auto; }
 
-/* Front-site account settings */
-.account-center { margin: 0 auto 5rem; }
-.account-grid { margin: 2rem 0; }
-.account-card form { margin: .75rem 0; }
-.account-card label { display: block; margin: .8rem 0 .3rem; }
-.account-card input:not([type=checkbox]), .account-card textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--color-control-border); background: transparent; color: inherit; font: inherit; }
-.account-card code { overflow-wrap: anywhere; }
-.account-card li { margin: .7rem 0; overflow-wrap: anywhere; }
-.account-center h1 { color: var(--color-text); }
-.account-center .account-summary { overflow-wrap: anywhere; color: var(--color-muted); opacity: 1; }
-.account-summary { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .7rem; }
-.account-summary-email { min-width: 0; overflow-wrap: anywhere; }
-.account-summary-role { padding: .12rem .55rem; border: 1px solid currentColor; border-radius: 2px; font-size: .8em; }
-.account-card { min-width: 0; color: var(--color-text); }
-.account-card button, .account-center > form button { min-height: 44px; padding: .6rem 1rem; border: 1px solid var(--color-accent); cursor: pointer; background: transparent; color: inherit; font: inherit; }
-.account-card button:hover, .account-center > form button:hover { background: var(--color-accent); color: var(--color-bg); }
-
 /* Public identities and profiles */
 /* Role tags are outlined monospace labels tinted from the active palette, so
    they stay legible in every colour scheme. The former fixed pastel chips
@@ -1660,10 +1640,6 @@ ul:has(li.vditor-task) {
 .post-title-row small { font-size: .75rem; font-weight: 400; white-space: nowrap; color: var(--color-subtle); }
 .post-title-row .post-author { margin-left: .35rem; font-size: .78rem; font-weight: 400; color: var(--color-accent-text); }
 .post-title-row a.post-author:hover { color: var(--color-link-hover); }
-/* A page is titled the way the home page titles its sections: the accent
-   colour and nothing else. One pattern for archives, tags, search, the reader
-   circle and account pages. It once carried a "~/" path prefix in monospace,
-   which made a personal site read like a terminal. */
 .page-heading { margin: 0 0 1rem; }
 body .page-title { margin: 0; color: var(--color-accent); font: 700 1.5rem/1.35 var(--font-body); letter-spacing: .01em; overflow-wrap: anywhere; }
 .content .page-title a { color: inherit; }
@@ -1687,10 +1663,6 @@ body .page-title { margin: 0; color: var(--color-accent); font: 700 1.5rem/1.35 
 .topic-entry .post-byline time { font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .topic-inline-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .2rem .6rem; }
 .topic-inline-actions a:last-child { font-weight: 700; }
-.circle-preference { display: flex !important; align-items: flex-start; gap: .6rem; cursor: pointer; }
-.circle-preference input { flex: none; width: 1.2rem; height: 1.2rem; margin-top: .15rem; accent-color: var(--color-accent); }
-.circle-privacy a { margin-left: .25rem; }
-.circle-privacy { margin-bottom: 1.1rem; }
 .reader-circle { margin: 0 auto 3rem; }
 .reader-circle-intro h1 { margin: 0 0 .4rem; }
 .reader-circle-layout > *, .reader-circle-members { min-width: 0; }

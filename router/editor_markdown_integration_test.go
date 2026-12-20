@@ -29,14 +29,14 @@ func TestEditorPublishHandlerRejectsExecutableMarkdown(t *testing.T) {
 		requestValue(httpRequest, solitudes.CtxAccount, &account)
 		return nil
 	})
-	app.Post("/admin/publish", publishHandler)
+	app.Post("/account/publish", publishHandler)
 	for _, tc := range []struct{ name, id, slug, content string }{
 		{"new article", "", "new-article", `<script>alert(1)</script>`},
 		{"existing article", articleID, "owned", `original\n[click](javascript:alert%281%29)`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fields := url.Values{"id": {tc.id}, "slug": {tc.slug}, "title": {"Owned"}, "content": {tc.content}, "template": {"1"}}
-			req := httptest.NewRequest(http.MethodPost, "/admin/publish", strings.NewReader(fields.Encode()))
+			req := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(fields.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			resp, err := testRequest(app, req)
 			if err != nil {
@@ -53,7 +53,7 @@ func TestEditorPublishHandlerRejectsExecutableMarkdown(t *testing.T) {
 	}
 	fields := url.Values{"id": {articleID}, "slug": {"owned"}, "title": {"Owned"},
 		"content": {"before <script>alert(2)</script> after"}, "template": {"1"}}
-	req := httptest.NewRequest(http.MethodPost, "/admin/publish", strings.NewReader(fields.Encode()))
+	req := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(fields.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := testRequest(app, req)
 	if err != nil {

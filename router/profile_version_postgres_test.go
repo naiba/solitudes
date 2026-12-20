@@ -44,7 +44,7 @@ func TestPostgresAProfileFormFilledBeforeAnotherSaveIsNotSaved(t *testing.T) {
 	}
 	app := profilePagesTestRouter(t, db)
 	app.Use(auth, csrfGuard)
-	app.Get("/account", requireAccount, accountPage)
+	app.Get("/account/profile", requireAccount, accountProfilePage)
 	app.Post("/account/profile", requireAccount, updateAccountProfile)
 	app.Get("/admin/users/{id}", requireAdmin, adminUserDetail)
 	app.Post("/admin/users/{id}/profile", requireAdmin, adminUpdateUserProfile)
@@ -74,7 +74,7 @@ func TestPostgresAProfileFormFilledBeforeAnotherSaveIsNotSaved(t *testing.T) {
 		}
 		return account
 	}
-	_, page := send(http.MethodGet, "/account", "member-session", nil)
+	_, page := send(http.MethodGet, "/account/profile", "member-session", nil)
 	memberForm := url.Values{"nickname": {"Member"}, "bio": {"An unwanted bio."}, "directory_visible": {"on"}, "profile_version": {version(page)}}
 	_, adminPage := send(http.MethodGet, "/admin/users/"+member.ID, "admin-session", nil)
 	if status, _ := send(http.MethodPost, "/admin/users/"+member.ID+"/profile", "admin-session", url.Values{"nickname": {"Member"}, "email": {member.Email},

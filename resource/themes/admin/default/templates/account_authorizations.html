@@ -1,7 +1,6 @@
-{{define "site/account_authorizations"}}
-{{template "site/header" .}}
-{{template "site/menu" .}}
-<main id="main-content" class="account-authorizations account-center ">
+{{define "admin/account_authorizations"}}
+{{template "admin/header" .}}
+<div id="main-content" class="account-authorizations account-center ">
   <p class="account-back"><a href="/account">{{.Tr.T "my_account"}}</a></p>
   <h1 class="page-title">{{.Tr.T "authorized_applications"}}</h1>
   <p>{{.Tr.T "authorized_apps_hint"}}</p>
@@ -22,8 +21,8 @@
     </li>
   {{else}}<li class="authorization-empty" data-testid="authorizations-empty">{{.Tr.T "no_authorized_applications"}}</li>{{end}}
   </ul>
-  {{template "site/pagination" (dict "nav" .Data.navigation "tr" .Tr)}}
-</main>
-<script src="/static/site/indie/js/account.js?v=confirmation-readiness"></script>
-{{template "site/footer" .}}
+  {{template "admin/pagination" (dict "nav" .Data.navigation "tr" .Tr)}}
+</div>
+<script src="/static/admin/default/account.js?v=workspace"></script>
+{{template "admin/footer" .}}
 {{end}}

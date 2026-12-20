@@ -165,7 +165,14 @@ test('poll dialog cancellation, validation and removal respect the unsaved artic
 });
 
 test('quick post keeps the ballot after a rejected save and publishes it exactly once on retry', async ({ page }) => {
-  await openEditor(page, '/admin');
+  await page.goto('/admin');
+  await expect(page.getByTestId('health-database')).toBeVisible();
+  await expect(page.locator('#topicContent')).toHaveCount(0);
+  await expect(page.locator('.admin-container a[href="/admin/topic"]')).toHaveCount(0);
+  if (await page.getByTestId('admin-nav-toggle').isVisible()) await page.getByTestId('admin-nav-toggle').click();
+  await page.locator('.sidebar-compose [data-testid="admin-nav-topic"]').click();
+  await expect(page).toHaveURL(/\/admin\/topic$/);
+  await page.waitForFunction(() => typeof vditor !== 'undefined' && !!vditor.vditor?.lute);
   await page.evaluate(() => vditor.setValue('Choose a hiking trail'));
   await page.locator('[data-type=topic-poll]').click();
   const choices = ['Lake', 'Hill', 'Orchard', 'River', 'Coast'];
@@ -333,8 +340,7 @@ test('edits during a save survive a conflict and a successful close cannot be su
 });
 
 test('a plain status excludes a cancelled poll and retains the selected audience and warning', async ({ page }) => {
-  await page.goto('/following/library');
-  await page.locator('#compose > summary').click();
+  await page.goto('/account/statuses');
   const editor = page.locator('#compose');
   const audience = editor.locator('[name=audience]');
   const warning = editor.locator('[name=cw]');
@@ -364,18 +370,22 @@ test('a plain status excludes a cancelled poll and retains the selected audience
   expect(Object.fromEntries(form)).toEqual({
     action: 'publish_status', audience: 'unlisted', cw: 'Spoilers', body: 'The last scene',
   });
-  await page.locator('#statuses > summary').click();
+  await expect(page).toHaveURL(/\/account\/statuses#statuses$/);
   await page.locator('#statuses details > summary').filter({ hasText: 'Spoilers' }).click();
   await expect(page.locator('#statuses')).toContainText('The last scene');
 });
 
 test('library selectors reserve space for the arrow on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 760 });
-  await page.goto('/following/library');
-  await page.locator('#compose > summary').click();
+  await page.goto('/account');
+  await page.getByTestId('admin-nav-toggle').click();
+  await page.locator('#admin-navigation a[href="/account/statuses"]').click();
   await page.locator('[aria-controls=statusPoll]').click();
-  await page.locator('#quotes > summary').click();
   for (const selector of ['#statusAudience', '#statusPollUnit', '#quotes select']) {
+    if (selector === '#quotes select') {
+      await page.getByTestId('admin-nav-toggle').click();
+      await page.locator('#admin-navigation a[href="/account/interactions"]').click();
+    }
     const select = page.locator(selector);
     await expect(select).toBeVisible();
     const { padding, inset, right } = await select.evaluate(el => ({
@@ -391,8 +401,7 @@ test('library selectors reserve space for the arrow on a narrow screen', async (
 });
 
 test('federated post duration controls submit only the chosen unit and closing retains the results', async ({ page }) => {
-  await page.goto('/following/library');
-  await page.locator('#compose > summary').click();
+  await page.goto('/account/statuses');
   await page.locator('[aria-controls=statusPoll]').click();
   const unit = page.locator('#statusPollUnit');
   const amount = page.locator('#compose [name=poll_duration]');
@@ -420,7 +429,7 @@ test('federated post duration controls submit only the chosen unit and closing r
   const form = new URLSearchParams((await save).postData()!);
   expect(form.get('poll_unit')).toBe('unlimited');
   expect(form.has('poll_duration')).toBe(false);
-  await page.locator('#statuses > summary').click();
+  await expect(page).toHaveURL(/\/account\/statuses#statuses$/);
   const close = page.locator('#statuses button[value=close_poll]');
   await expect(close).toBeVisible();
   page.once('dialog', dialog => dialog.accept());

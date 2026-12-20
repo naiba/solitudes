@@ -25,7 +25,7 @@ func TestFolioEditorialRendersLeadSixRecentAndIndependentRecommendations(t *test
 	config := &model.Config{}
 	config.Site.Theme, config.Admin.Theme = "folio", "default"
 	config.Site.SpaceName, config.Site.Domain = "Test Journal", "example.test"
-	intro, err := os.ReadFile("e2e/fixtures/lifelonglearn-hometop.html")
+	intro, err := os.ReadFile("e2e/fixtures/custom-home-introduction.html")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestFolioEditorialRendersLeadSixRecentAndIndependentRecommendations(t *test
 			if masthead < 0 || custom <= masthead || (count > 0 && stories <= custom) {
 				t.Error("expected masthead, custom introduction, then stories")
 			}
-			if !strings.Contains(html, "function calculateAge(startDate)") || !strings.Contains(html, `href="https://nai.ba"`) {
+			if !strings.Contains(html, "beds.reduce(") || !strings.Contains(html, `href="https://garden.example/guide"`) {
 				t.Error("custom script/link should render unchanged")
 			}
 			if got := strings.Count(html, `data-testid="folio-story"`); got != min(7, count) {
@@ -294,8 +294,8 @@ func TestTOCSelfNumbered(t *testing.T) {
 		"chapter ordinals":                   {[]string{"第一章 开始", "后记"}, true},
 		"enumeration with a pause mark":      {[]string{"1、安装", "2、配置"}, true},
 		"plain headings":                     {[]string{"v0 到 v1", "设计理念", "总结"}, false},
-		"a year is not a number of order":    {[]string{"2025 年终总结", "3D 打印", "1.2 版本更新", "10x engineers"}, false},
-		"a decimal is not a number of order": {[]string{"Results", "0.31.0 开始有的 LazyAccount"}, false},
+		"a year is not a number of order":    {[]string{"2000 年观测记录", "3D 打印", "1.2 版本更新", "10x engineers"}, false},
+		"a decimal is not a number of order": {[]string{"Results", "0.12.0 新增的图表"}, false},
 	} {
 		if got := tocSelfNumbered(outline(tc.titles...)); got != tc.want {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)

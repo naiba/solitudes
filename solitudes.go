@@ -359,6 +359,9 @@ func initializeDatabase(db *gorm.DB) error {
 	if err := db.Exec("CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\";").Error; err != nil {
 		return fmt.Errorf("failed to create uuid-ossp extension: %w", err)
 	}
+	if err := migrateNoteTitles(db); err != nil {
+		return fmt.Errorf("migrate short post titles: %w", err)
+	}
 	// RemotePost comes before Comment: comments of reply pages refer to it.
 	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCConsent{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.Article{}, &model.ArticleHistory{}, &model.RedirectRule{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.Comment{}, &model.FeedVisit{}, &model.OperationDay{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.InstanceEmoji{}, &model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.TopicVote{}, &model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
 		&model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{}, &model.OutgoingCharge{}, &model.FormSubmission{}); err != nil {

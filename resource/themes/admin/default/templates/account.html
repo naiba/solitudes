@@ -1,0 +1,105 @@
+{{define "admin/account"}}
+{{template "admin/header" .}}
+<div id="main-content" class="account-center personal-dashboard" data-testid="personal-dashboard">
+  {{template "admin/account_heading" (dict "title" (.Tr.T "personal_dashboard") "Tr" .Tr "Account" .Account "Conf" .Conf "Data" .Data "PersonalFederated" .PersonalFederated)}}
+  {{template "admin/delivery_problems" (dict "problems" .Data.delivery_problems "tr" .Tr)}}
+  {{if .Account.Role.CanPublish}}
+  <nav class="account-shortcuts" data-testid="account-workspace" aria-label="{{.Tr.T "manage_content"}}">
+    <a href="/account/publish" data-testid="account-compose">{{template "admin/account_icon" "M13 6H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-8M17 3a2.8 2.8 0 0 1 4 4L11 17l-5 1 1-5Z"}}<span>{{.Tr.T "compose_article"}}</span></a>
+    <a href="/account/topic" data-testid="account-topic">{{template "admin/account_icon" "M21 11a9 9 0 0 1-12 8.5L3 21l1.6-5A9 9 0 1 1 21 11ZM8 11h.1m3.9 0h.1m3.9 0h.1"}}<span>{{.Tr.T "public_topic"}}</span></a>
+    {{if .PersonalFederated}}
+    <a href="/account/statuses"><i class="fa-solid fa-globe" aria-hidden="true"></i><span>{{.Tr.T "status_compose"}}</span></a>
+    {{else}}
+    <a href="/following" data-testid="account-following">{{template "admin/account_icon" "M4 5a15 15 0 0 1 15 15M4 11a9 9 0 0 1 9 9M7 18.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z"}}<span>{{.Tr.T "my_following"}}</span></a>
+    {{end}}
+    <a href="/account/articles" data-testid="account-manage-articles">{{template "admin/account_icon" "M5 3h10l4 4v14H5ZM14 3v5h5M9 12h6m-6 4h4"}}<span>{{.Tr.T "my_articles"}}</span></a>
+  </nav>
+  {{$stats := .Data.overview}}
+  <dl class="writing-stats">
+    <div><dt>{{.Tr.T "articles"}}</dt><dd data-stat="articles">{{$stats.Articles}}</dd></div>
+    <div><dt>{{.Tr.T "personal_topics"}}</dt><dd data-stat="topics">{{$stats.Topics}}</dd></div>
+    <div><dt>{{.Tr.T "received_comments"}}</dt><dd data-stat="comments">{{$stats.Comments}}</dd></div>
+    <div><dt>{{.Tr.T "received_likes"}}</dt><dd data-stat="likes">{{$stats.Likes}}</dd></div>
+  </dl>
+  {{else}}
+  <nav class="reader-shortcuts">
+    <a href="/account/profile">{{.Tr.T "edit_account_profile"}}</a>
+    <a href="/account/security">{{.Tr.T "security"}}</a>
+    <a href="/readers/">{{.Tr.T "reader_circle"}}</a>
+  </nav>
+  {{end}}
+  <div class="overview-grid">
+    {{if .Account.Role.CanPublish}}
+    <section class="account-card">
+      <h2>{{.Tr.T "recent_publications"}}</h2>
+      <ul class="overview-list">
+        {{range .Data.overview.Recent}}
+        <li><time datetime="{{iso8601 .CreatedAt}}">{{tf .CreatedAt "01-02"}}</time>
+          <a class="overview-item" href="/{{pathEscape .Slug}}">{{if not .Public}}<i class="fa-solid fa-lock" aria-label="{{$.Tr.T (printf "visibility_%s" .Visibility)}}"></i> {{end}}{{noteTitle .Title .GeneratedNoteTitle ($.Tr.T "date_format")}}</a>
+          <a class="overview-edit" href="/account/publish?id={{.ID}}">{{$.Tr.T "edit"}}</a>
+        </li>
+        {{else}}<li>{{.Tr.T "no_publications"}}</li>{{end}}
+      </ul>
+    </section>
+    {{end}}
+    <section class="account-card">
+      <h2>{{.Tr.T "recent_interactions"}}</h2>
+      {{if .PersonalFederated}}
+      <div class="inbox-links">
+        <a href="/following/library#notifications">{{.Tr.T "unread_notifications"}} <strong data-stat="notices">{{.Data.unread}}</strong></a>
+        <a href="/following/private">{{.Tr.T "unread_messages"}} <strong data-stat="messages">{{.Data.private_unread}}</strong></a>
+        {{if .Data.overview.Requests}}<a href="/following/library#requests">{{.Tr.T "follow_requests"}} <strong data-stat="requests">{{.Data.overview.Requests}}</strong></a>{{end}}
+        {{if .Data.overview.Quotes}}<a href="/following/library#quotes">{{.Tr.T "pending_quotes"}} <strong data-stat="quotes">{{.Data.overview.Quotes}}</strong></a>{{end}}
+      </div>
+      {{end}}
+      <ul class="overview-list">
+        {{range .Data.notices}}
+        <li><time datetime="{{iso8601 .At}}">{{tf .At "01-02"}}</time>
+          <a class="overview-item" href="{{.Link}}">{{template "admin/notice_text" (dict "Name" .Name "Kind" .Kind "Tr" $.Tr)}}</a>
+        </li>
+        {{else}}<li>{{.Tr.T "no_activity"}}</li>{{end}}
+      </ul>
+    </section>
+    {{if .PersonalFederated}}
+    <section class="account-card reading-preview" data-testid="timeline-preview">
+      <header><h2>{{.Tr.T "reading_updates"}}</h2>
+        <div><a href="/following/sources">{{.Tr.T "following_title"}} <strong data-stat="following">{{.Data.overview.Following}}</strong></a>
+        <span>{{.Tr.T "fediverse_followers"}} <strong data-stat="followers">{{.Data.overview.Followers}}</strong></span></div>
+      </header>
+      <ul class="overview-list">
+        {{range .Data.overview.Reading}}
+        <li><time datetime="{{iso8601 .ListedAt}}">{{tf .ListedAt "01-02"}}</time>
+          <a class="overview-item" href="/following/posts/{{.ID}}">{{if .AuthorName}}<strong>{{.AuthorName}}</strong> · {{end}}{{if .Label}}{{.Label}}{{else}}{{$.Tr.T "following_read_more"}}{{end}}</a>
+        </li>
+        {{else}}<li>{{.Tr.T "no_reading_updates"}}</li>{{end}}
+      </ul>
+      <a class="overview-more" href="/following">{{.Tr.T "my_following"}} <span aria-hidden="true">→</span></a>
+    </section>
+    {{end}}
+    {{if .Data.reader_actor}}
+    <section class="account-card" id="reader-poll">
+      <h2>{{.Tr.T "reader_poll_title"}}</h2>
+      <form action="/account/poll" method="post">
+        <label for="reader-poll-url">{{.Tr.T "reader_poll_url"}}</label>
+        <input id="reader-poll-url" name="url" type="url" required maxlength="2048" placeholder="https://…" {{with .Data.reader_poll}}value="{{.Post.ObjectID}}"{{end}}>
+        <button type="submit">{{.Tr.T "reader_poll_open"}}</button>
+      </form>
+      <p class="circle-privacy">{{.Tr.T "reader_poll_privacy"}}</p>
+      {{with .Data.reader_poll}}
+      <p><strong>{{.Post.AuthorHandle}}</strong></p>
+      {{if .Post.Summary}}<p>{{.Post.Summary}}</p>{{end}}
+      <p>{{.Text}}</p>
+      {{template "admin/remote_poll" (dict "poll" .Poll "id" .Post.ID "Tr" $.Tr)}}
+      {{end}}
+    </section>
+    {{end}}
+  </div>
+</div>
+{{template "admin/footer" .}}
+{{end}}
+{{define "admin/account_icon"}}<svg class="account-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{.}}"/></svg>{{end}}
+
+{{define "admin/account_heading"}}
+  <header class="account-heading"><h1 class="page-title">{{.title}}</h1><div class="account-heading-actions"><a href="{{profilePath .Account}}" data-testid="account-public-profile">{{.Tr.T "view_public_profile"}}</a><form action="/logout" method="post"><button type="submit" data-testid="account-logout">{{.Tr.T "logout"}}</button></form></div></header>
+  <p class="account-summary" data-testid="account-summary"><img class="account-avatar" src="{{generatedAvatarURL .Account.ID}}" alt="" width="32" height="32" data-testid="account-avatar"><span>{{.Account.Nickname}}</span><span class="account-summary-email">{{.Account.Email}}</span><span class="account-summary-role" data-testid="account-role">{{if .Account.Role.IsAdmin}}{{.Tr.T "role_admin"}}{{else if .Account.Role.CanPublish}}{{.Tr.T "role_editor"}}{{else}}{{.Tr.T "role_user"}}{{end}}</span>{{if and .Account.Username (or .PersonalFederated .Data.reader_actor)}}<span class="account-handle">@{{derefString .Account.Username}}@{{.Conf.Site.Domain}}</span>{{end}}</p>
+{{end}}

@@ -22,14 +22,16 @@ const MaxBioRunes = 5000
 
 // Account is the sole persisted login identity and credential source.
 type Account struct {
-	QuotePolicy      string         `gorm:"not null;default:public" json:"-"`
-	ApproveFollowers bool           `gorm:"not null;default:false" json:"-"`
-	MutedActors      pq.StringArray `gorm:"type:text[]" json:"-"`
-	BlockedActors    pq.StringArray `gorm:"type:text[]" json:"-"`
-	FollowedTags     pq.StringArray `gorm:"type:text[]" json:"-"`
-	SavedPosts       pq.StringArray `gorm:"type:text[]" json:"-"`
-	Aliases          pq.StringArray `gorm:"type:text[]" json:"-"`
-	MovedTo          string         `json:"-"`
+	// Only keys from the private notification list, never message text.
+	SeenNotifications pq.StringArray `gorm:"type:text[]" json:"-"`
+	QuotePolicy       string         `gorm:"not null;default:public" json:"-"`
+	ApproveFollowers  bool           `gorm:"not null;default:false" json:"-"`
+	MutedActors       pq.StringArray `gorm:"type:text[]" json:"-"`
+	BlockedActors     pq.StringArray `gorm:"type:text[]" json:"-"`
+	FollowedTags      pq.StringArray `gorm:"type:text[]" json:"-"`
+	SavedPosts        pq.StringArray `gorm:"type:text[]" json:"-"`
+	Aliases           pq.StringArray `gorm:"type:text[]" json:"-"`
+	MovedTo           string         `json:"-"`
 
 	ID       string `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()" json:"id"`
 	Email    string `gorm:"uniqueIndex;not null" json:"email"`
@@ -91,6 +93,8 @@ type EmailAction struct {
 }
 
 type ExternalIdentity struct {
+	// Display only. Authentication always uses the provider and subject.
+	LoginHint string `json:"-"`
 	ID        string `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
 	AccountID string `gorm:"type:uuid;not null;index"`
 	Provider  string `gorm:"uniqueIndex:identity_provider_subject;not null"`

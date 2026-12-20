@@ -36,6 +36,7 @@ func loadArticleRevision(writer http.ResponseWriter, httpRequest *http.Request, 
 		return model.Article{}, err
 	}
 	latest.NewVersion = latest.Version
+	latest.GeneratedNoteTitle = history.GeneratedNoteTitle
 	latest.Version, latest.Title, latest.Content = history.Version, history.Title, history.Content
 	latest.CreatedAt, latest.UpdatedAt = history.CreatedAt, history.UpdatedAt
 	if latest.UpdatedAt.IsZero() {

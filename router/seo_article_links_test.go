@@ -243,7 +243,7 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 				{"user_profile", `[data-testid="public-profile-comment-article"]`, "", "thread=comment", "comment-comment", viewData{"profile": model.Account{Nickname: "Reader"}, "comments": []*model.Comment{comment}, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}}},
 				{"index", `[data-testid="home-comment-link"], [data-testid="topic-comment-link"]`, "", "thread=comment", "comment-comment", viewData{}},
 				{"index", `[data-testid="topic-reply-link"]`, "", "", "", viewData{}},
-				{"reader_circle", `[data-testid="reader-circle-activity-link"]`, "", "thread=comment", "comment-comment", viewData{"page": 1, "activity": []viewData{{"AccountID": "member", "Kind": "comment", "ArticleSlug": slug, "ArticleTitle": title, "CommentID": "comment", "HappenedAt": time.Time{}}}}},
+				{"reader_circle", `[data-testid="reader-circle-activity-link"]`, "", "thread=comment", "comment-comment", viewData{"page": 1, "activity": []readerCircleActivity{{AccountID: "member", Kind: "comment", ArticleSlug: slug, ArticleTitle: title, CommentID: "comment"}}}},
 			} {
 				t.Run(tc.name+"/"+tc.selector, func(t *testing.T) {
 					checkLinks(t, render(t, tc.name, tc.data), tc.selector, tc.suffix, tc.query, tc.fragment)
@@ -272,10 +272,10 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 
 func TestAdminArticleSlugLinks(t *testing.T) {
 	t.Chdir("..")
-	previous := translator.Trans
-	t.Cleanup(func() { translator.Trans = previous })
+	previous, previousAdmin := translator.Trans, translator.AdminTrans
+	t.Cleanup(func() { translator.Trans, translator.AdminTrans = previous, previousAdmin })
 	translator.Reload("cactus", "default")
-	catalog, _ := translator.Trans.GetTranslator("en")
+	catalog, _ := translator.AdminTrans.GetTranslator("en")
 	tr := &translator.Translator{Translator: catalog, Trans: catalog}
 	engine := html.New("resource/themes/admin/default/templates", ".html")
 	setFuncMap(engine)
@@ -286,7 +286,7 @@ func TestAdminArticleSlugLinks(t *testing.T) {
 	story := &model.Article{ID: "story", Slug: slug, Title: "Article", Version: 2}
 	conf := &model.Config{}
 	conf.Site.Domain = "example.test"
-	for _, name := range []string{"articles", "comments", "media", "index"} {
+	for _, name := range []string{"articles", "comments", "media", "topic"} {
 		t.Run(name, func(t *testing.T) {
 			data := viewData{
 				"articles":   []*model.Article{story},
@@ -298,14 +298,14 @@ func TestAdminArticleSlugLinks(t *testing.T) {
 				"view_links": viewData{"list": "/admin/" + name + "?view=list", "gallery": "/admin/" + name + "?view=gallery"},
 			}
 			var output bytes.Buffer
-			if err := engine.Render(&output, "admin/"+name, viewData{"Path": "/admin/" + name, "Tr": tr, "Conf": conf, "Account": &model.Account{Role: model.RoleAdmin}, "Data": data}); err != nil {
+			if err := engine.Render(&output, "admin/"+name, viewData{"WorkspaceRoot": "/admin", "Path": "/admin/" + name, "Tr": tr, "Conf": conf, "Account": &model.Account{Role: model.RoleAdmin}, "Data": data}); err != nil {
 				t.Fatal(err)
 			}
 			doc, err := goquery.NewDocumentFromReader(&output)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if name == "index" {
+			if name == "topic" {
 				if !strings.Contains(doc.Find("script:not([src])").Text(), `window.location.href = "/" + encodeURIComponent(data.Slug)`) {
 					t.Error("quick publish redirect must encode its slug")
 				}
@@ -331,8 +331,8 @@ func TestAdminArticleSlugLinks(t *testing.T) {
 
 func TestPublishArticleSlugHint(t *testing.T) {
 	t.Chdir("..")
-	previous := translator.Trans
-	t.Cleanup(func() { translator.Trans = previous })
+	previous, previousAdmin := translator.Trans, translator.AdminTrans
+	t.Cleanup(func() { translator.Trans, translator.AdminTrans = previous, previousAdmin })
 	translator.Reload("cactus", "default")
 	engine := html.New("resource/themes/admin/default/templates", ".html")
 	setFuncMap(engine)
@@ -341,11 +341,11 @@ func TestPublishArticleSlugHint(t *testing.T) {
 	}
 	for _, locale := range []string{"en", "zh"} {
 		t.Run(locale, func(t *testing.T) {
-			catalog, _ := translator.Trans.GetTranslator(locale)
+			catalog, _ := translator.AdminTrans.GetTranslator(locale)
 			tr := &translator.Translator{Translator: catalog, Trans: catalog}
 			var output bytes.Buffer
 			const slug = "中文 C#? % & +"
-			if err := engine.Render(&output, "admin/publish", viewData{"Path": "/admin/publish", "Tr": tr, "Conf": &model.Config{}, "Account": &model.Account{Role: model.RoleAdmin}, "Data": viewData{"article": &model.Article{Slug: slug}}}); err != nil {
+			if err := engine.Render(&output, "admin/publish", viewData{"WorkspaceRoot": "/admin", "Path": "/admin/publish", "Tr": tr, "Conf": &model.Config{}, "Account": &model.Account{Role: model.RoleAdmin}, "Data": viewData{"article": &model.Article{Slug: slug}}}); err != nil {
 				t.Fatal(err)
 			}
 			doc, err := goquery.NewDocumentFromReader(&output)

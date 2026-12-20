@@ -30,8 +30,7 @@
 
    Headlines used to be in the display face. Its bold is a fine line (600 and
    700 are almost the same weight), and beside the system's bold Song a Latin
-   word looked a size lighter: "Fake Work" over "工作十年" in one list,
-   "CloudCode" beside "一站式云端" in one title. The text serif's semibold has
+   word looked lighter in mixed Chinese and Latin titles. The text serif's semibold has
    the colour of the Song bold, so a headline in two scripts reads as one line.
    Do not move headlines back to the display face, and do not try to tell the
    scripts apart with :lang(): <html lang> follows the reader's interface
@@ -51,9 +50,8 @@
 /* One weight for each rank, whatever the page: a page's own title is bold,
    a section's heading and a story's title are semibold. Some were 500, which
    Chinese faces do not have: "读者圈" stood in regular beside a bold "文章". */
-.page-title, .reader-circle-intro h1, .public-profile-name h1, .account-heading h1, .account-authorizations > h1, .account-clients > h1 { font-weight: 700; }
-.account-settings .account-card h2, .book-section > h2, .book-nav > h2, .account-authorizations .authorization-heading h2, .account-clients .account-card h2,
-.book-chapter-list .chapter-title, .book-continue .sibling-title, .comments-heading { font-weight: 600; }
+.page-title, .reader-circle-intro h1, .public-profile-name h1 { font-weight: 700; }
+.book-section > h2, .book-nav > h2, .book-chapter-list .chapter-title, .book-continue .sibling-title, .comments-heading { font-weight: 600; }
 /* Headings inside a piece had no weight of their own and stood lighter than
    the paragraph under them. */
 .app-prose :is(h1, h2, h3, h4, h5, h6) { font-weight: 600; }

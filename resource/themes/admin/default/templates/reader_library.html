@@ -1,0 +1,90 @@
+{{define "admin/reader_library"}}
+{{template "admin/header" .}}
+<div id="main-content" class="following-page reader-library">
+  {{template "admin/following_heading" .}}
+  {{if .Data.pending}}
+  <section id="requests">
+    <h2>{{.Tr.T "follow_requests"}}</h2>
+    {{range .Data.pending}}
+    <form method="post" action="/following/library">
+      <input type="hidden" name="id" value="{{.ActorID}}"><input type="hidden" name="follow" value="{{.FollowID}}">
+      <a href="{{externalLink .ActorID}}">{{.ActorID}}</a>
+      <button name="action" value="approve">{{$.Tr.T "follow_accept"}}</button>
+      <button name="action" value="reject">{{$.Tr.T "follow_reject"}}</button>
+    </form>{{end}}
+  </section>
+  {{end}}
+  {{if or .Data.quotes .Data.quote_navigation.Previous}}
+  <section id="quotes">
+    <h2>{{.Tr.T "quote_requests"}}</h2>
+    {{range .Data.quotes}}
+    <form method="post" action="/following/library">
+      <input type="hidden" name="id" value="{{.ID}}">
+      <a href="{{externalLink .Actor}}">{{.Actor}}</a>
+      <a href="{{.Target}}">{{$.Tr.T "quote_original"}}</a>
+      {{if eq .State "pending"}}
+      {{if .Excerpt}}<p>{{.Excerpt}}</p>{{end}}
+      <button name="action" value="quote_approve">{{$.Tr.T "follow_accept"}}</button>
+      <button name="action" value="quote_reject">{{$.Tr.T "follow_reject"}}</button>
+      {{else}}
+      <a href="{{externalLink .Quote}}">{{$.Tr.T "quote_post"}}</a>
+      <button name="action" value="quote_revoke">{{$.Tr.T "quote_revoke"}}</button>
+      {{end}}
+    </form>{{end}}
+    {{template "admin/pagination" (dict "nav" .Data.quote_navigation "tr" .Tr "class" "following-pagination" "label" (.Tr.T "quote_requests"))}}
+  </section>
+  {{end}}
+  <section id="notifications">
+    <h2>{{.Tr.T "reader_activity"}}</h2>
+    {{range .Data.notices}}
+    <p><time datetime="{{iso8601 .At}}">{{tf .At "01-02"}}</time> · <a href="{{.Link}}">{{template "admin/notice_text" (dict "Name" .Name "Kind" .Kind "Tr" $.Tr)}}</a></p>
+    {{else}}<p>{{.Tr.T "no_activity"}}</p>{{end}}
+  </section>
+</div>
+{{template "admin/footer" .}}
+{{end}}
+
+{{define "admin/saved_posts"}}
+{{template "admin/header" .}}
+<div id="main-content" class="following-page reader-library">
+  {{template "admin/following_heading" .}}
+  <section id="saved">
+    <h2>{{.Tr.T "saved_reading"}}</h2>
+    {{range .Data.saved}}
+    <form method="post" action="/following/library">
+      <input name="id" type="hidden" value="{{.Post.ID}}">
+      {{if .Post.Kind}}<a href="/following/posts/{{.Post.ID}}">{{or .Post.Title .Post.AuthorName .Post.AuthorHandle .Host}} · {{tf .Post.PublishedAt "2006-01-02"}}</a>{{else}}{{$.Tr.T "post_unavailable"}}{{end}}
+      <button name="action" value="unsave">{{$.Tr.T "unsave_reading"}}</button>
+    </form>{{else}}<p class="library-empty">{{.Tr.T "empty_saved"}}</p>{{end}}
+    {{template "admin/pagination" (dict "nav" .Data.navigation "tr" .Tr "class" "following-pagination" "label" (.Tr.T "saved_reading"))}}
+  </section>
+</div>
+{{template "admin/footer" .}}
+{{end}}
+
+{{define "admin/followed_tags"}}
+{{template "admin/header" .}}
+<div id="main-content" class="following-page reader-library">
+  {{template "admin/following_heading" .}}
+  <section id="tags">
+    <h2>{{.Tr.T "tag_watch"}}</h2>
+    <form method="post" action="/following/library"><input name="id" maxlength="255" required placeholder="#Tag" aria-label="{{.Tr.T "tag_watch"}}"><button name="action" value="tag">{{.Tr.T "tag_watch"}}</button></form>
+    {{range .Account.FollowedTags}}<form method="post" action="/following/library"><input type="hidden" name="id" value="{{.}}"><a href="/tags/{{pathEscape .}}/">#{{.}}</a> <button name="action" value="untag">{{$.Tr.T "tag_leave"}}</button></form>{{end}}
+    {{range .Data.tag_posts}}<p><a href="/{{pathEscape .Slug}}">{{noteTitle .Title .GeneratedNoteTitle ($.Tr.T "date_format")}}</a></p>{{end}}
+  </section>
+</div>
+{{template "admin/footer" .}}
+{{end}}
+
+{{define "admin/import_results"}}
+{{template "admin/header" .}}
+<div id="main-content" class="following-page reader-library">
+  {{template "admin/following_heading" .}}
+  <p>{{.Tr.T "import_summary" (int2str .Data.imported)}}</p>
+  {{range .Data.failed}}<p>{{.}}</p>{{end}}
+  <a href="/following/sources">{{.Tr.T "following_tab_sources"}}</a>
+</div>
+{{template "admin/footer" .}}
+{{end}}
+
+{{define "admin/notice_text"}}{{.Name}} {{if eq .Kind "follow"}}{{$.Tr.T "notice_follow"}}{{else if eq .Kind "like"}}{{$.Tr.T "notice_like"}}{{else if eq .Kind "repost"}}{{$.Tr.T "notice_repost"}}{{else if eq .Kind "reply"}}{{$.Tr.T "notice_reply"}}{{else}}{{$.Tr.T "notice_mention"}}{{end}}{{end}}

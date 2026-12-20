@@ -21,10 +21,10 @@ import (
 // optimized ones must give the same lists.
 const referenceContributions = `
 	SELECT author_id AS account_id, articles.id AS event_id, 3 AS weight, 'article' AS kind, articles.slug AS article_slug,
-	       articles.title AS article_title, '' AS comment_id, '' AS excerpt, false AS markdown, created_at AS happened_at
+	       articles.title AS article_title, articles.generated_note_title, '' AS comment_id, '' AS excerpt, false AS markdown, created_at AS happened_at
 	FROM articles WHERE author_id IS NOT NULL AND visibility = 'public'
 	UNION ALL
-	SELECT comments.account_id, comments.id, 1, 'comment', articles.slug, articles.title, comments.id::text,
+	SELECT comments.account_id, comments.id, 1, 'comment', articles.slug, articles.title, articles.generated_note_title, comments.id::text,
 	       comments.content, comments.markdown, comments.created_at
 	FROM comments JOIN articles ON articles.id = comments.article_id
 	WHERE comments.account_id IS NOT NULL AND comments.is_spam = false AND articles.visibility = 'public'
@@ -52,7 +52,7 @@ func referenceActiveReaders(t *testing.T) []readerCircleMember {
 func referenceReaderActivity(t *testing.T, limit int) []readerCircleActivity {
 	var activity []readerCircleActivity
 	if err := solitudes.System.DB.Raw(`
-		SELECT a.id AS account_id, a.username, a.nickname, a.role, feed.kind, feed.article_slug, feed.article_title,
+		SELECT a.id AS account_id, a.username, a.nickname, a.role, feed.kind, feed.article_slug, feed.article_title, feed.generated_note_title,
 		       feed.comment_id, feed.excerpt, feed.markdown, feed.happened_at
 		FROM (`+referenceContributions+`) AS feed JOIN accounts AS a ON a.id = feed.account_id
 		WHERE a.directory_hidden = false AND a.email_verified_at IS NOT NULL AND a.disabled_at IS NULL

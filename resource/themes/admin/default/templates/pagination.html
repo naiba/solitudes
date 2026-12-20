@@ -1,9 +1,9 @@
 {{define "admin/pagination"}}
 {{$jump := false}}{{if .nav.TotalPage}}{{$jump = gt .nav.TotalPage 1}}{{end}}
 {{if or .nav.Previous .nav.Next $jump}}
-<nav class="list-pagination" data-testid="pagination" aria-label="{{.tr.T "page_number" (int2str .nav.Page)}}">
+<nav class="list-pagination" data-testid="pagination" aria-label="{{or .label (.tr.T "page_number" (int2str .nav.Page))}}">
 {{if .nav.Previous}}<a href="{{.nav.Previous}}" rel="prev" data-testid="pagination-previous">{{.tr.T "previous_page"}}</a>{{end}}
-<span aria-current="page">{{if $jump}}{{.tr.T "page_of" (int2str .nav.Page) (int2str .nav.TotalPage)}}{{else}}{{.tr.T "page_number" (int2str .nav.Page)}}{{end}}</span>
+<span aria-current="page">{{if and $jump (not .nav.OpenEnded)}}{{.tr.T "page_of" (int2str .nav.Page) (int2str .nav.TotalPage)}}{{else}}{{.tr.T "page_number" (int2str .nav.Page)}}{{end}}</span>
 {{if .nav.Next}}<a href="{{.nav.Next}}" rel="next" data-testid="pagination-next">{{.tr.T "next_page"}}</a>{{end}}
 {{template "admin/page_jump" .}}
 </nav>

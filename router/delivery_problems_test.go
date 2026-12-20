@@ -29,13 +29,15 @@ func TestDeliveryReasonExplainsTheAnswer(t *testing.T) {
 	}
 }
 
-// Every theme tells the author, and only through these partials, which
-// servers did not take their content, and points from the introduction field
-// and the profile page to the details.
+// The shared workspace lists failures and links to them from the bio
+// field. Each public theme links only the owner back to those details.
 func TestEveryThemeShowsDeliveryProblems(t *testing.T) {
 	t.Chdir("..")
-	previous := translator.Trans
-	t.Cleanup(func() { translator.Trans = previous })
+	workspace := html.New("resource/themes/admin/default/templates", ".html")
+	setFuncMap(workspace)
+	if err := workspace.Load(); err != nil {
+		t.Fatal(err)
+	}
 	at := time.Date(2026, 12, 14, 8, 0, 0, 0, time.UTC)
 	problems := deliveryProblems{
 		Profile:    []deliveryProblem{{Host: "mastodon.example", Reason: "delivery_reason_too_large", Status: 413, At: at, Profile: true}},
@@ -43,8 +45,9 @@ func TestEveryThemeShowsDeliveryProblems(t *testing.T) {
 		FailedMore: 3, Retrying: 2,
 	}
 	for _, theme := range []string{"cactus", "folio", "indie"} {
-		translator.Reload(theme, "default")
-		tr, _ := translator.Trans.GetTranslator("zh")
+		publicCatalog, workspaceCatalog := translator.Build(theme, "default")
+		publicTr, _ := publicCatalog.GetTranslator("zh")
+		tr, _ := workspaceCatalog.GetTranslator("zh")
 		translated := &translator.Translator{Translator: tr, Trans: tr}
 		engine := html.New("resource/themes/site/"+theme+"/templates", ".html")
 		setFuncMap(engine)
@@ -54,7 +57,11 @@ func TestEveryThemeShowsDeliveryProblems(t *testing.T) {
 		render := func(view string, value deliveryProblems) *goquery.Document {
 			t.Helper()
 			var output bytes.Buffer
-			if err := engine.Render(&output, view, viewData{"problems": value, "tr": translated}); err != nil {
+			templates, catalog := workspace, translated
+			if strings.HasPrefix(view, "site/") {
+				templates, catalog = engine, &translator.Translator{Translator: publicTr, Trans: publicTr}
+			}
+			if err := templates.Render(&output, view, viewData{"problems": value, "tr": catalog}); err != nil {
 				t.Fatalf("%s %s: %v", theme, view, err)
 			}
 			doc, err := goquery.NewDocumentFromReader(&output)
@@ -63,7 +70,7 @@ func TestEveryThemeShowsDeliveryProblems(t *testing.T) {
 			}
 			return doc
 		}
-		doc := render("site/delivery_problems", problems)
+		doc := render("admin/delivery_problems", problems)
 		notice := doc.Find(`[data-testid="delivery-problems"]`)
 		if notice.Length() != 1 || notice.AttrOr("id", "") != "fediverse-delivery" {
 			t.Fatalf("%s: notice missing", theme)
@@ -84,7 +91,7 @@ func TestEveryThemeShowsDeliveryProblems(t *testing.T) {
 		if script := doc.Find("script").Text(); !strings.Contains(script, "hashchange") || !strings.Contains(script, `a[href="#fediverse-delivery"]`) {
 			t.Errorf("%s: links to the details must open them", theme)
 		}
-		onlyContent := render("site/delivery_problems", deliveryProblems{Failed: problems.Failed}).Find(".delivery-notice-count").Text()
+		onlyContent := render("admin/delivery_problems", deliveryProblems{Failed: problems.Failed}).Find(".delivery-notice-count").Text()
 		if onlyContent != translated.T("delivery_summary_content", "1") {
 			t.Errorf("%s: summary with content problems only %q", theme, onlyContent)
 		}
@@ -98,7 +105,7 @@ func TestEveryThemeShowsDeliveryProblems(t *testing.T) {
 		if !strings.Contains(doc.Find(`[data-testid="delivery-more"]`).Text(), "3") || !strings.Contains(doc.Find(`[data-testid="delivery-retrying"]`).Text(), "2") {
 			t.Errorf("%s: counts of more and retrying servers", theme)
 		}
-		warning := render("site/delivery_bio_warning", problems).Find(`[data-testid="bio-delivery-warning"]`)
+		warning := render("admin/delivery_bio_warning", problems).Find(`[data-testid="bio-delivery-warning"]`)
 		if warning.Length() != 1 || warning.Find("a").AttrOr("href", "") != "#fediverse-delivery" || !strings.Contains(warning.Text(), "1") {
 			t.Errorf("%s: introduction field warning %q", theme, warning.Text())
 		}
@@ -107,7 +114,7 @@ func TestEveryThemeShowsDeliveryProblems(t *testing.T) {
 			t.Errorf("%s: owner notice on the profile page", theme)
 		}
 		// Nothing wrong: nothing shown.
-		for _, view := range []string{"site/delivery_problems", "site/delivery_bio_warning", "site/delivery_owner_notice"} {
+		for _, view := range []string{"admin/delivery_problems", "admin/delivery_bio_warning", "site/delivery_owner_notice"} {
 			if text := strings.TrimSpace(render(view, deliveryProblems{Retrying: 1}).Text()); text != "" {
 				t.Errorf("%s %s without refusals: %q", theme, view, text)
 			}

@@ -24,10 +24,14 @@ func TestAdminPagesUseTheAdminCatalog(t *testing.T) {
 		}
 		return requestValue(request, solitudes.CtxTranslator).(*translator.Translator).T("next")
 	}
-	if got := wording("/admin/comments"); got != "下一页" {
-		t.Errorf("admin next = %q", got)
+	for _, path := range []string{"/admin/comments", "/account", "/account/articles", "/following", "/following/private", "/authorize_interaction"} {
+		if got := wording(path); got != "下一页" {
+			t.Errorf("%s next = %q", path, got)
+		}
 	}
-	if got := wording("/some-article"); got != "下一篇" {
-		t.Errorf("site next = %q", got)
+	for _, path := range []string{"/some-article", "/accounts", "/following-up", "/replies/abc", "/users/abc"} {
+		if got := wording(path); got != "下一篇" {
+			t.Errorf("%s next = %q", path, got)
+		}
 	}
 }

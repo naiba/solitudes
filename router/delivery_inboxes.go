@@ -362,7 +362,9 @@ func (p *preparedDelivery) reconcileArticleMentions(tx *gorm.DB, rows []model.Fe
 // A newly addressed server may discard an Update for an unknown object.
 // Send a Create to new personal destinations with a distinct activity ID.
 func (p *preparedDelivery) createForNewMentions(rows []model.FediverseDelivery, followers []string) error {
-	known := map[string]bool{}
+	// A quote is attached at publication. Its author already has a Create
+	// even though there is no handle in previousMentions.
+	known := map[string]bool{p.quoteAuthor: true}
 	for _, actor := range p.previousMentions {
 		known[actor] = true
 	}

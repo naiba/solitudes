@@ -96,7 +96,7 @@ func renderPublicProfile(writer http.ResponseWriter, httpRequest *http.Request, 
 		if err := publicArticles.Session(&gorm.Session{}).Count(&articleTotal).Error; err != nil {
 			return fmt.Errorf("count public articles: %w", err)
 		}
-		if err := publicArticles.Session(&gorm.Session{}).Select("id, title, slug, created_at, is_book, pinned, template_id").
+		if err := publicArticles.Session(&gorm.Session{}).Select("id, title, slug, created_at, is_book, pinned, template_id, generated_note_title").
 			Order("pinned DESC,created_at DESC, id DESC").Offset((articlePage - 1) * profilePageSize).
 			Limit(profilePageSize).Find(&articles).Error; err != nil {
 			return fmt.Errorf("load public articles: %w", err)
@@ -113,7 +113,7 @@ func renderPublicProfile(writer http.ResponseWriter, httpRequest *http.Request, 
 	var comments []model.Comment
 	if err := publicComments.Session(&gorm.Session{}).
 		Select("comments.id, comments.content, comments.markdown, comments.source, comments.remote_emojis, comments.article_id, comments.remote_post_id, comments.created_at, comments.version").
-		Preload("Article", func(db *gorm.DB) *gorm.DB { return db.Select("id, slug, title") }).
+		Preload("Article", func(db *gorm.DB) *gorm.DB { return db.Select("id, slug, title, generated_note_title") }).
 		Preload("RemotePost", func(db *gorm.DB) *gorm.DB { return db.Select("id, kind, url, title, author_name, author_handle") }).
 		Order("comments.created_at DESC, comments.id DESC").Offset((commentPage - 1) * profilePageSize).
 		Limit(profilePageSize).Find(&comments).Error; err != nil {

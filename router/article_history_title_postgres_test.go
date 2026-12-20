@@ -47,7 +47,7 @@ func TestPostgresPublishSnapshotsTitleWithContent(t *testing.T) {
 	}
 	viewer := &owner
 	app := newTestRouter()
-	app.Post("/admin/publish", func(writer http.ResponseWriter, httpRequest *http.Request) error {
+	app.Post("/account/publish", func(writer http.ResponseWriter, httpRequest *http.Request) error {
 		requestValue(httpRequest, solitudes.CtxAccount, viewer)
 		return publishHandler(writer, httpRequest)
 	})
@@ -56,7 +56,7 @@ func TestPostgresPublishSnapshotsTitleWithContent(t *testing.T) {
 		form := url.Values{"id": {a.ID}, "title": {title}, "content": {body}, "slug": {slug}, "template": {"1"}, "new_version": {newVersion}}
 		form.Set("author_id", reader.ID)
 		form.Set("updated_by_id", reader.ID)
-		req := httptest.NewRequest(http.MethodPost, "/admin/publish", strings.NewReader(form.Encode()))
+		req := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		resp, err := testRequest(app, req)
 		if err != nil {
@@ -129,7 +129,7 @@ func TestPostgresHistoricalTitleRenderingAndMissingTitle(t *testing.T) {
 	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
-	a := model.Article{Title: "Latest title", Slug: "history-titles", Content: "Current body", TemplateID: solitudes.ArticleTemplateID, Version: 3}
+	a := model.Article{Title: "20000229123456", Slug: "history-titles", Content: "Current body", TemplateID: solitudes.ArticleTemplateID, Version: 3}
 	if err := db.Create(&a).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -200,5 +200,118 @@ func TestPostgresHistoricalTitleRenderingAndMissingTitle(t *testing.T) {
 	var stored model.ArticleHistory
 	if err := db.Take(&stored, "article_id = ? AND version = 1", a.ID).Error; err != nil || stored.Title != "" {
 		t.Fatalf("missing title was backfilled: %+v %v", stored, err)
+	}
+}
+
+func TestPostgresNoteTitleFollowsPublicationAndRevision(t *testing.T) {
+	site, save := editorSite(t)
+	site.pages.Get("/", index)
+	site.pages.Get("/readers", readerCircle)
+	site.pages.Get("/search", search)
+	site.pages.Get("/:slug/:version?", article)
+	open := func(path string) *goquery.Document {
+		t.Helper()
+		status, page, _ := site.page(t, http.MethodGet, "/"+path, "", nil)
+		doc, err := goquery.NewDocumentFromReader(strings.NewReader(page))
+		if err != nil || status != 200 {
+			t.Fatalf("open %q: status=%d, %v", path, status, err)
+		}
+		return doc
+	}
+	heading := func(path string) string {
+		t.Helper()
+		return strings.TrimSpace(open(path).Find(`[data-testid="site-article"] h1`).First().Text())
+	}
+	publish := func(a model.Article, tags, revision string) model.Article {
+		t.Helper()
+		form := articleForm(a, model.VisibilityPublic, tags)
+		form.Set("new_version", revision)
+		form.Set("generated_note_title", "true")
+		if status := save(form); status != 200 {
+			t.Fatalf("publish %q: %d", a.Content, status)
+		}
+		var saved model.Article
+		if err := site.db.Take(&saved, "content = ?", a.Content).Error; err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+	for _, a := range []model.Article{
+		{Slug: "200002291234", Title: "200002291234", Content: "Explicit matching title and URL"},
+		{Slug: "20000229123456", Content: "Custom URL without a title"},
+		{Slug: "journal", Title: "20000229123456", Content: "Explicit numeric title"},
+	} {
+		saved := publish(a, "Topic", "0")
+		if got := heading(saved.Slug); got != saved.Title || got == "" {
+			t.Errorf("author's numeric title %q displayed as %q", saved.Title, got)
+		}
+	}
+	note := publish(model.Article{Content: "Automatically titled note"}, "Topic", "0")
+	date := heading(note.Slug)
+	if note.Title != note.Slug || len(note.Title) != 14 || date == note.Title || !strings.Contains(date, note.Title[8:10]+":"+note.Title[10:12]) {
+		t.Fatalf("untitled note %q displayed as %q", note.Title, date)
+	}
+	if err := site.db.Create(&model.Comment{ArticleID: &note.ID, Version: note.Version, Content: "A note reply", AccountID: &site.author.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, list := range []struct {
+		path, selector string
+		count          int
+	}{
+		{"", `[data-testid="home-recent-comment"]`, 1},
+		{"readers", `[data-testid="reader-circle-activity-link"]`, 2},
+		{"@ada", `[data-testid="public-profile-article"], [data-testid="public-profile-comment-article"]`, 2},
+		{"search?w=automatically", ".search-result-title", 1},
+	} {
+		text := open(list.path).Find(list.selector).Text()
+		if strings.Count(text, date) != list.count || strings.Contains(text, note.Title) {
+			t.Errorf("/%s: expected %d occurrences of %q in %q", list.path, list.count, date, text)
+		}
+	}
+	note.Slug = "renamed-note"
+	note = publish(note, "Topic", "0")
+	if got := heading(note.Slug); got != date {
+		t.Errorf("changing the URL changed the date to %q", got)
+	}
+	note.Title = "200101010000"
+	note = publish(note, "Topic", "1")
+	if got := heading(note.Slug); got != note.Title {
+		t.Errorf("edited title displayed as %q", got)
+	}
+	if got := heading(note.Slug + "/v1"); got != date {
+		t.Errorf("archived automatic title displayed as %q, want %q", got, date)
+	}
+}
+
+func TestPostgresNoteTitleAfterTagChanges(t *testing.T) {
+	for _, edit := range []string{"publish", "delete", "merge"} {
+		t.Run(edit, func(t *testing.T) {
+			site, save := editorSite(t)
+			note := model.Article{Content: "Note leaving the short post list"}
+			if status := save(articleForm(note, model.VisibilityPublic, "Topic,Diary")); status != 200 {
+				t.Fatalf("publish: %d", status)
+			}
+			if err := site.db.Take(&note, "content = ?", note.Content).Error; err != nil || !note.GeneratedNoteTitle {
+				t.Fatalf("expected an automatic title: %v", err)
+			}
+			switch edit {
+			case "publish":
+				if status := save(articleForm(note, model.VisibilityPublic, "Diary")); status != 200 {
+					t.Fatalf("remove tag in editor: %d", status)
+				}
+			case "delete":
+				if err := retag("Topic", ""); err != nil {
+					t.Fatal(err)
+				}
+			case "merge":
+				if err := retag("Topic", "Diary"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var article model.Article
+			if err := site.db.Take(&article, "id = ?", note.ID).Error; err != nil || article.RawTags != "Diary" || article.GeneratedNoteTitle || article.Title != note.Title {
+				t.Fatalf("after removing Topic: tags=%q generated=%v title=%q err=%v", article.RawTags, article.GeneratedNoteTitle, article.Title, err)
+			}
+		})
 	}
 }

@@ -152,8 +152,8 @@
         },
         upload: {
             accept: 'image/*,.mp4,.rar,.zip,.wav,.mp3',
-            url: '/admin/upload',
-            linkToImgUrl: '/admin/fetch',
+            url: '{{$.WorkspaceRoot}}/upload',
+            {{if not .Personal}}linkToImgUrl: '/admin/fetch',{{end}}
             // Vditor refuses uploads above 10 MB unless told otherwise; follow
             // the upload limit set in Settings.
             max: {{.Conf.UploadLimitBytes}},
@@ -181,7 +181,7 @@
         checkLinks.disabled = true;
         linkResults.textContent = '{{.Tr.T "inspect.running"}}';
         try {
-            const response = await fetch('/admin/publish/check', {
+            const response = await fetch('{{$.WorkspaceRoot}}/publish/check', {
                 method:'POST', redirect:'error', body:new URLSearchParams({content, visibility})
             });
             if (!response.ok) throw new Error();
@@ -273,7 +273,7 @@
             }
             
             searchTimeout = setTimeout(() => {
-                fetch('/admin/api/search-tags?q=' + encodeURIComponent(searchTerm))
+                fetch('{{$.WorkspaceRoot}}/api/search-tags?q=' + encodeURIComponent(searchTerm))
                     .then(r => r.json())
                     .then(tags => {
                         if (tags && tags.length > 0) {
@@ -335,7 +335,7 @@
             }
             
             searchTimeout = setTimeout(() => {
-                fetch('/admin/api/search-books?q=' + encodeURIComponent(searchTerm))
+                fetch('{{$.WorkspaceRoot}}/api/search-books?q=' + encodeURIComponent(searchTerm))
                     .then(r => r.json())
                     .then(books => {
                         if (books && books.length > 0) {

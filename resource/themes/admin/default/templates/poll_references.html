@@ -112,7 +112,7 @@ const pollReferenceTools = (() => {
         const q = search.value.trim();
         const params = new URLSearchParams({page: target, q, status: filter.value});
         try {
-            const response = await fetch('/admin/api/polls?' + params, {signal});
+            const response = await fetch('{{$.WorkspaceRoot}}/api/polls?' + params, {signal});
             if (!response.ok) throw new Error(response.statusText);
             const data = await response.json();
             if (signal.aborted) return;

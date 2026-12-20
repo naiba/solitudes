@@ -102,7 +102,8 @@ func (t tunnelRequests) RoundTrip(req *http.Request) (*http.Response, error) {
 		r := req
 		pool := t.pool
 		if attempt > 1 {
-			// A shared HTTP/2 session would pin the retry to the same exit.
+			// Reusing an HTTP/2 session would bypass the new tunnel.
+			// A new connection can still use the same proxy exit.
 			// Leave unrelated readers on the healthy pool.
 			pool = t.pool.Clone()
 			pool.DisableKeepAlives = true

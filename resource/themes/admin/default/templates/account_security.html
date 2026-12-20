@@ -1,0 +1,45 @@
+{{define "admin/account_security"}}
+{{template "admin/header" .}}
+<div id="main-content" class="account-center account-settings">
+  {{template "admin/account_heading" (dict "title" (.Tr.T "security") "Tr" .Tr "Account" .Account "Conf" .Conf "Data" .Data "PersonalFederated" .PersonalFederated)}}
+  {{if .Data.password_changed}}<p role="status">{{.Tr.T "password_updated"}}</p>{{end}}
+  <div class="account-columns">
+    <div class="account-column">
+    <section class="account-card" id="account-security"><h2>{{.Tr.T "password"}}</h2>
+      {{if not .Account.PasswordHash}}<p>{{.Tr.T "password_setup_hint"}}</p>{{end}}
+      <form action="/account/password" method="post" data-testid="account-password-form">
+        {{if .Account.PasswordHash}}<label for="old-password">{{.Tr.T "current_password"}}</label><input id="old-password" name="old_password" data-testid="account-current-password" type="password" autocomplete="current-password" required>{{end}}
+        <label for="new-password">{{.Tr.T "new_password"}}</label><input id="new-password" name="new_password" data-testid="account-new-password" type="password" autocomplete="new-password" minlength="12" maxlength="72" required>
+        <button type="submit" data-testid="account-password-submit">{{if .Account.PasswordHash}}{{.Tr.T "change_password"}}{{else}}{{.Tr.T "set_password"}}{{end}}</button>
+      </form>
+    </section>
+    <section class="account-card" id="passkeys"><h2>{{.Tr.T "passkeys"}}</h2>
+      <p>{{.Tr.T "passkey_hint"}}</p>
+      <button id="add-passkey" type="button" disabled data-testid="account-passkey-add" data-unsupported-webauthn="{{.Tr.T "unsupported_webauthn"}}">{{.Tr.T "register_passkey"}}</button>
+      <ul>{{range .Data.passkeys}}<li data-testid="account-passkey-row"><span>{{.Name}}<time datetime="{{iso8601 .CreatedAt}}">{{tf .CreatedAt ($.Tr.T "date_format")}}</time></span> <button type="button" disabled data-passkey-id="{{.ID}}" data-confirm-delete="{{$.Tr.T "confirm_delete_passkey"}}" data-testid="account-passkey-delete">{{$.Tr.T "delete"}}</button></li>{{end}}</ul>
+{{template "admin/pagination" (dict "nav" .Data.passkeys_navigation "tr" .Tr)}}
+    </section>
+    </div>
+    <div class="account-column">
+    <section class="account-card"><h2>{{.Tr.T "connected_accounts"}}</h2>
+      <ul class="connected-identities">{{range .Data.identities}}<li>
+        <span><strong>{{if eq .Provider "github"}}GitHub{{else if eq .Provider "google"}}Google{{else}}OIDC{{end}}</strong>
+          <span class="identity-label">{{if .SubjectHint}}{{$.Tr.T "identity_id"}}{{else if eq .Provider "github"}}{{$.Tr.T "username"}}{{else}}{{$.Tr.T "email_prefix"}}{{end}}</span>
+          <bdi data-testid="identity-hint">{{.Hint}}</bdi>
+        </span>
+        {{if .Enabled}}{{$.Tr.T "connected"}}{{else}}{{$.Tr.T "provider_unavailable"}}{{end}} <form method="post" action="/account/identities/{{.Provider}}/unlink"><button type="submit" data-testid="account-oauth-unlink">{{$.Tr.T "disconnect"}}</button></form></li>{{end}}</ul>
+      {{if and .Conf.Auth.GitHub.ClientID .Conf.Auth.GitHub.ClientSecret (not .Data.linked_github)}}<form method="post" action="/auth/github/link"><button type="submit" data-testid="account-link-github">{{.Tr.T "link_github"}}</button></form>{{end}}
+      {{if and .Conf.Auth.Google.ClientID .Conf.Auth.Google.ClientSecret (not .Data.linked_google)}}<form method="post" action="/auth/google/link"><button type="submit" data-testid="account-link-google">{{.Tr.T "link_google"}}</button></form>{{end}}
+      {{if and .Conf.Auth.OIDC.Issuer .Conf.Auth.OIDC.ClientID (not .Data.linked_oidc)}}<form method="post" action="/auth/oidc/link"><button type="submit" data-testid="account-link-oidc">{{.Tr.T "link_sso"}}</button></form>{{end}}
+      {{if not .Data.identities}}<p>{{.Tr.T "no_connected_accounts"}}</p>{{end}}
+    </section>
+    <section class="account-card" id="account-applications"><h2>{{.Tr.T "applications_and_authorizations"}}</h2><nav class="account-application-links">
+      <a href="/account/oidc/authorizations" data-testid="account-authorizations"><strong>{{.Tr.T "authorized_applications"}}</strong><span>{{.Tr.T "authorized_apps_hint"}}</span></a>
+      <a href="/account/oidc/clients" data-testid="account-oidc-clients"><strong>{{.Tr.T "manage_clients"}}</strong><span>{{.Tr.T "owned_clients_hint"}}</span></a>
+    </nav></section>
+    </div>
+  </div>
+</div>
+<script src="/static/admin/default/account.js?v=workspace"></script>
+{{template "admin/footer" .}}
+{{end}}

@@ -27,17 +27,18 @@ type readerCircleMember struct {
 }
 
 type readerCircleActivity struct {
-	AccountID    string
-	Username     *string
-	Nickname     string
-	Role         model.Role
-	Kind         string
-	ArticleSlug  string
-	ArticleTitle string
-	CommentID    string
-	Excerpt      template.HTML
-	Markdown     bool
-	HappenedAt   time.Time
+	AccountID          string
+	Username           *string
+	Nickname           string
+	Role               model.Role
+	Kind               string
+	ArticleSlug        string
+	ArticleTitle       string
+	GeneratedNoteTitle bool
+	CommentID          string
+	Excerpt            template.HTML
+	Markdown           bool
+	HappenedAt         time.Time
 }
 
 func eligibleReaders(db *gorm.DB) *gorm.DB {
@@ -71,18 +72,19 @@ func latestReaders(page, limit int) ([]readerCircleMember, bool, error) {
 // readerEvent is one public contribution. Its fields are listed, not
 // embedded: GORM does not scan into an embedded unexported struct.
 type readerEvent struct {
-	AccountID    string
-	Username     *string
-	Nickname     string
-	Role         model.Role
-	EventID      string
-	Kind         string
-	ArticleSlug  string
-	ArticleTitle string
-	CommentID    string
-	Excerpt      string
-	Markdown     bool
-	HappenedAt   time.Time
+	AccountID          string
+	Username           *string
+	Nickname           string
+	Role               model.Role
+	EventID            string
+	Kind               string
+	ArticleSlug        string
+	ArticleTitle       string
+	GeneratedNoteTitle bool
+	CommentID          string
+	Excerpt            string
+	Markdown           bool
+	HappenedAt         time.Time
 }
 
 const listedReaderCondition = "a.directory_hidden = false AND a.email_verified_at IS NOT NULL AND a.disabled_at IS NULL"
@@ -105,14 +107,14 @@ func readerEvents(limit int) ([]readerEvent, error) {
 	err := solitudes.System.DB.Raw(`
 		SELECT * FROM (
 			(SELECT a.id AS account_id, a.username, a.nickname, a.role, articles.id AS event_id,
-			        'article' AS kind, articles.slug AS article_slug, articles.title AS article_title,
+			        'article' AS kind, articles.slug AS article_slug, articles.title AS article_title, articles.generated_note_title,
 			        '' AS comment_id, '' AS excerpt, false AS markdown, articles.created_at AS happened_at
 			FROM articles JOIN accounts AS a ON a.id = articles.author_id
 			WHERE articles.visibility = 'public' AND `+listedReaderCondition+`
 			ORDER BY articles.created_at DESC, articles.id DESC LIMIT ?)
 			UNION ALL
 			(SELECT a.id, a.username, a.nickname, a.role, comments.id,
-			        'comment', articles.slug, articles.title,
+			        'comment', articles.slug, articles.title, articles.generated_note_title,
 			        comments.id::text, comments.content, comments.markdown, comments.created_at
 			FROM comments JOIN articles ON articles.id = comments.article_id JOIN accounts AS a ON a.id = comments.account_id
 			WHERE articles.visibility = 'public' AND `+listedReaderCondition+` AND `+cleanCommentCondition+`
@@ -153,7 +155,8 @@ func recentReaderActivity(limit int) ([]readerCircleActivity, error) {
 	for _, event := range events {
 		// Reader activity is joined to a local member account.
 		activity = append(activity, readerCircleActivity{AccountID: event.AccountID, Username: event.Username, Nickname: event.Nickname,
-			Role: event.Role, Kind: event.Kind, ArticleSlug: event.ArticleSlug, ArticleTitle: event.ArticleTitle, CommentID: event.CommentID,
+			Role: event.Role, Kind: event.Kind, ArticleSlug: event.ArticleSlug, ArticleTitle: event.ArticleTitle,
+			GeneratedNoteTitle: event.GeneratedNoteTitle, CommentID: event.CommentID,
 			Excerpt: commentExcerpt(event.Excerpt, event.Markdown, "", "", 160), Markdown: event.Markdown, HappenedAt: event.HappenedAt})
 	}
 	return activity, err

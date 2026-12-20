@@ -24,54 +24,136 @@ func isMissingLibraryPost(err error) bool {
 	return errors.As(err, &e) && e.Code == 404
 }
 
-const libraryPath = "/following/library"
+const (
+	libraryPath             = "/following/library"
+	savedPostsPath          = "/following/saved"
+	followedTagsPath        = "/following/tags"
+	accountStatusesPath     = "/account/statuses"
+	interactionSettingsPath = "/account/interactions"
+)
 
 type readerNotice struct {
 	At               time.Time
+	Key              string
 	Kind, Name, Link string
 }
 
-// Derive notifications from current grants. Deleting, withdrawing or holding
-// a response removes the notification without a second queue of stale copies.
-func readerNotifications(db *gorm.DB, a *model.Account) ([]readerNotice, error) {
-	hidden := pq.Array(append(slices.Clone(a.MutedActors), a.BlockedActors...))
-	notices := []readerNotice{}
-	var following []model.FediverseFollower
-	if err := db.Where("account_id=? AND NOT pending AND NOT (actor_id=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden).Order("created_at DESC").Limit(40).Find(&following).Error; err != nil {
-		return nil, err
-	}
-	for _, f := range following {
-		notices = append(notices, readerNotice{f.CreatedAt, "follow", f.ActorID, externalLink(f.ActorID)})
-	}
-	var reactions []model.Webmention
-	if err := db.Joins("JOIN articles a ON a.id=webmentions.article_id").Where("a.author_id=? AND a.visibility='public' AND status='verified' AND NOT is_spam AND NOT held_while_closed AND NOT (coalesce(remote_actor_id,'')=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden).Preload("Article").Order("webmentions.created_at DESC").Limit(40).Find(&reactions).Error; err != nil {
-		return nil, err
-	}
-	for _, m := range reactions {
-		if m.Article != nil && m.Article.Public() {
-			notices = append(notices, readerNotice{m.CreatedAt, m.Type, m.AuthorName, articlePathOf(m.Article)})
+const notificationLimit = 40
+
+func hiddenNotificationActors(a *model.Account) any {
+	return pq.Array(append(slices.Clone(a.MutedActors), a.BlockedActors...))
+}
+
+// The dashboard and library must agree when a response is held, hidden
+// with a parent, muted, withdrawn or attached to a non-public article.
+func notificationReactions(db *gorm.DB, a *model.Account) *gorm.DB {
+	hidden := hiddenNotificationActors(a)
+	return db.Model(&model.Webmention{}).Joins("JOIN articles a ON a.id=webmentions.article_id").Where("a.author_id=? AND a.visibility='public' AND status='verified' AND NOT is_spam AND NOT held_while_closed AND NOT (coalesce(remote_actor_id,'')=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden)
+}
+
+func notificationReplies(db *gorm.DB, a *model.Account) *gorm.DB {
+	hidden := hiddenNotificationActors(a)
+	return publicCommentRows(db).Joins("JOIN articles a ON a.id=comments.article_id LEFT JOIN comments parent ON parent.id=comments.reply_to").Where("a.visibility='public' AND (a.author_id=? OR parent.account_id=?) AND comments.account_id IS DISTINCT FROM ? AND NOT (coalesce(comments.remote_author_url,'')=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, a.ID, a.ID, hidden)
+}
+
+func articleNotifications(db *gorm.DB, a *model.Account, limit int) ([]readerNotice, error) {
+	var notices []readerNotice
+	if a.Role.CanPublish() {
+		var reactions []model.Webmention
+		if err := notificationReactions(db, a).Select("webmentions.id, webmentions.article_id, webmentions.created_at, webmentions.type, webmentions.author_name").Preload("Article", selectNoticeArticle).Order("webmentions.created_at DESC, webmentions.id DESC").Limit(limit).Find(&reactions).Error; err != nil {
+			return nil, err
+		}
+		for _, m := range reactions {
+			if m.Article != nil && m.Article.Public() {
+				notices = append(notices, readerNotice{m.CreatedAt, "reaction:" + m.ID, m.Type, m.AuthorName, articlePathOf(m.Article)})
+			}
 		}
 	}
 	var answers []model.Comment
-	if err := publicCommentRows(db).Joins("JOIN articles a ON a.id=comments.article_id LEFT JOIN comments parent ON parent.id=comments.reply_to").Where("a.visibility='public' AND (a.author_id=? OR parent.account_id=?) AND comments.account_id IS DISTINCT FROM ? AND NOT (coalesce(comments.remote_author_url,'')=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, a.ID, a.ID, hidden).Preload("Article").Preload("Account").Order("comments.created_at DESC").Limit(40).Find(&answers).Error; err != nil {
+	q := notificationReplies(db, a)
+	if !a.Role.CanPublish() {
+		q = q.Where("parent.account_id=?", a.ID)
+	}
+	if err := q.Select("comments.id, comments.account_id, comments.article_id, comments.created_at, comments.nickname").Preload("Article", selectNoticeArticle).Preload("Account", func(db *gorm.DB) *gorm.DB { return db.Select("id", "nickname") }).Order("comments.created_at DESC, comments.id DESC").Limit(limit).Find(&answers).Error; err != nil {
 		return nil, err
 	}
 	for _, c := range answers {
 		if c.Article != nil && c.Article.Public() {
-			notices = append(notices, readerNotice{c.CreatedAt, "reply", c.PublicName(), articlePathOf(c.Article) + "?thread=" + c.ID + "#comment-" + c.ID})
+			notices = append(notices, readerNotice{c.CreatedAt, "reply:" + c.ID, "reply", c.PublicName(), articlePathOf(c.Article) + "?thread=" + c.ID + "#comment-" + c.ID})
 		}
 	}
-	var mentions []model.RemotePostRecipient
-	if err := db.Joins("JOIN remote_posts p ON p.id=remote_post_recipients.post_id").Where("remote_post_recipients.account_id=? AND (mentioned OR (public_mention AND p.visibility IN ('public','unlisted'))) AND NOT held_as_spam AND p.deleted_at IS NULL AND NOT (p.author_id=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden).Preload("Post").Order("received_at DESC").Limit(40).Find(&mentions).Error; err != nil {
+	return notices, nil
+}
+
+func selectNoticeArticle(db *gorm.DB) *gorm.DB { return db.Select("id", "slug", "visibility") }
+
+// Derive notifications from current grants, never from a saved snapshot of
+// names, article titles or private messages.
+func readerNotifications(db *gorm.DB, a *model.Account) ([]readerNotice, error) {
+	limit := notificationLimit
+	federated := isFederated(a)
+	if !federated {
+		limit = dashboardPreviewLimit
+	}
+	notices, err := articleNotifications(db, a, limit)
+	if err != nil {
 		return nil, err
 	}
-	for _, x := range mentions {
-		if x.Post != nil && x.Post.DeletedAt == nil {
-			notices = append(notices, readerNotice{x.ReceivedAt, "mention", x.Post.AuthorName, "/following/posts/" + x.PostID})
+	if federated {
+		hidden := hiddenNotificationActors(a)
+		var following []model.FediverseFollower
+		if err := db.Where("account_id=? AND NOT pending AND NOT (actor_id=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden).Order("created_at DESC, actor_id").Limit(limit).Find(&following).Error; err != nil {
+			return nil, err
+		}
+		for _, f := range following {
+			notices = append(notices, readerNotice{f.CreatedAt, secretHash(f.ActorID + "\x00" + f.FollowID + "\x00" + f.CreatedAt.UTC().Format(time.RFC3339Nano)), "follow", f.ActorID, externalLink(f.ActorID)})
+		}
+		var mentions []model.RemotePostRecipient
+		if err := db.Joins("JOIN remote_posts p ON p.id=remote_post_recipients.post_id").Where("remote_post_recipients.account_id=? AND (mentioned OR (public_mention AND p.visibility IN ('public','unlisted'))) AND NOT held_as_spam AND p.deleted_at IS NULL AND NOT (p.author_id=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden).Preload("Post", func(db *gorm.DB) *gorm.DB { return db.Select("id", "author_name", "deleted_at") }).Order("received_at DESC, remote_post_recipients.post_id DESC").Limit(limit).Find(&mentions).Error; err != nil {
+			return nil, err
+		}
+		for _, x := range mentions {
+			if x.Post != nil && x.Post.DeletedAt == nil {
+				notices = append(notices, readerNotice{x.ReceivedAt, "mention:" + x.PostID, "mention", x.Post.AuthorName, "/following/posts/" + x.PostID})
+			}
 		}
 	}
 	sort.SliceStable(notices, func(i, j int) bool { return notices[i].At.After(notices[j].At) })
-	return notices[:min(40, len(notices))], nil
+	return notices[:min(limit, len(notices))], nil
+}
+
+func unreadNotifications(a *model.Account, notices []readerNotice) int {
+	count := 0
+	for _, n := range notices {
+		if !slices.Contains(a.SeenNotifications, n.Key) {
+			count++
+		}
+	}
+	return count
+}
+
+// A timestamp would hide older replies approved after a visit. Merge only
+// events actually rendered, retaining two windows for concurrent visits.
+func acknowledgeNotifications(db *gorm.DB, accountID string, notices []readerNotice) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		var current model.Account
+		if err := tx.Clauses(lockForUpdate).Select("seen_notifications").Take(&current, "id=?", accountID).Error; err != nil {
+			return err
+		}
+		var keys pq.StringArray
+		for _, notice := range notices {
+			keys = append(keys, notice.Key)
+		}
+		for _, key := range current.SeenNotifications {
+			if len(keys) >= 2*notificationLimit {
+				break
+			}
+			if !slices.Contains(keys, key) {
+				keys = append(keys, key)
+			}
+		}
+		return tx.Model(&model.Account{}).Where("id=?", accountID).UpdateColumn("seen_notifications", keys).Error
+	})
 }
 
 func readerLibrary(w http.ResponseWriter, r *http.Request) error {
@@ -101,6 +183,20 @@ func readerLibrary(w http.ResponseWriter, r *http.Request) error {
 	if err := scope.Order("state DESC,created_at DESC,id").Limit(30).Offset((quotePage - 1) * 30).Find(&quotes).Error; err != nil {
 		return err
 	}
+	return renderFollowingPage(w, r, "admin/reader_library", followingTr(r).T("reader_library"), viewData{
+		"tab": "library", "federated": true, "notices": notices, "pending": requests,
+		"quotes": quotes, "quote_navigation": countedNavigation(w, r, "quotes_page", quotePage, quoteCount, 30, "quotes"),
+	}, followingReceipts{notices: notices})
+}
+
+// Bookmarks require a fresh access check per post. Keep those reads off
+// the notifications, settings and publishing pages.
+func savedPostsPage(w http.ResponseWriter, r *http.Request) error {
+	a, err := requireFederatedMember(w, r)
+	if err != nil {
+		return err
+	}
+	db := solitudes.System.DB.WithContext(r.Context())
 	var saved []remotePostView
 	// IDs, never copies. A bookmark cannot restore a revoked subscription.
 	page, err := listPage(queryValue(r, "page"))
@@ -118,14 +214,43 @@ func readerLibrary(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	return followingRender(w, r, "admin/saved_posts", followingTr(r).T("saved_reading"), viewData{
+		"tab": "saved", "federated": true, "saved": saved,
+		"navigation": countedNavigation(w, r, "page", page, int64(len(a.SavedPosts)), followingPageSize, "saved"),
+	})
+}
+
+func followedTagsPage(w http.ResponseWriter, r *http.Request) error {
+	a, err := requireFederatedMember(w, r)
+	if err != nil {
+		return err
+	}
+	db := solitudes.System.DB.WithContext(r.Context())
 	var posts []model.Article
 	if len(a.FollowedTags) > 0 {
-		if err := db.Select("id,slug,title").Where("visibility='public' AND tags && ?::varchar[]", pq.Array(a.FollowedTags)).Order("created_at DESC,id DESC").Limit(30).Find(&posts).Error; err != nil {
+		if err := db.Select("id,slug,title,generated_note_title").Where("visibility='public' AND tags && ?::varchar[]", pq.Array(a.FollowedTags)).Order("created_at DESC,id DESC").Limit(30).Find(&posts).Error; err != nil {
 			return err
 		}
 	}
-	// Every published status must remain reachable for withdrawal, even
-	// after the author fills the first page or pages through saved posts.
+	return followingRender(w, r, "admin/followed_tags", followingTr(r).T("tag_watch"), viewData{
+		"tab": "tags", "federated": true, "tag_posts": posts,
+	})
+}
+
+func interactionSettingsPage(w http.ResponseWriter, r *http.Request) error {
+	if _, err := requireFederatedMember(w, r); err != nil {
+		return err
+	}
+	return followingRender(w, r, "admin/interaction_settings", followingTr(r).T("interaction_settings"), viewData{"federated": true})
+}
+
+func accountStatusesPage(w http.ResponseWriter, r *http.Request) error {
+	a, err := requireFederatedMember(w, r)
+	if err != nil {
+		return err
+	}
+	db := solitudes.System.DB.WithContext(r.Context())
+	// Every published status must remain reachable for withdrawal, including older pages.
 	const statusPageSize = 30
 	statusPage, err := listPage(queryValue(r, "statuses_page"))
 	if err != nil {
@@ -140,15 +265,10 @@ func readerLibrary(w http.ResponseWriter, r *http.Request) error {
 	if err := history.Order("created_at DESC,id DESC").Offset((statusPage - 1) * statusPageSize).Limit(statusPageSize).Find(&statuses).Error; err != nil {
 		return err
 	}
-	data := viewData{
-		"quotes": quotes, "quote_navigation": countedNavigation(w, r, "quotes_page", quotePage, quoteCount, 30, "quotes"),
+	return followingRender(w, r, "admin/account_statuses", followingTr(r).T("status_recent"), viewData{
+		"federated": true, "statuses": statuses,
 		"status_navigation": countedNavigation(w, r, "statuses_page", statusPage, total, statusPageSize, "statuses"),
-		"statuses":          statuses, "tab": "library", "federated": true,
-		"notices": notices, "pending": requests, "saved": saved,
-		"tag_posts": posts, "notice": followingNotice(r),
-		"navigation": countedNavigation(w, r, "page", page, int64(len(a.SavedPosts)), followingPageSize, "saved"),
-	}
-	return followingRender(w, r, "site/reader_library", followingTr(r).T("reader_library"), data)
+	})
 }
 
 func updateLibrary(w http.ResponseWriter, r *http.Request) error {
@@ -166,21 +286,33 @@ func updateLibrary(w http.ResponseWriter, r *http.Request) error {
 	}
 	id := strings.TrimSpace(formValue(r, "id"))
 	action := formValue(r, "action")
+	// Use the action to choose a local destination. An approval request
+	// belongs in notifications, but the policy belongs in account settings.
 	destination := libraryPath
 	db := solitudes.System.DB.WithContext(r.Context())
 	switch action {
 	case "quote_policy", "quote_approve", "quote_reject", "quote_revoke":
 		err = decideQuote(a, id, action)
-		destination = libraryPath + "#quotes"
+		if action == "quote_policy" {
+			destination = interactionSettingsPath + "#quotes"
+		} else {
+			destination = libraryPath + "#quotes"
+		}
 	case "vote":
 		err = castRemoteBallot(r, a, id)
 		destination = "/following/posts/" + id
 	case "publish_status":
+		if formValue(r, "audience") == model.AudiencePublic {
+			return publishPublicQuote(w, r, a)
+		}
 		err = publishStatus(r, a)
+		destination = accountStatusesPath + "#statuses"
 	case "withdraw_status":
 		err = changeOwnedStatus(a, id, removeStatus)
+		destination = accountStatusesPath + "#statuses"
 	case "close_poll":
 		err = changeOwnedStatus(a, id, closeStatusPoll)
+		destination = accountStatusesPath + "#statuses"
 	case "pin", "unpin":
 		destination = profilePath(a)
 		err = setFeatured(a, id, action == "pin")
@@ -204,10 +336,22 @@ func updateLibrary(w http.ResponseWriter, r *http.Request) error {
 		}
 	case "approval", "alias", "move":
 		err = changeActorSettings(r, a, action, id)
+		destination = interactionSettingsPath + "#migration"
+		if action == "approval" {
+			destination = interactionSettingsPath + "#followers"
+		}
 	case "group", "group_create", "group_rename", "group_up", "group_down", "group_delete":
 		destination, err = changeSourceGroups(db, r, a.ID, action, id)
 	case "save", "unsave", "mute", "unmute", "block", "unblock", "tag", "untag":
 		err = updateReaderList(db, a, action, id)
+		switch action {
+		case "save", "unsave":
+			destination = savedPostsPath
+		case "tag", "untag":
+			destination = followedTagsPath
+		default:
+			destination = interactionSettingsPath + "#moderation"
+		}
 	default:
 		return newHTTPError(400)
 	}

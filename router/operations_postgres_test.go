@@ -81,7 +81,10 @@ func TestPostgresOperationalEndpoints(t *testing.T) {
 		t.Error("lost poll state or did not schedule", err)
 	}
 	form := url.Values{"content": {"[missing](/read/" + s.post.ID + "/poll)\n\n![lost](/upload/missing-image.png)"}, "visibility": {"public"}}
-	w := operationalRequest(app, "POST", "/admin/publish/check", "reader-session", form)
+	if w := operationalRequest(app, "POST", "/admin/publish/check", "reader-session", form); w.Code != http.StatusForbidden {
+		t.Errorf("editor used admin preflight: %d", w.Code)
+	}
+	w := operationalRequest(app, "POST", "/account/publish/check", "reader-session", form)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"poll"`) || !strings.Contains(w.Body.String(), `"image"`) {
 		t.Errorf("preflight %d", w.Code)
 	}

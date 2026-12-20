@@ -16,8 +16,8 @@ import (
 
 func TestPostgresEditorSuggestions(t *testing.T) {
 	s := newFollowingTestSite(t, "indie")
-	s.pages.Get("/admin/api/search-tags", loginRequired, searchTags)
-	s.pages.Get("/admin/api/search-books", loginRequired, searchBooks)
+	s.pages.Get("/account/api/search-tags", requireAccount, requirePublishRole, searchTags)
+	s.pages.Get("/account/api/search-books", requireAccount, requirePublishRole, searchBooks)
 	books := []model.Article{
 		{Title: "Go_入门", Slug: "learn-go", RawTags: "Go_入门,100%,web", IsBook: true},
 		{Title: "100% 实战", Slug: "go-tips", RawTags: "Go_入门,Go实战", IsBook: true},
@@ -31,7 +31,7 @@ func TestPostgresEditorSuggestions(t *testing.T) {
 	}
 	search := func(kind, q, session string, result any) {
 		t.Helper()
-		code, body, _ := s.page(t, "GET", "/admin/api/search-"+kind+"?q="+url.QueryEscape(q), session, nil)
+		code, body, _ := s.page(t, "GET", "/account/api/search-"+kind+"?q="+url.QueryEscape(q), session, nil)
 		if code != 200 || json.Unmarshal([]byte(body), result) != nil {
 			t.Fatalf("%s search %q: %d %s", kind, q, code, body)
 		}
@@ -86,7 +86,7 @@ func TestPostgresEditorSuggestions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, kind := range []string{"tags", "books"} {
-		path := "/admin/api/search-" + kind + "?q=go"
+		path := "/account/api/search-" + kind + "?q=go"
 		if code, _, loc := s.page(t, "GET", path, "", nil); code != 302 || loc != "/login?return_to="+url.QueryEscape(path) {
 			t.Errorf("guest %s: %d %s", kind, code, loc)
 		}
@@ -99,8 +99,8 @@ func TestPostgresEditorSuggestions(t *testing.T) {
 func tagManagementSite(t *testing.T) (*followingTestSite, func(string, string, string) int, func(...string)) {
 	t.Helper()
 	s, _ := editorSite(t)
-	s.pages.Patch("/admin/tags", loginRequired, requireAdmin, renameTag)
-	s.pages.Delete("/admin/tags", loginRequired, requireAdmin, deleteTag)
+	s.pages.Patch("/admin/tags", requireAccount, requireAdmin, renameTag)
+	s.pages.Delete("/admin/tags", requireAccount, requireAdmin, deleteTag)
 	rename := func(session, old, name string) int {
 		code, _, _ := s.page(t, "PATCH", "/admin/tags?"+url.Values{"oldTagName": {old}, "newTagName": {name}}.Encode(), session, nil)
 		return code

@@ -229,5 +229,5 @@ func importSources(w http.ResponseWriter, r *http.Request) error {
 			failed = append(failed, row.target)
 		}
 	}
-	return followingRender(w, r, "site/import_results", followingTr(r).T("import_subscriptions"), viewData{"tab": "library", "federated": true, "imported": len(rows) - len(failed), "failed": failed})
+	return followingRender(w, r, "admin/import_results", followingTr(r).T("import_subscriptions"), viewData{"tab": "sources", "federated": true, "imported": len(rows) - len(failed), "failed": failed})
 }

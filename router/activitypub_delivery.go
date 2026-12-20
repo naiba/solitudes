@@ -50,6 +50,7 @@ type preparedDelivery struct {
 	// Non-nil on edits that must reconcile named destinations. An empty
 	// map means this edit adds the first mentions.
 	previousMentions map[string]string
+	quoteAuthor      string
 	// replaces names the account's activities this one replaces, queued
 	// or failed (see profileUpdateDelivery), with or without rows.
 	replaces string
@@ -86,7 +87,7 @@ func prepareDeliveryWithBlocks(accountID string, inboxes []string, activity map[
 	case "Delete":
 		// Sent after the Delete, a Create waiting for a retry brought
 		// the deleted content back.
-		withdrawn = []string{"Create", "Update", "Add", "Remove"}
+		withdrawn = []string{"Create", "Update", "Add", "Remove", "QuoteRequest"}
 	case "Undo":
 		// An Undo is keyed by what the activity it withdraws is about (see
 		// DeliveryKey). Keyed by the withdrawn activity's own id, it went
@@ -336,6 +337,15 @@ func federateArticle(article *model.Article, kind string) error {
 	return nil
 }
 
+// Mastodon delivers the post and its edits to the quoted author independently
+// of the consent request. This is a silent recipient, not a visible @mention.
+func quotedRecipient(a *model.Article) string {
+	if a.Quote == "" || a.Rejected || personalBlock(&a.Author, a.QuoteAuthor) {
+		return ""
+	}
+	return a.QuoteAuthor
+}
+
 // articleDelivery prepares an article's activity (see federateArticle), nil
 // when there is nothing to send.
 func articleDelivery(article *model.Article, kind string) (*preparedDelivery, error) {
@@ -369,6 +379,7 @@ func prepareArticleDelivery(article *model.Article, kind string, discover bool) 
 	// A mention can be the only route. Deletes also cancel outstanding
 	// deliveries and consume receipts after the last follower has left.
 	previous := article.FederationMentions
+	quoteAuthor := quotedRecipient(article)
 	var named map[string]string
 	var activity map[string]any
 	if kind != "Create" {
@@ -383,13 +394,25 @@ func prepareArticleDelivery(article *model.Article, kind string, discover bool) 
 		if !article.Public() {
 			return nil, nil
 		}
-		if len(inboxes) == 0 && len(previous) == 0 && (!discover || strings.Count(article.Content, "@") < 2) {
+		if len(inboxes) == 0 && quoteAuthor == "" && len(previous) == 0 && (!discover || strings.Count(article.Content, "@") < 2) {
 			return nil, nil
 		}
 		obj := articleBodyObject(article)
 		named, err = prepareArticleMentions(article, obj, discover)
 		if err != nil {
 			return nil, err
+		}
+		if quoteAuthor != "" && named[quoteAuthor] == "" {
+			inbox, err := addresseeInbox(quoteAuthor)
+			if err != nil {
+				return nil, err
+			}
+			if inbox != "" {
+				if named == nil {
+					named = map[string]string{}
+				}
+				named[quoteAuthor] = inbox
+			}
 		}
 		for _, inbox := range named {
 			inboxes = append(inboxes, inbox)
@@ -411,6 +434,7 @@ func prepareArticleDelivery(article *model.Article, kind string, discover bool) 
 		if delivery == nil {
 			delivery = &preparedDelivery{accountID: author.ID, objectID: articleObjectIDOf(article), kind: kind, activity: activity}
 		}
+		delivery.quoteAuthor = quoteAuthor
 		delivery.previousMentions = previous
 		if previous == nil {
 			delivery.previousMentions = map[string]string{}
@@ -757,8 +781,11 @@ func deliverDueActivities() {
     AND parent.object_id=d.parent_object_id AND parent.inbox=d.inbox AND parent.activity LIKE 'Create %')`).
 			// Per account: one member's like waiting for a retry held back
 			// every other member's like of the same post.
+			// A QuoteRequest carries its own instrument. Its retry must
+			// neither block nor be blocked by the post's Create or Update.
 			Where(`NOT EXISTS (SELECT 1 FROM fediverse_deliveries e WHERE e.inbox = d.inbox AND e.object_id = d.object_id
-				AND e.account_id = d.account_id AND d.object_id <> '' AND NOT e.failed AND (e.created_at, e.id) < (d.created_at, d.id))`)
+                AND (e.activity='QuoteRequest')=(d.activity='QuoteRequest')
+                AND e.account_id = d.account_id AND d.object_id <> '' AND NOT e.failed AND (e.created_at, e.id) < (d.created_at, d.id))`)
 		if len(handled) > 0 {
 			query = query.Where("d.id NOT IN ?", handled)
 		}
@@ -891,7 +918,8 @@ func (r *deliveryRefusals) allowQueuedDelivery(d *model.FediverseDelivery) bool 
 		// may acquire withdrawal receipts, even if another user follows us.
 		if len(d.NamedRecipients) > 0 {
 			cc := activitypub.IDs(obj["cc"])
-			d.NamedRecipients = slices.DeleteFunc(d.NamedRecipients, func(id string) bool { return !slices.Contains(cc, id) })
+			quoted := quotedRecipient(article)
+			d.NamedRecipients = slices.DeleteFunc(d.NamedRecipients, func(id string) bool { return id != quoted && !slices.Contains(cc, id) })
 		}
 		payload, err := json.Marshal(a)
 		if err != nil {
@@ -1446,7 +1474,7 @@ func profileMovedMeanwhile(read, locked *model.Account) bool {
 // may commit before the response. Never hold a database lock across HTTP.
 func reserveNoteWithdrawal(d *model.FediverseDelivery) (*model.DeliveredNote, error) {
 	comment := strings.HasPrefix(d.ObjectID, commentObjectID("")) && d.Activity == "Create Note"
-	article := strings.HasPrefix(d.ObjectID, articleObjectID("")) && (strings.HasPrefix(d.Activity, "Create ") || strings.HasPrefix(d.Activity, "Update "))
+	article := strings.HasPrefix(d.ObjectID, articleObjectID("")) && (strings.HasPrefix(d.Activity, "Create ") || strings.HasPrefix(d.Activity, "Update ") || d.Activity == "QuoteRequest")
 	if len(d.NamedRecipients) == 0 || (!comment && !article) {
 		return nil, nil
 	}
@@ -1454,7 +1482,7 @@ func reserveNoteWithdrawal(d *model.FediverseDelivery) (*model.DeliveredNote, er
 	if err := json.Unmarshal([]byte(d.Payload), &a); err != nil {
 		return nil, err
 	}
-	if !a.IsPublic() {
+	if !a.IsPublic() && d.Activity != "QuoteRequest" {
 		return nil, nil
 	}
 	receipt := &model.DeliveredNote{DeliveryID: uuid.NewString(), AccountID: d.AccountID, ObjectID: d.ObjectID, Recipients: d.NamedRecipients}

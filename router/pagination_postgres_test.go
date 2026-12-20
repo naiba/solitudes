@@ -116,7 +116,7 @@ func TestPostgresPaginationBoundariesAndPrivacy(t *testing.T) {
 		return nil
 	})
 	app.Get("/search", search)
-	app.Get("/account", requireAccount, accountPage)
+	app.Get("/account/security", requireAccount, accountSecurityPage)
 	app.Get("/account/oidc/clients", requireAccount, oidcClientsPage)
 	app.Get("/admin/media", requireAdmin, media)
 	app.Get("/:slug", article)
@@ -179,14 +179,14 @@ func TestPostgresPaginationBoundariesAndPrivacy(t *testing.T) {
 	if data["navigation"].(pageNavigation).Next != "" || reflect.ValueOf(data["clients"]).Len() != 0 {
 		t.Fatal("owner filter lost")
 	}
-	data = request("/account?passkeys_page=2", 200)
+	data = request("/account/security?passkeys_page=2", 200)
 	if len(data["passkeys"].([]model.Passkey)) != 2 {
 		t.Fatal("passkeys not paginated")
 	}
-	if nav := data["passkeys_navigation"].(pageNavigation); nav.TotalPage != 2 || nav.JumpKey != "passkeys_page" {
+	if nav := data["passkeys_navigation"].(pageNavigation); nav.TotalPage != 2 || nav.JumpKey != "passkeys_page" || nav.JumpAction != "/account/security#passkeys" {
 		t.Fatalf("passkey navigation lacks the page jump: %+v", nav)
 	}
-	request("/account?passkeys_page=1001", 400)
+	request("/account/security?passkeys_page=1001", 400)
 	// Empty media libraries must still provide a way back from a stale page.
 	data = request("/admin/media?page=2", 200)
 	if nav := data["navigation"].(pageNavigation); nav.Next != "" || nav.Previous == "" {

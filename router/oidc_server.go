@@ -389,7 +389,7 @@ func oidcClientsPage(writer http.ResponseWriter, httpRequest *http.Request) erro
 		views = append(views, clientView{OIDCClient: client, RedirectURIs: strings.Join(redirects, "\n"), LogoutURIs: strings.Join(logoutURIs, "\n"), LoginUsers: usage[client.ID].LoginUsers, ActiveUsers: usage[client.ID].ActiveUsers})
 	}
 	writer.Header().Set("Cache-Control", "private, no-store")
-	return renderPage(writer, httpRequest, http.StatusOK, "site/account_oidc_clients", injectSiteData(writer, httpRequest, viewData{
+	return renderPage(writer, httpRequest, http.StatusOK, "admin/account_oidc_clients", injectSiteData(writer, httpRequest, viewData{
 		"title": "OIDC clients", "noindex": true, "clients": views, "issuer": publicBaseURL(),
 		"navigation": countedNavigation(writer, httpRequest, "page", page, total, 20, "clients"),
 	}))
@@ -515,7 +515,7 @@ func createOIDCClient(writer http.ResponseWriter, httpRequest *http.Request) err
 	writer.Header().Set("Cache-Control", "private, no-store")
 	templateName := "admin/oidc_client_created"
 	if strings.HasPrefix(requestPath(httpRequest), "/account/") {
-		templateName = "site/account_oidc_client_created"
+		templateName = "admin/account_oidc_client_created"
 	}
 	return renderPage(writer, httpRequest, http.StatusCreated, templateName, injectSiteData(writer, httpRequest, viewData{
 		"title": "OIDC client created", "noindex": true, "client_id": clientID, "secret": secret,

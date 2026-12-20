@@ -152,7 +152,7 @@ type articlePollBlock struct {
 func articlePollBlocks(db *gorm.DB, a *model.Article, account *model.Account) ([]articlePollBlock, error) {
 	// Render the already authorized body once so headings, footnotes and
 	// image captions still span the entire article. Never expand recursively.
-	rendered := articleMarkdown(a.GetIndexID(), a.Content)
+	rendered := mentionLinks(a.MentionProfiles, articleMarkdown(a.GetIndexID(), a.Content))
 	plain := []articlePollBlock{{HTML: rendered}}
 	nodes, err := html.ParseFragment(strings.NewReader(rendered), &html.Node{Type: html.ElementNode, DataAtom: atom.Body, Data: "body"})
 	if err != nil {

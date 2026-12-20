@@ -377,11 +377,11 @@ func TestPostgresEditorCannotAlterAnotherAuthorsArticle(t *testing.T) {
 	}
 	app := newTestRouter()
 	app.Use(auth, csrfGuard)
-	app.Get("/admin/publish", loginRequired, publish)
-	app.Post("/admin/publish", loginRequired, publishHandler)
-	app.Get("/admin/articles", loginRequired, manageArticle)
-	app.Delete("/admin/articles", loginRequired, deleteArticle)
-	app.Post("/admin/upload", loginRequired, upload)
+	app.Get("/account/publish", requireAccount, requirePublishRole, publish)
+	app.Post("/account/publish", requireAccount, requirePublishRole, publishHandler)
+	app.Get("/account/articles", requireAccount, requirePublishRole, manageArticle)
+	app.Delete("/account/articles", requireAccount, requirePublishRole, deleteArticle)
+	app.Post("/account/upload", requireAccount, requirePublishRole, upload)
 	call := func(role model.Role, method, path string, fields url.Values) int {
 		t.Helper()
 		var requestBody io.Reader
@@ -405,13 +405,13 @@ func TestPostgresEditorCannotAlterAnotherAuthorsArticle(t *testing.T) {
 	}
 	form := url.Values{"id": {article.ID}, "title": {"Changed title"}, "slug": {article.Slug},
 		"content": {"changed content"}, "template": {"1"}}
-	if status := call(model.RoleEditor, http.MethodPost, "/admin/publish", form); status != http.StatusForbidden {
+	if status := call(model.RoleEditor, http.MethodPost, "/account/publish", form); status != http.StatusForbidden {
 		t.Fatalf("editor edited another author's article: %d", status)
 	}
-	if status := call(model.RoleEditor, http.MethodDelete, "/admin/articles?id="+article.ID, nil); status != http.StatusNotFound {
+	if status := call(model.RoleEditor, http.MethodDelete, "/account/articles?id="+article.ID, nil); status != http.StatusNotFound {
 		t.Fatalf("editor deleted another author's article: %d", status)
 	}
-	if status := call(model.RoleUser, http.MethodPost, "/admin/publish", form); status != http.StatusForbidden {
+	if status := call(model.RoleUser, http.MethodPost, "/account/publish", form); status != http.StatusForbidden {
 		t.Fatalf("ordinary user published: %d", status)
 	}
 	// A member is denied even if the article belongs to them, and cannot
@@ -425,28 +425,28 @@ func TestPostgresEditorCannotAlterAnotherAuthorsArticle(t *testing.T) {
 		form.Set("id", target.ID)
 		form.Set("slug", target.Slug)
 		form.Set("author_id", accounts[1].ID)
-		if status := call(model.RoleUser, http.MethodPost, "/admin/publish", form); status != http.StatusForbidden {
+		if status := call(model.RoleUser, http.MethodPost, "/account/publish", form); status != http.StatusForbidden {
 			t.Fatalf("ordinary user edited article %s: %d", target.ID, status)
 		}
-		if status := call(model.RoleUser, http.MethodDelete, "/admin/articles?id="+target.ID, nil); status != http.StatusForbidden {
+		if status := call(model.RoleUser, http.MethodDelete, "/account/articles?id="+target.ID, nil); status != http.StatusForbidden {
 			t.Fatalf("ordinary user deleted article %s: %d", target.ID, status)
 		}
-		if status := call(model.RoleUser, http.MethodGet, "/admin/publish?id="+target.ID, nil); status != http.StatusForbidden {
+		if status := call(model.RoleUser, http.MethodGet, "/account/publish?id="+target.ID, nil); status != http.StatusForbidden {
 			t.Fatalf("ordinary user opened editor for article %s: %d", target.ID, status)
 		}
 	}
 	form.Set("id", "")
 	form.Set("slug", "member-new-post")
-	if status := call(model.RoleUser, http.MethodPost, "/admin/publish", form); status != http.StatusForbidden {
+	if status := call(model.RoleUser, http.MethodPost, "/account/publish", form); status != http.StatusForbidden {
 		t.Fatalf("ordinary user created article: %d", status)
 	}
-	if status := call(model.RoleUser, http.MethodGet, "/admin/publish", nil); status != http.StatusForbidden {
+	if status := call(model.RoleUser, http.MethodGet, "/account/publish", nil); status != http.StatusForbidden {
 		t.Fatalf("ordinary user opened new article editor: %d", status)
 	}
-	if status := call(model.RoleUser, http.MethodGet, "/admin/articles", nil); status != http.StatusForbidden {
+	if status := call(model.RoleUser, http.MethodGet, "/account/articles", nil); status != http.StatusForbidden {
 		t.Fatalf("ordinary user viewed article management: %d", status)
 	}
-	if status := call(model.RoleUser, http.MethodPost, "/admin/upload", nil); status != http.StatusForbidden {
+	if status := call(model.RoleUser, http.MethodPost, "/account/upload", nil); status != http.StatusForbidden {
 		t.Fatalf("ordinary user reached uploads: %d", status)
 	}
 	var memberStored model.Article
@@ -464,7 +464,7 @@ func TestPostgresEditorCannotAlterAnotherAuthorsArticle(t *testing.T) {
 	if err := db.Take(&stored, "id = ?", article.ID).Error; err != nil || stored.Content != "original content" {
 		t.Fatalf("unauthorized write changed article: %+v %v", stored, err)
 	}
-	if status := call(model.RoleAdmin, http.MethodPost, "/admin/publish", form); status != http.StatusOK {
+	if status := call(model.RoleAdmin, http.MethodPost, "/account/publish", form); status != http.StatusOK {
 		t.Fatalf("administrator unable to edit article: %d", status)
 	}
 	if err := db.Take(&stored, "id = ?", article.ID).Error; err != nil || stored.AuthorID == nil || *stored.AuthorID != accounts[0].ID || stored.Content != "changed content" {
@@ -477,7 +477,7 @@ func TestPostgresEditorCannotAlterAnotherAuthorsArticle(t *testing.T) {
 	}
 	form.Set("id", owned.ID)
 	form.Set("slug", owned.Slug)
-	if status := call(model.RoleEditor, http.MethodPost, "/admin/publish", form); status != http.StatusOK {
+	if status := call(model.RoleEditor, http.MethodPost, "/account/publish", form); status != http.StatusOK {
 		t.Fatalf("editor cannot directly publish their article: %d", status)
 	}
 	stored = model.Article{}
@@ -485,31 +485,31 @@ func TestPostgresEditorCannotAlterAnotherAuthorsArticle(t *testing.T) {
 		t.Fatalf("editor edit changed ownership or failed: %+v %v", stored, err)
 	}
 	form.Set("content", `<script>alert(1)</script>`)
-	if status := call(model.RoleEditor, http.MethodPost, "/admin/publish", form); status != http.StatusForbidden {
+	if status := call(model.RoleEditor, http.MethodPost, "/account/publish", form); status != http.StatusForbidden {
 		t.Fatalf("editor added a script: %d", status)
 	}
 	if err := db.Take(&stored, "id = ?", owned.ID).Error; err != nil || stored.Content != "changed content" {
 		t.Fatalf("rejected script modified article: %+v %v", stored, err)
 	}
 	form.Set("content", "admin content\n<script>console.log('admin')</script>")
-	if status := call(model.RoleAdmin, http.MethodPost, "/admin/publish", form); status != http.StatusOK {
+	if status := call(model.RoleAdmin, http.MethodPost, "/account/publish", form); status != http.StatusOK {
 		t.Fatalf("administrator unable to add script to editor's article: %d", status)
 	}
 	form.Set("content", "editor prose\n<script>console.log('admin')</script>")
-	if status := call(model.RoleEditor, http.MethodPost, "/admin/publish", form); status != http.StatusOK {
+	if status := call(model.RoleEditor, http.MethodPost, "/account/publish", form); status != http.StatusOK {
 		t.Fatalf("editor cannot update prose while preserving admin script: %d", status)
 	}
 	form.Set("content", "editor prose\n<script>console.log('changed')</script>")
-	if status := call(model.RoleEditor, http.MethodPost, "/admin/publish", form); status != http.StatusForbidden {
+	if status := call(model.RoleEditor, http.MethodPost, "/account/publish", form); status != http.StatusForbidden {
 		t.Fatalf("editor changed administrator's script: %d", status)
 	}
 	const inlineScript = "admin note <script>alert(1)</script> tail"
 	form.Set("content", inlineScript)
-	if status := call(model.RoleAdmin, http.MethodPost, "/admin/publish", form); status != http.StatusOK {
+	if status := call(model.RoleAdmin, http.MethodPost, "/account/publish", form); status != http.StatusOK {
 		t.Fatalf("administrator unable to save inline script: %d", status)
 	}
 	form.Set("content", "editor note <script>alert(2)</script> tail")
-	if status := call(model.RoleEditor, http.MethodPost, "/admin/publish", form); status != http.StatusForbidden {
+	if status := call(model.RoleEditor, http.MethodPost, "/account/publish", form); status != http.StatusForbidden {
 		t.Fatalf("editor changed inline script body: %d", status)
 	}
 	if err := db.Take(&stored, "id = ?", owned.ID).Error; err != nil || stored.Content != inlineScript {
@@ -945,11 +945,11 @@ func TestPostgresSiblingArticlesStayWithinTheirKind(t *testing.T) {
 	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(&model.Config{})
 	base := time.Now().Add(-time.Hour)
 	// In order of publication: an article, a note, an article, a note. Notes
-	// ("Topic") are titled with their timestamp and are not listed as articles.
+	// ("Topic") stay separate whether the title was generated or handwritten.
 	// Tags are given as RawTags: saving an article rebuilds Tags from it.
 	entries := []model.Article{
 		{Slug: "first-article", Title: "First article"},
-		{Slug: "20260101000000", Title: "20260101000000", RawTags: "Topic"},
+		{Slug: "20260101000000", Title: "20260101000000", RawTags: "Topic", GeneratedNoteTitle: true},
 		{Slug: "second-article", Title: "Second article", RawTags: "Notes"},
 		{Slug: "20260102000000", Title: "20260102000000", RawTags: "Daily,Topic"},
 	}
@@ -966,6 +966,9 @@ func TestPostgresSiblingArticlesStayWithinTheirKind(t *testing.T) {
 			t.Fatal(err)
 		}
 		relatedSiblingArticle(&loaded, nil)
+		if loaded.SibilingArticle.Prev.GeneratedNoteTitle != (index == 3) || loaded.SibilingArticle.Next.GeneratedNoteTitle {
+			t.Errorf("incorrect title origin on neighbors of %q", loaded.Slug)
+		}
 		return loaded.SibilingArticle.Prev.ID, loaded.SibilingArticle.Next.ID
 	}
 	for _, tc := range []struct {

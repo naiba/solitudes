@@ -58,7 +58,7 @@
                 <a class="u-url" href="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}"><time class="dt-published" datetime="{{iso8601 .Data.article.CreatedAt}}">{{tf .Data.article.CreatedAt (.Tr.T "date_format")}}</time></a>
                 {{if readingMinutes .Data.article.Content}}<span class="reading-time" data-testid="article-reading-time">{{.Tr.T "reading_minutes" (int2str (readingMinutes .Data.article.Content))}} · {{.Tr.T "reading_words" (int2str (readingWords .Data.article.Content))}}</span>{{end}}
                 {{/* Only another hand is credited: "by A, last edited by A" says nothing. */}}{{if and .Data.article.UpdatedBy.ID (ne .Data.article.UpdatedBy.ID .Data.article.Author.ID) (.Data.article.UpdatedAt.After .Data.article.CreatedAt)}}<span class="article-updated-by" data-testid="article-updated-by">{{.Tr.T "last_edited_by"}} <a href="{{profilePath .Data.article.UpdatedBy}}">{{.Data.article.UpdatedBy.Nickname}}</a></span>{{end}}
-                {{if and .Login (or .Account.Role.IsAdmin (eq .Account.ID .Data.article.Author.ID))}}<a href="/admin/publish?id={{.Data.article.ID}}" data-testid="article-edit-link">{{.Tr.T "edit_article"}}</a>{{end}}
+                {{if and .Login (or .Account.Role.IsAdmin (eq .Account.ID .Data.article.Author.ID))}}<a href="{{if .Account.Role.IsAdmin}}/admin{{else}}/account{{end}}/publish?id={{.Data.article.ID}}" data-testid="article-edit-link">{{.Tr.T "edit_article"}}</a>{{end}}
             </p>
             {{template "site/share_button" .}}
             </div>
@@ -82,10 +82,11 @@
             {{with .Data.article_blocks}}
                 {{range .}}{{if .Poll}}{{template "site/topic_poll" (dict "article" .Poll "tr" $.Tr "reference" .)}}{{else}}{{.HTML|localEmojiHTML}}{{end}}{{end}}
             {{else}}
-                {{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|localEmojiHTML}}
+                {{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|mentionLinks .Data.article.MentionProfiles|localEmojiHTML}}
             {{end}}
         </div>
         {{template "site/topic_poll" (dict "article" .Data.article "Queries" .Queries "tr" .Tr)}}
+        {{if .Data.article.Quote}}{{template "site/quoted_post" (dict "quote" .Data.article.OutgoingQuote "Queries" .Queries "tr" .Tr)}}{{end}}
         {{if .Data.article.IsBook}}
         <section class="book-section" data-testid="book-section" aria-labelledby="book-chapters-title">
             <h2 id="book-chapters-title">{{.Tr.T "chapters"}}</h2>
@@ -258,3 +259,18 @@
     </script>
     {{template "site/footer" .}}
     {{end}}
+
+{{define "site/quoted_post"}}
+<aside class="quoted-post" aria-label="{{.tr.T "quote_original"}}">
+  {{if .quote.AwaitingApproval}}{{.tr.T "status_waiting"}}
+  {{else}}{{with .Queries.QuotedPost .quote}}
+    <div class="quote-source">
+      {{if or .Post.AuthorHandle .Post.AuthorName}}<a href="{{externalLink .Post.AuthorURL}}" rel="nofollow noopener noreferrer" target="_blank">{{or .Post.AuthorHandle .Post.AuthorName}}</a>{{end}}
+      <a href="{{externalLink (or .Post.URL .Post.ObjectID)}}" rel="nofollow noopener noreferrer" target="_blank">{{$.tr.T "quote_original"}} <span aria-hidden="true">↗</span></a>
+    </div>
+    {{if or .Post.Summary .Post.Sensitive}}<details><summary>{{or .Post.Summary ($.tr.T "following_sensitive")}}</summary>{{template "site/quote_excerpt" .}}</details>
+    {{else}}{{template "site/quote_excerpt" .}}{{end}}
+  {{else}}{{.tr.T "status_declined"}}{{end}}{{end}}
+</aside>
+{{end}}
+{{define "site/quote_excerpt"}}{{if .Post.Title}}<strong>{{.Post.Title}}</strong>{{end}}{{if .Text}}<p>{{.Text}}</p>{{end}}{{end}}

@@ -1,6 +1,5 @@
-// Batch actions on admin lists: the bar (admin/batch_bar) and the item
-// check boxes (admin/batch_check) on one page. The selected items go to
-// /admin/batch/{kind} in one request; the page reloads with the result.
+// The article list is available in both workspaces. Keep the request on
+// the current workspace's route, including when an administrator uses it.
 (function () {
     const bar = document.querySelector('[data-batch]');
     if (!bar) return;
@@ -33,7 +32,7 @@
         if (!ids.length) return;
         if (!confirm(button.dataset.confirm.replace('{0}', ids.length))) return;
         window.showLoading && showLoading();
-        fetch('/admin/batch/' + bar.dataset.batch, {
+        fetch(document.body.dataset.workspace + '/batch/' + bar.dataset.batch, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: button.dataset.batchAction, ids: ids }),

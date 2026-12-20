@@ -16,7 +16,24 @@ import (
 	"github.com/naiba/solitudes/pkg/egress"
 )
 
-func accountPage(writer http.ResponseWriter, httpRequest *http.Request) error {
+func accountProfilePage(w http.ResponseWriter, r *http.Request) error {
+	a := currentAccount(w, r)
+	w.Header().Set("Cache-Control", "private, no-store")
+	problems, err := loadDeliveryProblems(a.ID)
+	if err != nil {
+		return err
+	}
+	// A rejected save returns the submitted draft, including the reason.
+	profile, notice, status := profileForm(r, profileDraftOf(a))
+	return renderPage(w, r, status, "admin/account_profile", injectSiteData(w, r, viewData{
+		"title": followingTr(r).T("edit_account_profile"), "noindex": true,
+		"reader_actor": isReaderActor(a), "delivery_problems": problems,
+		"profile_form": profile, "profile_notice": notice,
+		"profile_updated": queryValue(r, "profile_updated") == "1",
+	}))
+}
+
+func accountSecurityPage(writer http.ResponseWriter, httpRequest *http.Request) error {
 	account := currentAccount(writer, httpRequest)
 	page, err := listPage(queryValue(httpRequest, "passkeys_page"))
 	if err != nil {
@@ -38,40 +55,28 @@ func accountPage(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return err
 	}
 	type connectedIdentity struct {
-		Provider string
-		Enabled  bool
+		Provider, Hint string
+		SubjectHint    bool
+		Enabled        bool
 	}
 	connected := make([]connectedIdentity, 0, len(identities))
 	linked := make(map[string]bool, len(identities))
 	for _, identity := range identities {
-		connected = append(connected, connectedIdentity{Provider: identity.Provider,
+		// A legacy binding can predate login hints. The local email may
+		// belong to a different provider and must never be guessed here.
+		hint := identity.LoginHint
+		if hint == "" {
+			hint = maskedLogin(identity.Subject)
+		}
+		connected = append(connected, connectedIdentity{Provider: identity.Provider, Hint: hint, SubjectHint: identity.LoginHint == "",
 			Enabled: externalProviderEnabled(identity.Provider)})
 		linked[identity.Provider] = true
 	}
-	// Servers that refused or have not taken this account's content, so the
-	// author learns about it here instead of never.
-	problems, err := loadDeliveryProblems(account.ID)
-	if err != nil {
-		return err
-	}
 	writer.Header().Set("Cache-Control", "private, no-store")
-	// The profile form holds a draft not saved (see showProfileDraft).
-	profile, notice, status := profileForm(httpRequest, profileDraftOf(account))
-	var question *remotePostView
-	if id := queryValue(httpRequest, "poll"); id != "" && isReaderActor(account) {
-		question, err = readerQuestion(httpRequest, account, id)
-		if err != nil {
-			return readerPollError(httpRequest, err)
-		}
-	}
-	return renderPage(writer, httpRequest, status, "site/account", injectSiteData(writer, httpRequest, viewData{
-		"reader_actor": isReaderActor(account), "reader_poll": question,
-		"delivery_problems": problems,
-		"profile_form":      profile, "profile_notice": notice,
-		"title": "Account", "noindex": true, "passkeys": keys, "identities": connected,
+	return renderPage(writer, httpRequest, http.StatusOK, "admin/account_security", injectSiteData(writer, httpRequest, viewData{
+		"title": followingTr(httpRequest).T("security"), "noindex": true, "passkeys": keys, "identities": connected,
 		"linked_github": linked["github"], "linked_google": linked["google"], "linked_oidc": linked["oidc"],
 		"password_changed":    queryValue(httpRequest, "password_changed") == "1",
-		"profile_updated":     queryValue(httpRequest, "profile_updated") == "1",
 		"passkeys_navigation": countedNavigation(writer, httpRequest, "passkeys_page", page, passkeyTotal, 10, "passkeys"),
 	}))
 }
@@ -109,9 +114,9 @@ func updateAccountProfile(writer http.ResponseWriter, httpRequest *http.Request)
 	// Not saved, the form comes back holding what was written, with why
 	// (see showProfileDraft).
 	if err := saveAccountProfile(writer, httpRequest, account, draft); err != nil {
-		return showProfileDraft(writer, httpRequest, account.ID, &draft, err, accountPage)
+		return showProfileDraft(writer, httpRequest, account.ID, &draft, err, accountProfilePage)
 	}
-	return redirectResponse(writer, httpRequest, "/account?profile_updated=1", http.StatusSeeOther)
+	return redirectResponse(writer, httpRequest, "/account/profile?profile_updated=1", http.StatusSeeOther)
 }
 
 // accountProfileDraft is the profile a member's form sent.
@@ -279,7 +284,7 @@ func changeAccountPassword(writer http.ResponseWriter, httpRequest *http.Request
 	}); err != nil {
 		return err
 	}
-	return redirectResponse(writer, httpRequest, "/account?password_changed=1", http.StatusSeeOther)
+	return redirectResponse(writer, httpRequest, "/account/security?password_changed=1", http.StatusSeeOther)
 }
 
 // An OAuth-only account must retain at least one usable sign-in method.
@@ -317,7 +322,7 @@ func unlinkAccountIdentity(writer http.ResponseWriter, httpRequest *http.Request
 	if err != nil {
 		return err
 	}
-	return redirectResponse(writer, httpRequest, "/account", http.StatusSeeOther)
+	return redirectResponse(writer, httpRequest, "/account/security", http.StatusSeeOther)
 }
 
 func hasUsableExternalIdentity(tx *gorm.DB, accountID, exceptProvider string) (bool, error) {

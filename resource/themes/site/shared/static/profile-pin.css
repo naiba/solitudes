@@ -1,0 +1,7 @@
+.profile-pin { display: inline-flex; margin: 0 .25rem; }
+.profile-pin button {
+  padding: .35rem .6rem; font: inherit; font-size: .75rem; min-height: 1.75rem;
+  color: inherit; border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+  background: transparent; border-radius: .4rem; cursor: pointer;
+}
+.profile-pin button:hover { background: color-mix(in srgb, currentColor 10%, transparent); }

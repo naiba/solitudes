@@ -76,10 +76,10 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 			}
 			return fmt.Errorf("failed to fetch article history: %w", err)
 		}
-		a.Title = noteTitle(a.Title, dateLayout)
+		a.Title = noteTitle(a.Title, a.GeneratedNoteTitle, dateLayout)
 		title = fmt.Sprintf("%s v%d", a.Title, a.Version)
 	} else {
-		a.Title = noteTitle(a.Title, dateLayout)
+		a.Title = noteTitle(a.Title, a.GeneratedNoteTitle, dateLayout)
 		title = a.Title
 	}
 
@@ -102,8 +102,8 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	}
 	relatedBook(&a, currentAccount(writer, httpRequest))
 	relatedSiblingArticle(&a, currentAccount(writer, httpRequest))
-	a.SibilingArticle.Prev.Title = noteTitle(a.SibilingArticle.Prev.Title, dateLayout)
-	a.SibilingArticle.Next.Title = noteTitle(a.SibilingArticle.Next.Title, dateLayout)
+	a.SibilingArticle.Prev.Title = noteTitle(a.SibilingArticle.Prev.Title, a.SibilingArticle.Prev.GeneratedNoteTitle, dateLayout)
+	a.SibilingArticle.Next.Title = noteTitle(a.SibilingArticle.Next.Title, a.SibilingArticle.Next.GeneratedNoteTitle, dateLayout)
 	a.GenTOC()
 
 	pg, navigation, thread, err := articleComments(writer, httpRequest, &a)
@@ -113,9 +113,13 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 
 	desc := mdExcerpt(anonymousBody, 150)
 	isOldVersion := routeParam(httpRequest, "version") != ""
-	// A historical body may ask a different question from today's poll.
+	// Historical bodies have no snapshot of today's poll, quote or verified mentions.
 	if isOldVersion || !a.Public() {
 		a.TopicPoll = nil
+		a.OutgoingQuote = model.OutgoingQuote{}
+		a.FederationMentions = nil
+	} else {
+		loadMentionProfiles(solitudes.System.DB, &a)
 	}
 	ogType := "article"
 	if a.TemplateID == solitudes.PageTemplateID {
@@ -174,9 +178,7 @@ const topicTag = "Topic"
 func relatedSiblingArticle(p *model.Article, account *model.Account) (prev model.Article, next model.Article) {
 	var sb model.SibilingArticle
 	articles := readableArticles(solitudes.System.DB, account).Where("template_id <> ?", solitudes.PageTemplateID)
-	// Neighbours are of the same kind. Notes ("Topic") are titled with their
-	// timestamp and kept out of the article lists; without this an article's
-	// "next" was whichever note came after it, shown as "20261114040103".
+	// Match the separate article and short post lists in both directions.
 	// The tags are read directly: IsTopic re-parses RawTags, which is only
 	// filled when the article was loaded from the database.
 	if slices.Contains(p.Tags, topicTag) {
@@ -184,12 +186,13 @@ func relatedSiblingArticle(p *model.Article, account *model.Account) (prev model
 	} else {
 		articles = articles.Where("(array_length(tags, 1) is null OR NOT tags @> ARRAY[?]::varchar[])", topicTag)
 	}
+	articles = articles.Select("id, title, slug, generated_note_title")
 	if p.BookRefer == nil {
-		articles.Session(&gorm.Session{}).Select("id,title,slug").Order("created_at ASC, id ASC").Take(&sb.Next, "book_refer is null and (created_at, id) > (?, ?)", p.CreatedAt, p.ID)
-		articles.Session(&gorm.Session{}).Select("id,title,slug").Order("created_at DESC, id DESC").Take(&sb.Prev, "book_refer is null and (created_at, id) < (?, ?)", p.CreatedAt, p.ID)
+		articles.Session(&gorm.Session{}).Order("created_at ASC, id ASC").Take(&sb.Next, "book_refer is null and (created_at, id) > (?, ?)", p.CreatedAt, p.ID)
+		articles.Session(&gorm.Session{}).Order("created_at DESC, id DESC").Take(&sb.Prev, "book_refer is null and (created_at, id) < (?, ?)", p.CreatedAt, p.ID)
 	} else {
-		articles.Session(&gorm.Session{}).Select("id,title,slug").Order("created_at ASC, id ASC").Take(&sb.Next, "book_refer = ? and (created_at, id) > (?, ?)", p.BookRefer, p.CreatedAt, p.ID)
-		articles.Session(&gorm.Session{}).Select("id,title,slug").Order("created_at DESC, id DESC").Take(&sb.Prev, "book_refer = ? and (created_at, id) < (?, ?)", p.BookRefer, p.CreatedAt, p.ID)
+		articles.Session(&gorm.Session{}).Order("created_at ASC, id ASC").Take(&sb.Next, "book_refer = ? and (created_at, id) > (?, ?)", p.BookRefer, p.CreatedAt, p.ID)
+		articles.Session(&gorm.Session{}).Order("created_at DESC, id DESC").Take(&sb.Prev, "book_refer = ? and (created_at, id) < (?, ?)", p.BookRefer, p.CreatedAt, p.ID)
 	}
 	p.SibilingArticle = &sb
 	return

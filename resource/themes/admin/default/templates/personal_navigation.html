@@ -1,0 +1,32 @@
+{{define "admin/personal_navigation"}}
+<div data-testid="personal-navigation">
+    {{if .Account.Role.CanPublish}}
+    <div class="sidebar-compose">
+        <a href="/account/publish" class="admin-button primary" {{if eq .Path "/account/publish"}}aria-current="page"{{end}}><i class="fa-solid fa-plus" aria-hidden="true"></i>{{.Tr.T "compose"}}</a>
+        <a href="/account/topic" class="admin-button" {{if eq .Path "/account/topic"}}aria-current="page"{{end}}><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>{{.Tr.T "quick_topic_publish"}}</a>
+    </div>
+    {{end}}
+    <a href="/account" class="sidebar-link {{if eq .Path "/account"}}active{{end}}" {{if eq .Path "/account"}}aria-current="page"{{end}}><i class="fa-solid fa-gauge" aria-hidden="true"></i>{{.Tr.T "personal_dashboard"}}</a>
+    {{if .Account.Role.CanPublish}}
+    <a href="/account/articles" class="sidebar-link {{if eq .Path "/account/articles"}}active{{end}}" {{if eq .Path "/account/articles"}}aria-current="page"{{end}}><i class="fa-solid fa-file-lines" aria-hidden="true"></i>{{.Tr.T "my_articles"}}</a>
+    {{if .PersonalFederated}}<a href="/account/statuses" class="sidebar-link {{if eq .Path "/account/statuses"}}active{{end}}" {{if eq .Path "/account/statuses"}}aria-current="page"{{end}}><i class="fa-solid fa-globe" aria-hidden="true"></i>{{.Tr.T "federated_posts"}}</a>{{end}}
+    <section class="sidebar-group">
+        <h2>{{.Tr.T "account_reading"}}</h2>
+        <a href="/following" class="sidebar-link {{if or (eq .Path "/following") (hasPrefix .Path "/following/posts/") (eq .Path "/following/sources") (eq .Path "/following/tags") (eq .Path "/authorize_interaction")}}active{{end}}" {{if or (eq .Path "/following") (hasPrefix .Path "/following/posts/") (eq .Path "/following/sources") (eq .Path "/following/tags") (eq .Path "/authorize_interaction")}}aria-current="page"{{end}}><i class="fa-solid fa-rss" aria-hidden="true"></i>{{.Tr.T "my_following"}}</a>
+        {{if .PersonalFederated}}
+        <a href="/following/saved" class="sidebar-link {{if eq .Path "/following/saved"}}active{{end}}" {{if eq .Path "/following/saved"}}aria-current="page"{{end}}><i class="fa-solid fa-bookmark" aria-hidden="true"></i>{{.Tr.T "saved_tab"}}</a>
+        <a href="/following/library" class="sidebar-link {{if eq .Path "/following/library"}}active{{end}}" {{if eq .Path "/following/library"}}aria-current="page"{{end}}><i class="fa-solid fa-bell" aria-hidden="true"></i>{{.Tr.T "reader_library"}}</a>
+        <a href="/following/private" class="sidebar-link {{if hasPrefix .Path "/following/private"}}active{{end}}" {{if hasPrefix .Path "/following/private"}}aria-current="page"{{end}}><i class="fa-solid fa-envelope" aria-hidden="true"></i>{{.Tr.T "following_tab_private"}}{{with privateUnread .Account .Data.private_unread}}<span class="following-unread" data-testid="account-private-unread" aria-label="{{$.Tr.T "following_unread" (printf "%d" .)}}">{{.}}</span>{{end}}</a>
+        {{end}}
+    </section>
+    {{end}}
+    <section class="sidebar-group">
+        <h2>{{.Tr.T "account_settings"}}</h2>
+        <a href="/account/profile" class="sidebar-link {{if eq .Path "/account/profile"}}active{{end}}" {{if eq .Path "/account/profile"}}aria-current="page"{{end}}><i class="fa-solid fa-circle-user" aria-hidden="true"></i>{{.Tr.T "edit_account_profile"}}</a>
+        <a href="/account/security" class="sidebar-link {{if eq .Path "/account/security"}}active{{end}}" {{if eq .Path "/account/security"}}aria-current="page"{{end}}><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>{{.Tr.T "security"}}</a>
+        {{if .PersonalFederated}}<a href="/account/interactions" class="sidebar-link {{if eq .Path "/account/interactions"}}active{{end}}" {{if eq .Path "/account/interactions"}}aria-current="page"{{end}}><i class="fa-solid fa-sliders" aria-hidden="true"></i>{{.Tr.T "interaction_settings"}}</a>{{end}}
+        <a href="/account/oidc/authorizations" class="sidebar-link {{if eq .Path "/account/oidc/authorizations"}}active{{end}}" {{if eq .Path "/account/oidc/authorizations"}}aria-current="page"{{end}}><i class="fa-solid fa-key" aria-hidden="true"></i>{{.Tr.T "authorized_applications"}}</a>
+        <a href="/account/oidc/clients" class="sidebar-link {{if hasPrefix .Path "/account/oidc/clients"}}active{{end}}" {{if hasPrefix .Path "/account/oidc/clients"}}aria-current="page"{{end}}><i class="fa-solid fa-cubes" aria-hidden="true"></i>{{.Tr.T "manage_clients"}}</a>
+    </section>
+</div>
+{{end}}

@@ -543,7 +543,7 @@ func TestPostgresBlockCleanupKeepsUnrelatedDecisions(t *testing.T) {
 	}
 }
 
-func TestPostgresWithdrawUnpublishedQuote(t *testing.T) {
+func TestPostgresWithdrawPendingQuote(t *testing.T) {
 	s := newFollowingTestSite(t, "indie")
 	f := newFollowableServer(t)
 	actor, err := remoteActor(t.Context(), f.actor("bob"), true)
@@ -551,6 +551,7 @@ func TestPostgresWithdrawUnpublishedQuote(t *testing.T) {
 		t.Fatal(err)
 	}
 	note := f.note("bob", "quote-original", "quote this", true)
+	note["interactionPolicy"] = map[string]any{"canQuote": map[string]any{"automaticApproval": []string{activitypub.PublicAudience}}}
 	note["cc"] = []string{actorID(s.author.ID)}
 	if err := storePublicMentions(note, actor); err != nil {
 		t.Fatal(err)
@@ -565,7 +566,7 @@ func TestPostgresWithdrawUnpublishedQuote(t *testing.T) {
 			t.Fatalf("%s: %d", form.Get("action"), code)
 		}
 	}
-	act(url.Values{"action": {"publish_status"}, "body": {"private draft"}, "quote": {p.ID}, "audience": {"unlisted"}})
+	act(url.Values{"action": {"publish_status"}, "body": {"my commentary"}, "quote": {p.ID}, "audience": {"unlisted"}})
 	deliverDueActivities()
 	sent := f.received("QuoteRequest")
 	if len(sent) != 1 {
@@ -575,8 +576,8 @@ func TestPostgresWithdrawUnpublishedQuote(t *testing.T) {
 	act(url.Values{"action": {"withdraw_status"}, "id": {strings.TrimPrefix(id, statusObjectID(""))}})
 	deliverDueActivities()
 	del := f.received("Delete")
-	if len(del) != 1 || activitypub.ID(del[0]["object"]) != id || del[0].IsPublic() || !addressesCollection(del[0], actor.ID) || strings.Contains(del[0].Embedded("object").String("content"), "private draft") {
-		t.Fatalf("remote approval queue never received a private withdrawal: %+v", del)
+	if len(del) != 1 || activitypub.ID(del[0]["object"]) != id || !addressesCollection(del[0], actor.ID) || strings.Contains(del[0].Embedded("object").String("content"), "my commentary") {
+		t.Fatalf("remote approval queue never received a withdrawal: %+v", del)
 	}
 }
 
@@ -588,6 +589,7 @@ func TestPostgresBlockRetiresOutgoingQuote(t *testing.T) {
 		t.Fatal(err)
 	}
 	note := f.note("bob", "to-quote", "public", true)
+	note["interactionPolicy"] = map[string]any{"canQuote": map[string]any{"automaticApproval": []string{activitypub.PublicAudience}}}
 	note["cc"] = []string{actorID(s.author.ID)}
 	if err := storePublicMentions(note, actor); err != nil {
 		t.Fatal(err)
@@ -610,8 +612,8 @@ func TestPostgresBlockRetiresOutgoingQuote(t *testing.T) {
 		t.Error("unblock resubmitted a retired draft")
 	}
 	var n int64
-	if err := s.db.Model(&model.FederatedStatus{}).Where("quote_author=?", actor.ID).Count(&n).Error; err != nil || n != 0 {
-		t.Errorf("active draft after block %v %d", err, n)
+	if err := s.db.Model(&model.FederatedStatus{}).Where("quote_author=? AND rejected AND quote_authorization='' AND body='a quote'", actor.ID).Count(&n).Error; err != nil || n != 1 {
+		t.Errorf("missing independent post after block %v %d", err, n)
 	}
 }
 

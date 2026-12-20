@@ -763,7 +763,8 @@ body {
   details {
     border-color: var(--border-color) !important;
   }
-  details summary {
+  /* Compact actions in the reading view use their own hover and focus states. */
+  :is(.admin-container, .identity-admin) details summary {
     background-color: var(--bg-tertiary) !important;
     color: var(--text-primary) !important;
   }

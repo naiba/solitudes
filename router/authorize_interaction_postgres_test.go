@@ -36,14 +36,14 @@ func TestPostgresAuthorizeInteraction(t *testing.T) {
 				app.ServeHTTP(w, req)
 				return w
 			}
-			const path = "/authorize_interaction?uri=https%3A%2F%2Ftechhub.social%2F%401link"
+			const path = "/authorize_interaction?uri=https%3A%2F%2Fsocial.example%2F%403birds"
 			guest := get(path, "")
 			if guest.Code != 302 || guest.Header().Get("Location") != "/login?return_to="+url.QueryEscape(path) {
 				t.Fatalf("guest: %d %q", guest.Code, guest.Header().Get("Location"))
 			}
 			const actor = "https://social.example/users/bob?a=1&b=%2F"
 			for address, want := range map[string]string{
-				path: "https://techhub.social/@1link",
+				path: "https://social.example/@3birds",
 				"/authorize_interaction?acct=acct%3Auser%40social.example": "@user@social.example",
 				"/authorize_interaction?uri=%40user%40social.example":      "@user@social.example",
 				"/authorize_interaction?uri=acct:alice@social.example":     "@alice@social.example",

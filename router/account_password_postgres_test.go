@@ -90,7 +90,7 @@ func TestPostgresOAuthAccountCanSetFirstPassword(t *testing.T) {
 		})
 	}
 	resp := post("/account/password", "oauth-current-session", "http://localhost:8080", url.Values{"new_password": {password}})
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/account?password_changed=1" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/account/security?password_changed=1" {
 		t.Fatalf("first password was not set: status=%d location=%q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	var stored model.Account

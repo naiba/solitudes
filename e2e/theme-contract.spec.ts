@@ -359,7 +359,7 @@ test('pagination contract account applications, passkeys and administrative list
   await page.goto('/account');
   await page.getByTestId('account-logout').click();
   await signIn(page);
-  await page.goto('/account');
+  await page.goto('/account/security');
   await expect(page.getByTestId('account-passkey-row')).toHaveCount(10);
   await page.locator('#passkeys').getByTestId('pagination-next').click();
   await expect(page.getByTestId('account-passkey-row')).toHaveCount(2);
@@ -393,7 +393,7 @@ test('pagination contract account applications, passkeys and administrative list
     expect((await page.locator('tbody tr').allTextContents()).some(value=>first.includes(value))).toBe(false);
     if(route.includes('comments')) expect(new URL(page.url()).searchParams.get('status')).toBe('visible');
   }
-  for (const route of ['/posts/1001/','/books/-1/','/tags/Paging%20%26%20test/1001/','/admin/media?page=1001','/admin/tags?page=0','/account?passkeys_page=-1','/account/oidc/clients?page=1001','/search/?w=pagingneedle&page=1001','/paging-000?comment_page=1001']) {
+  for (const route of ['/posts/1001/','/books/-1/','/tags/Paging%20%26%20test/1001/','/admin/media?page=1001','/admin/tags?page=0','/account/security?passkeys_page=-1','/account/security/oidc/clients?page=1001','/search/?w=pagingneedle&page=1001','/paging-000?comment_page=1001']) {
     expect((await page.request.get(route)).status(),route).toBe(400);
   }
   for (const width of [1440,768,390]) {
@@ -404,7 +404,8 @@ test('pagination contract account applications, passkeys and administrative list
   await page.goto('/account');
   await page.getByTestId('account-logout').click();
   await signIn(page,editorEmail);
-  const editorArticles=await page.request.get('/admin/articles?page=2');
+  expect((await page.request.get('/admin/articles?page=2')).status()).toBe(403);
+  const editorArticles=await page.request.get('/account/articles?page=2');
   expect(editorArticles.status()).toBe(200);
   expect(await editorArticles.text()).not.toContain('pagingneedle');
   expect((await page.request.get('/admin/users?page=2')).status()).toBe(403);
@@ -673,7 +674,8 @@ for (const role of ['admin', 'editor'] as const) {
     test.skip(!adminEmail, 'Requires isolated fixtures.');
     await useRealEditor(page);
     await signIn(page, role === 'admin' ? adminEmail : editorEmail);
-    await page.goto('/admin/publish', {waitUntil:'domcontentloaded'});
+    const workspace = role === 'admin' ? '/admin' : '/account';
+    await page.goto(workspace+'/publish', {waitUntil:'domcontentloaded'});
     await waitForEditor(page);
     await expect(page.locator('#editSection [data-mode="sv"]')).toHaveClass(/vditor-menu--current/);
     // An untouched editor must not warn, including after clicking into it.
@@ -721,8 +723,8 @@ for (const role of ['admin', 'editor'] as const) {
       await refreshWithUnsavedChanges(page);
       expect(await page.evaluate(() => eval('vditor.getValue()'))).toContain('Do not lose this paragraph.');
     }
-    await expectUnsavedWarning(page, () => page.locator('#admin-navigation a[href="/admin/articles"]').click({noWaitAfter:true}));
-    await expect(page).toHaveURL(/\/admin\/publish$/);
+    await expectUnsavedWarning(page, () => page.locator('#admin-navigation a[href="' + workspace + '/articles"]').click({noWaitAfter:true}));
+    expect(new URL(page.url()).pathname).toBe(workspace+'/publish');
     await expectUnsavedWarning(page, () => page.close({runBeforeUnload:true}));
   });
 }
@@ -870,6 +872,12 @@ test('quick Topic real Vditor protects fragments across roles and public surface
   await useRealEditor(page);
   await signIn(page);
   await page.goto('/admin/');
+  await expect(page.getByTestId('health-database')).toBeVisible();
+  await expect(page.locator('#topicContent')).toHaveCount(0);
+  await expect(page.locator('.admin-container a[href="/admin/topic"]')).toHaveCount(0);
+  if (await page.getByTestId('admin-nav-toggle').isVisible()) await page.getByTestId('admin-nav-toggle').click();
+  await page.locator('.sidebar-compose [data-testid="admin-nav-topic"]').click();
+  await expect(page).toHaveURL(/\/admin\/topic$/);
   await waitForEditor(page);
   const tool = page.locator('[data-type="restricted-content"]');
   await expect(tool).toBeVisible({timeout:30000});
@@ -918,58 +926,66 @@ test('account columns remain compact across roles and screen widths', async ({pa
     ['member',readerEmail!,readerPassword!],['editor',editorEmail!,readerPassword!],['admin',adminEmail!,adminPassword!]
   ]) {
     await signIn(page, email, password);
-    await expect(page.getByTestId('account-authorizations')).toBeVisible();
-    if (role === 'member') {
-      await expect(page.getByTestId('account-profile-username')).toHaveCount(0);
-      await expect(page.locator('#reader-poll-url')).toBeVisible();
-    }
     for (const width of [1440,390]) {
       await page.setViewportSize({width,height:1000});
-      const left = await page.getByTestId('account-profile-column').boundingBox();
-      const right = await page.getByTestId('account-security-column').boundingBox();
+      await page.goto('/account');
+      const dashboard = page.getByTestId('personal-dashboard');
+      await expect(dashboard).toBeVisible();
+      await expect(dashboard.locator('[data-testid=account-profile-form], [data-testid=account-password-form]')).toHaveCount(0);
+      await expect(dashboard.locator('#reader-poll-url')).toHaveCount(role === 'member' ? 1 : 0);
+      await expect(dashboard.locator('[data-stat=articles]')).toHaveCount(role === 'member' ? 0 : 1);
+      await expect(page.getByTestId('personal-navigation')).toHaveCount(1);
+      await expect(page.getByTestId('account-admin-dashboard')).toHaveCount(role === 'admin' ? 1 : 0);
+      await expect(page.getByTestId('account-workspace')).toHaveCount(role === 'member' ? 0 : 1);
+      const checkWidth = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      const openSettings = async (path: string) => {
+        if (width < 1050) await page.getByTestId('admin-nav-toggle').click();
+        const sidebar = page.getByTestId('personal-navigation');
+        await expect(sidebar).toBeInViewport();
+        await sidebar.locator('a[href="' + path + '"]').click();
+        await expect(sidebar.locator('[aria-current="page"]')).toHaveAttribute('href', path);
+        if (width < 1050) await expect(page.getByTestId('admin-nav-toggle')).toHaveAttribute('aria-expanded', 'false');
+        await checkWidth();
+      };
+      await checkWidth();
+      await openSettings('/account/profile');
+      await expect(page.getByTestId('account-profile-form')).toBeVisible();
+      await expect(page.getByTestId('account-profile-username')).toHaveCount(role === 'member' ? 0 : 1);
+      await expect(page.getByTestId('account-password-form')).toHaveCount(0);
+      await openSettings('/account/security');
+      const authorizations = page.getByTestId('account-authorizations');
+      await expect(authorizations).toBeVisible();
+      // Only the action label is underlined. The explanation below it
+      // must remain readable on narrow screens when it wraps.
+      await expect(authorizations).toHaveCSS('text-decoration-line', 'none');
+      await expect(authorizations.locator('strong')).toHaveCSS('text-decoration-line', 'underline');
+      await expect(page.getByTestId('account-passkey-add')).toBeVisible();
+      await expect(page.getByTestId('account-password-form')).toBeVisible();
+      await expect(page.getByTestId('account-profile-form')).toHaveCount(0);
+      const columns = page.locator('.account-columns > .account-column');
+      await expect(columns).toHaveCount(2);
+      const left = await columns.first().boundingBox();
+      const right = await columns.last().boundingBox();
       expect(left).not.toBeNull(); expect(right).not.toBeNull();
-      if (width > 767 && siteTheme === 'folio') {
+      if (width > 1050) {
         expect(Math.abs(left!.y-right!.y)).toBeLessThan(2);
         expect(right!.x).toBeGreaterThan(left!.x+left!.width);
-      } else expect(right!.y).toBeGreaterThanOrEqual(left!.y+left!.height);
-      if (width > 900) {
-        const index = (await page.locator('.account-section-nav').boundingBox())!;
-        expect(index.y + index.height, 'the section index is a line above the forms').toBeLessThanOrEqual(left!.y);
-        if (siteTheme === 'cactus') {
-          // Settings read as rows; an index rail down the left edge left that column empty beside the forms.
-          const title = (await page.locator('#account-profile > h2').boundingBox())!;
-          const form = (await page.getByTestId('account-profile-form').boundingBox())!;
-          expect(title.x + title.width, 'each settings section names itself beside its controls').toBeLessThanOrEqual(form.x);
-          expect(Math.abs(title.y - form.y)).toBeLessThan(12);
-        } else if (siteTheme === 'indie') {
-          // One column of settings cards: security follows the profile at the same edge.
-          expect(Math.abs(right!.x - left!.x)).toBeLessThan(1);
-          expect(Math.abs(right!.width - left!.width)).toBeLessThan(1);
-        } else {
-          // The profile and security controls should finish at similar heights.
-          expect(spread(await contentBottoms(page, '[data-testid="account-profile-column"], [data-testid="account-security-column"]')), `${role} service columns`).toBeLessThanOrEqual(48);
-          const links = (await page.locator('#account-applications').boundingBox())!;
-          expect(links.y, 'application links form a band below both columns').toBeGreaterThanOrEqual(Math.max(left!.y + left!.height, right!.y + right!.height));
-        }
+      } else {
+        expect(right!.y).toBeGreaterThan(left!.y+left!.height);
       }
-      if (role === 'member' && siteTheme === 'folio') {
-        const applications = (await page.locator('#account-applications').boundingBox())!;
-        const poll = (await page.locator('#reader-poll').boundingBox())!;
-        expect(poll.y).toBeGreaterThanOrEqual(applications.y + applications.height);
-        expect(poll.width).toBeCloseTo(applications.width, 0);
-      }
-      for (const column of ['account-profile-column','account-security-column']) {
-        const cards = await page.getByTestId(column).locator('.account-card').all();
+      for (const column of await columns.all()) {
+        const cards = await column.locator('.account-card').all();
+        expect(cards.length).toBeGreaterThan(1);
         for (let i=1;i<cards.length;i++) {
           const previous = await cards[i-1]!.boundingBox(); const next = await cards[i]!.boundingBox();
-          expect(next!.y-previous!.y-previous!.height).toBeLessThan(25);
+          const gap = next!.y-previous!.y-previous!.height;
+          expect(gap).toBeGreaterThan(0);
+          expect(gap).toBeLessThan(25);
         }
       }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       if (process.env.SOLITUDES_ACCOUNT_SCREENSHOTS) {
         for (const colorScheme of ['light', 'dark'] as const) {
           await page.emulateMedia({ colorScheme });
-          // Folio reads the system preference when the document loads.
           await page.reload({ waitUntil: 'domcontentloaded' });
           await page.screenshot({path:path.join(process.env.SOLITUDES_ACCOUNT_SCREENSHOTS,`${siteTheme}-${role}-${width}-${colorScheme}.png`),fullPage:true,animations:'disabled'});
         }
@@ -984,6 +1000,7 @@ test('member app durable authorization survives credential removal and requires 
   expect(editorEmail, 'isolated editor account is required').toBeTruthy();
   expect(oidcRedirectURI, 'isolated callback is required').toBeTruthy();
   await signIn(page, readerEmail!, readerPassword!);
+  await page.goto('/account/security');
   await page.getByTestId('account-oidc-clients').click();
   const applicationName = `Revocable ${siteTheme} application`;
   if (await page.locator('.client-create:not([open]) > summary').count()) await page.locator('.client-create > summary').click();
@@ -1005,7 +1022,7 @@ test('member app durable authorization survives credential removal and requires 
     let releaseFooter!: () => void;
     const accountReady = new Promise<void>(resolve => { releaseAccount = resolve; });
     const footerReady = new Promise<void>(resolve => { releaseFooter = resolve; });
-    const script = `**/static/site/${siteTheme}/js/account.js?*`;
+    const script = '**/static/admin/default/account.js?*';
     const footer = 'https://cdn.jsdelivr.net/npm/vditor@4.0.1/dist/method.min.js';
     await page.route(script, async route => { await accountReady; await route.continue(); });
     await page.route(footer, async route => { await footerReady; await route.abort(); });
@@ -1093,6 +1110,7 @@ test('member app durable authorization survives credential removal and requires 
   // No tokens remain, and logging out must not erase the cumulative permission.
   await page.goto('/account'); await page.getByTestId('account-logout').click();
   await signIn(page, editorEmail!, readerPassword!);
+  await page.goto('/account/security');
   await page.getByTestId('account-authorizations').click();
   const durable = page.locator(`[data-testid="authorization-row"][data-client-id="${clientID}"]`);
   await expect(durable).toBeVisible();
@@ -1155,6 +1173,7 @@ test('member app durable authorization survives credential removal and requires 
   expect(deletedClientError.refresh_token).toBeUndefined();
   await page.goto('/account'); await page.getByTestId('account-logout').click();
   await signIn(page, editorEmail!, readerPassword!);
+  await page.goto('/account/security');
   await page.getByTestId('account-authorizations').click();
   await expect(page.locator(`[data-testid="authorization-row"][data-client-id="${clientID}"]`)).toHaveCount(0);
 });
@@ -1401,7 +1420,7 @@ test('modern admin page layouts stay usable across desktop tablet and phone', as
   for (const width of [1440, 1024, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
     for (const route of ['/admin/', '/admin/articles', '/admin/comments', '/admin/media', '/admin/tags',
-      '/admin/publish', '/admin/users', '/admin/oidc/clients', '/admin/auth/providers', '/admin/audit', '/admin/settings']) {
+      '/admin/publish', '/admin/topic', '/admin/users', '/admin/oidc/clients', '/admin/auth/providers', '/admin/audit', '/admin/settings']) {
       expect((await page.goto(route, { waitUntil: 'domcontentloaded' }))?.status(), route).toBe(200);
       await expect(page.locator('main h1')).toHaveCount(1);
       await expect(page.locator('#admin-current-page')).toHaveText(await page.locator('main h1').innerText());
@@ -1448,7 +1467,10 @@ test('admin theme selection remains available and is saved by the settings form'
   await expect(page.getByTestId('admin-theme-select').locator('input:checked')).toHaveValue(adminTheme);
   await page.getByTestId('admin-account-nav').click();
   await expect(page).toHaveURL(/\/account$/);
+  await expect(page.getByTestId('personal-dashboard')).toBeVisible();
+  await page.goto('/account/profile');
   await expect(page.getByTestId('account-profile-nickname')).toBeVisible();
+  await page.goto('/account/security');
   await expect(page.getByTestId('account-new-password')).toBeVisible();
 });
 
@@ -1538,11 +1560,40 @@ test('site and admin themes use the same accessible screenshot cards', async ({p
 
 test('modern admin navigation respects editor and reader roles', async ({ page }) => {
   test.skip(!editorEmail || !readerEmail, 'Requires isolated roles.');
+  await useRealEditor(page);
   await signIn(page, editorEmail!, readerPassword!);
-  await page.goto('/admin/articles');
-  await expect(page.getByTestId('admin-nav-publish')).toBeVisible();
+  await expect(page.locator('a[href^="/admin"]')).toHaveCount(0);
+  await page.getByTestId('account-manage-articles').click();
+  await expect(page).toHaveURL(/\/account\/articles$/);
+  await expect(page.getByTestId('personal-navigation')).toBeVisible();
   await expect(page.getByTestId('admin-nav-identity-menu')).toHaveCount(0);
-  await expect(page.locator('#admin-navigation a')).toHaveCount(2);
+  await page.locator('#admin-navigation a[href="/account/topic"]').click();
+  await waitForEditor(page);
+  await page.evaluate(() => eval('vditor.setValue("Written from my personal workspace")'));
+  page.once('dialog', dialog => dialog.accept());
+  const publish = page.waitForResponse(response => new URL(response.url()).pathname === '/account/publish' && response.request().method() === 'POST');
+  await page.getByTestId('topic-publish-submit').click();
+  expect((await publish).ok()).toBe(true);
+  await expect(page.getByTestId('site-article')).toContainText('Written from my personal workspace');
+  const edit = page.getByTestId('article-edit-link');
+  await expect(edit).toHaveAttribute('href', /^\/account\/publish\?id=.+/);
+  const editURL = (await edit.getAttribute('href'))!;
+  await edit.click();
+  await waitForEditor(page);
+  await expect.poll(() => page.evaluate(() => eval('vditor.getValue()'))).toContain('Written from my personal workspace');
+  await page.goto('/account/articles');
+  const row = page.locator('tbody tr').filter({has: page.locator('a[href="' + editURL + '"]')});
+  await expect(row).toHaveCount(1);
+  page.once('dialog', dialog => dialog.accept());
+  const deletion = page.waitForResponse(response => new URL(response.url()).pathname === '/account/articles' && response.request().method() === 'DELETE');
+  await row.getByTestId('article-delete').click();
+  expect((await deletion).ok()).toBe(true);
+  await expect(row).toHaveCount(0);
+  await page.locator('#admin-navigation a[href="/account/publish"]').click();
+  await waitForEditor(page);
+  for (const path of ['/admin', '/admin/articles', '/admin/topic', '/admin/publish', '/admin/api/polls']) {
+    expect((await page.request.get(path)).status(), path).toBe(403);
+  }
   await page.goto('/account');
   await page.getByTestId('account-logout').click();
   await signIn(page, readerEmail!, readerPassword!);
@@ -1727,6 +1778,7 @@ test('registration delivers a verification email before a new reader can sign in
   await expect(page).toHaveURL(/\/login\?verified=1&return_to=%2Faccount$/);
   await signIn(page, email, password, /\/account(?:\?|$)/);
   await expect(page.getByTestId('account-logout')).toBeVisible();
+  await page.goto('/account/profile');
   await expect(page.getByTestId('account-directory-listed')).toBeChecked();
   await page.goto('/readers/', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('reader-circle-latest').filter({ has: page.getByRole('link', { name: nickname, exact: true }) })).toHaveCount(1);
@@ -1738,13 +1790,13 @@ test('registration delivers a verification email before a new reader can sign in
   await page.goto(ownerProfile!, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
   await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
-  await page.goto('/account', { waitUntil: 'domcontentloaded' });
+  await page.goto('/account/profile', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('account-profile-bio').fill('An introduction, but no public activity yet.');
   await page.getByTestId('account-profile-save').click();
   await page.goto(ownerProfile!, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('public-profile-bio')).toContainText('An introduction');
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
-  await page.goto('/account', { waitUntil: 'domcontentloaded' });
+  await page.goto('/account/security', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('account-oidc-clients').click();
   const invalidHomepage = await page.request.post('/account/oidc/clients', {
     headers: { Origin: new URL(page.url()).origin }, maxRedirects: 0,
@@ -1942,9 +1994,9 @@ test('restricted pages explain access and return each role to a reachable destin
   expect((await page.goto('/admin/users', { waitUntil: 'domcontentloaded' }))?.status()).toBe(403);
   await expect(page.locator('body')).toContainText('403 Access denied');
   await expect(page.locator('body')).not.toContainText('administrator required');
-  await expect(page.getByTestId('error-recovery-link')).toHaveAttribute('href', '/admin/articles');
+  await expect(page.getByTestId('error-recovery-link')).toHaveAttribute('href', '/account');
   await page.getByTestId('error-recovery-link').click();
-  await expect(page).toHaveURL(/\/admin\/articles$/);
+  await expect(page).toHaveURL(/\/account$/);
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('account-logout').click();
 
@@ -1981,7 +2033,7 @@ test('article and page editing affordances match the server authorization for al
   await page.goto('/visual-editor-post', { waitUntil: 'domcontentloaded' });
   await expect(edit).toBeVisible();
   const ownEditURL = await edit.getAttribute('href');
-  expect(ownEditURL).toMatch(/^\/admin\/publish\?id=/);
+  expect(ownEditURL).toMatch(/^\/account\/publish\?id=/);
   expect((await page.goto(ownEditURL!, { waitUntil: 'domcontentloaded' }))?.status()).toBe(200);
   await page.goto('/account');
   await page.getByTestId('account-logout').click();
@@ -1997,7 +2049,7 @@ test('account identity separates name, email and translated role on narrow scree
   test.skip(!adminEmail || !editorEmail || !readerEmail || !readerPassword,
     'Requires isolated admin, editor and member accounts.');
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const [email, label] of [[readerEmail!, 'Member'], [editorEmail!, 'Editor'], [adminEmail!, 'Administrator']] as const) {
+  for (const [email, label] of [[readerEmail!, 'User'], [editorEmail!, 'Editor'], [adminEmail!, 'Administrator']] as const) {
     await signIn(page, email, email === adminEmail ? adminPassword! : readerPassword!);
     await page.goto('/account', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('account-role')).toHaveText(label);
@@ -2392,6 +2444,7 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
   await expect(page.getByTestId('home-recent-comments')).not.toContainText(readerEmail!);
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('account-workspace')).toHaveCount(0);
+  await page.goto('/account/profile');
   await expect(page.getByTestId('account-directory-listed')).toBeChecked();
   await page.getByTestId('account-profile-bio').fill('I like talking about good books.');
   await page.getByTestId('account-profile-save').click();
@@ -2399,14 +2452,14 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
   await page.goto('/readers/', { waitUntil: 'domcontentloaded' });
   await expect(readerCard()).toContainText('good books');
   await expect(page.locator('body')).not.toContainText(readerEmail!);
-  await page.goto('/account');
+  await page.goto('/account/profile');
   await page.getByTestId('account-directory-listed').uncheck();
   await page.getByTestId('account-profile-save').click();
   await page.goto('/readers/', { waitUntil: 'domcontentloaded' });
   await expect(readerCard()).toHaveCount(0);
   await expect(readerActivity()).toHaveCount(0);
-  await expect(page.getByTestId('reader-circle-join')).toHaveAttribute('href', '/account');
-  await page.goto('/account');
+  await expect(page.getByTestId('reader-circle-join')).toHaveAttribute('href', '/account/profile');
+  await page.goto('/account/profile');
   await expect(page.getByTestId('account-directory-listed')).not.toBeChecked();
   await page.getByTestId('account-directory-listed').check();
   await page.getByTestId('account-profile-save').click();
@@ -2429,12 +2482,13 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
   await signIn(page, editorEmail!, readerPassword!);
   await expect(page.getByTestId('site-manage-nav')).toHaveCount(0);
   await expect(page.getByTestId('site-manage-nav-mobile')).toHaveCount(0);
+  await page.goto('/');
   await page.getByTestId('site-account-nav').click();
   await expect(page.getByTestId('account-workspace')).toBeVisible();
   await page.getByTestId('account-manage-articles').click();
-  await expect(page).toHaveURL(/\/admin\/articles$/);
+  await expect(page).toHaveURL(/\/account\/articles$/);
   await page.goto('/account');
-  await expect(page.getByTestId('account-compose')).toHaveAttribute('href', '/admin/publish');
+  await expect(page.getByTestId('account-compose')).toHaveAttribute('href', '/account/publish');
   await expect(page.getByTestId('account-admin-dashboard')).toHaveCount(0);
   await page.getByTestId('account-logout').click();
 
@@ -2444,7 +2498,7 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
   await page.goto('/account');
   await expect(page.getByTestId('account-admin-dashboard')).toHaveAttribute('href', '/admin/');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   if (siteTheme === 'folio') {
     await page.locator('#folio-menu-toggle').click();
     await expect(page.getByTestId('site-manage-nav-mobile')).toHaveCount(0);
@@ -2674,7 +2728,7 @@ test('Cactus publication dates wrap as complete labelled facts beside sharing', 
             expect(b.height).toBeGreaterThanOrEqual(44);
           } else await expect(share).toBeHidden();
           if (process.env.SOLITUDES_DATE_SCREENSHOTS && width===390) {
-            await page.getByTestId('article-author-link').evaluate((n,name)=>{n.textContent=name;},locale==='zh-CN' ? '奶爸' : 'Author');
+            await page.getByTestId('article-author-link').evaluate((n,name)=>{n.textContent=name;},locale==='zh-CN' ? '作者' : 'Author');
             await page.screenshot({path:path.join(process.env.SOLITUDES_DATE_SCREENSHOTS,`${locale}-${route.slice(1)}.png`),animations:'disabled'});
           }
           await page.getByTestId('article-author-link').evaluate(n=>{n.textContent='AnUnbrokenAuthorName'.repeat(8);});
@@ -3398,10 +3452,12 @@ test('page width and start height contract stays consistent within each theme an
     for (const [email,password] of [[readerEmail!,readerPassword!],[editorEmail!,readerPassword!],[adminEmail!,adminPassword!]]) {
       await page.context().clearCookies();
       await signIn(page,email,password);
+      const account = await bounds('#main-content');
       for (const route of ['/account','/account/oidc/clients']) {
         await page.goto(route);
-        sameWidth(await bounds('#main-content'),wide,route);
-        expect(Math.abs((await bounds('#main-content')).y-wide.y),route+' start '+width+' '+email).toBeLessThan(1);
+        await expect(page.getByTestId('personal-navigation')).toHaveCount(1);
+        sameWidth(await bounds('#main-content'),account,route);
+        expect(Math.abs((await bounds('#main-content')).y-account.y),route+' start '+width+' '+email).toBeLessThan(1);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
         if (email === readerEmail) await capture(route.replaceAll('/','-'),width);
       }
@@ -3537,9 +3593,9 @@ test('the owner\'s home introduction stands under the Folio nameplate and keeps 
     expect(lettering.family).toMatch(/^"?Source Serif 4/);
     expect(lettering.ink).toBe(lettering.page);
     expect(lettering.rule, 'no band of its own').toBe('0px');
-    await expect(page.locator('#yearsSinceWorking')).toHaveText(/^\d+$/);
-    await expect(page.locator('#yearsSinceRemoteWorking')).toHaveText(/^\d+$/);
-    await expect(page.locator('.homepage-btn')).toHaveAttribute('href', 'https://nai.ba');
+    await expect(page.locator('#garden-beds')).toHaveText('3');
+    await expect(page.locator('#garden-plants')).toHaveText('12');
+    await expect(page.locator('.homepage-btn')).toHaveAttribute('href', 'https://garden.example/guide');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
 });
@@ -3919,7 +3975,7 @@ test('public profiles show content directly without redundant anchor controls', 
       await expect(page.getByTestId('profile-edit-link')).toHaveCount(0);
       await page.goto(`/users/${ownerID}`, { waitUntil: 'domcontentloaded' });
       await page.getByTestId('profile-edit-link').click();
-      await expect(page).toHaveURL(/\/account$/);
+      await expect(page).toHaveURL(/\/account\/profile$/);
       await page.getByTestId('account-logout').click();
     }
   }
@@ -3998,7 +4054,7 @@ test('public profiles show only public activity and comments distinguish every i
   expect(anonymous.status()).toBe(401);
 
   await signIn(page, readerEmail!, readerPassword!, /\/account/);
-  await page.goto('/account', { waitUntil: 'domcontentloaded' });
+  await page.goto('/account/profile', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('account-public-profile')).toHaveAttribute('href', readerProfile);
   await page.getByTestId('account-profile-nickname').fill('Browser Reader');
   await page.getByTestId('account-profile-bio').fill('<img src=x onerror=alert(1)> Reader bio');
@@ -4007,7 +4063,7 @@ test('public profiles show only public activity and comments distinguish every i
   await page.getByTestId('account-public-profile').click();
   await expect(page.getByTestId('public-profile-bio')).toContainText('<img src=x onerror=alert(1)>');
   await expect(page.getByTestId('public-profile-bio').locator('img')).toHaveCount(0);
-  await expect(page.getByTestId('profile-edit-link')).toHaveAttribute('href', '/account');
+  await expect(page.getByTestId('profile-edit-link')).toHaveAttribute('href', '/account/profile');
   await expect(page.locator('body')).not.toContainText(readerEmail!);
   await page.setViewportSize({ width: 390, height: 844 });
   const bioBox = (await page.getByTestId('public-profile-bio').boundingBox())!;
@@ -4073,7 +4129,7 @@ test('admin navigation, authoring, identity, users, and OIDC controls share sele
     'publish-content', 'publish-visibility', 'publish-submit']) {
     await expect(page.getByTestId(id)).toBeVisible();
   }
-  await page.goto('/account', { waitUntil: 'domcontentloaded' });
+  await page.goto('/account/security', { waitUntil: 'domcontentloaded' });
   for (const id of ['account-passkey-add', 'account-password-form', 'account-current-password',
     'account-new-password', 'account-password-submit', 'account-logout']) {
     await expect(page.getByTestId(id)).toBeVisible();
@@ -4204,7 +4260,9 @@ test('ordinary readers can register their own OIDC app but cannot manage another
   await expect(page.getByTestId('site-account-nav')).toHaveAttribute('href', '/account');
   await page.getByTestId('site-account-nav').click();
   await expect(page).toHaveURL(/\/account$/);
-  await expect(page.locator(`link[href*="/static/site/${siteTheme}/"]`).first()).toHaveCount(1);
+  await expect(page.locator('link[href*="/static/admin/default/account.css"]')).toHaveCount(1);
+  await expect(page.getByTestId('personal-navigation')).toHaveCount(1);
+  await page.goto('/account/security');
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
   await page.getByTestId('account-oidc-clients').click();
   await expect(page).toHaveURL(/\/account\/oidc\/clients$/);
@@ -4243,10 +4301,13 @@ test('ordinary readers can register their own OIDC app but cannot manage another
 test('front account can unlink an OAuth identity and start a PKCE-protected account link', async ({ page }) => {
   test.skip(!readerEmail || !readerPassword, 'Requires an isolated reader with a linked GitHub account.');
   await signIn(page, readerEmail!, readerPassword!, /\/account(?:\?|$)/);
+  await page.goto('/account/security');
+  await expect(page.getByTestId('identity-hint')).toHaveText('b•••r');
   await expect(page.getByTestId('account-oauth-unlink')).toBeVisible();
   await expect(page.getByTestId('account-link-github')).toHaveCount(0);
   await page.getByTestId('account-oauth-unlink').click();
   await expect(page.getByTestId('account-oauth-unlink')).toHaveCount(0);
+  await expect(page.getByTestId('identity-hint')).toHaveCount(0);
   await expect(page.getByTestId('account-link-github')).toBeVisible();
   const redirect = await page.request.post('/auth/github/link', {
     headers: { Origin: new URL(page.url()).origin }, maxRedirects: 0,
@@ -4274,10 +4335,10 @@ test('reader can register and remove a WebAuthn passkey from the front site', as
   let releaseFooter!: () => void;
   const accountReady = new Promise<void>(resolve => { releaseAccount = resolve; });
   const footerReady = new Promise<void>(resolve => { releaseFooter = resolve; });
-  await page.route('**/js/account.js?*', async route => { await accountReady; await route.continue(); });
+  await page.route('**/static/admin/default/account.js?*', async route => { await accountReady; await route.continue(); });
   await page.route('https://cdn.jsdelivr.net/npm/vditor@4.0.1/dist/method.min.js', async route => { await footerReady; await route.abort(); });
   try {
-    await page.goto('/account', {waitUntil:'commit'});
+    await page.goto('/account/security', {waitUntil:'commit'});
     await expect(page.getByTestId('account-passkey-add')).toBeDisabled();
     releaseAccount();
     await expect(page.getByTestId('account-passkey-add')).toBeEnabled();
@@ -4295,6 +4356,7 @@ test('reader can register and remove a WebAuthn passkey from the front site', as
   await page.getByTestId('auth-email').fill(readerEmail!);
   await page.locator('#passkey-login').click();
   await expect(page).toHaveURL(/\/account(?:\?|$)/);
+  await page.goto('/account/security');
   await expect(page.getByTestId('account-passkey-delete')).toBeVisible();
   page.once('dialog', dialog => dialog.accept());
   await page.getByTestId('account-passkey-delete').click();
@@ -4305,6 +4367,7 @@ test('reader can register and remove a WebAuthn passkey from the front site', as
 test('reader creates a confidential OAuth client with a one-time secret in each site theme', async ({ page }) => {
   test.skip(!readerEmail || !readerPassword, 'Requires isolated reader credentials.');
   await signIn(page, readerEmail!, readerPassword!, /\/account(?:\?|$)/);
+  await page.goto('/account/security');
   await page.getByTestId('account-oidc-clients').click();
   if (await page.locator('.client-create:not([open]) > summary').count()) await page.locator('.client-create > summary').click();
   await page.getByTestId('oidc-client-name').fill('Private app');
@@ -4633,30 +4696,32 @@ test('OAuth reader can set a first password and retain the connected provider', 
   await page.goto('/register?return_to=%2Faccount');
   await expect(page.locator('.auth-providers a[href^="/auth/github?"]')).toHaveAttribute('href', '/auth/github?return_to=%2Faccount');
   await context.addCookies([{ name: 'i_like_solitude', value: session!, url: baseURL!, httpOnly: true, sameSite: 'Lax' }]);
-  await page.goto('/account');
+  await page.goto('/account/security');
   await expect(page.getByTestId('account-summary')).toContainText(email!);
   await expect(page.getByTestId('account-current-password')).toHaveCount(0);
   await expect(page.getByTestId('account-password-submit')).toHaveText('Set password');
   await page.getByTestId('account-new-password').fill('oauth-reader-password');
   await page.getByTestId('account-password-submit').click();
-  await expect(page).toHaveURL(/\/account\?password_changed=1/);
+  await expect(page).toHaveURL(/\/account\/security\?password_changed=1/);
   await expect(page.getByTestId('account-current-password')).toBeVisible();
   await expect(page.getByTestId('account-password-submit')).toHaveText('Change password');
   await expect(page.getByTestId('account-oauth-unlink')).toHaveCount(1);
   await page.getByTestId('account-logout').click();
   await signIn(page, email!, 'oauth-reader-password', /\/account(?:\?|$)/);
   await expect(page.getByTestId('account-summary')).toContainText(email!);
+  await page.goto('/account/security');
   await expect(page.getByTestId('account-oauth-unlink')).toHaveCount(1);
 });
 
-test('reader can change their password in both account themes', async ({ page }) => {
+test('reader can change their password in the shared personal workspace', async ({ page }) => {
   test.skip(!readerEmail || !readerPassword, 'Requires an isolated reader fixture.');
   await signIn(page, readerEmail!, readerPassword!, /\/account(?:\?|$)/);
+  await page.goto('/account/security');
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
   await page.getByTestId('account-current-password').fill(readerPassword!);
   await page.getByTestId('account-new-password').fill('updated-reader-password');
   await page.getByTestId('account-password-submit').click();
-  await expect(page).toHaveURL(/\/account\?password_changed=1/);
+  await expect(page).toHaveURL(/\/account\/security\?password_changed=1/);
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
   await page.getByTestId('account-logout').click();
   await signIn(page, readerEmail!, 'updated-reader-password', /\/account(?:\?|$)/);
@@ -5256,14 +5321,11 @@ test('theme surfaces keep their own material: Cactus rules and Folio columns, ne
 
   await signIn(page);
   await page.goto('/account');
-  const workspace = await flat('[data-testid="account-workspace"]');
-  expect(workspace.radius, 'the workspace is a ruled row, not a promoted card').toBe('0px');
-  expect(workspace.background).toBe('rgba(0, 0, 0, 0)');
-  expect(workspace.right).toBe('0px');
-  for (const testID of ['account-manage-articles', 'account-compose', 'account-admin-dashboard']) {
-    const link = page.getByTestId(testID);
-    expect((await link.boundingBox())!.height, testID).toBeGreaterThanOrEqual(44);
-    await expect(link).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const shortcuts = page.getByTestId('account-workspace').getByRole('link');
+  await expect(shortcuts).toHaveCount(4);
+  for (const link of await shortcuts.all()) {
+    expect((await link.boundingBox())!.height, await link.innerText()).toBeGreaterThanOrEqual(44);
+    await expect(link.locator('svg, i')).toHaveAttribute('aria-hidden', 'true');
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
   await page.setViewportSize({ width: 390, height: 900 });
@@ -6311,17 +6373,10 @@ test('members follow other sites, reply, like and boost from the reading page', 
   test.skip(!followerEmail || !readerPassword, 'Requires the isolated following fixture.');
   await signIn(page, followerEmail!, readerPassword!);
   await page.setViewportSize({ width: 1366, height: 900 });
-  // Cactus and Folio list the reading page in the site navigation; Indie
-  // keeps its navigation the same for members and visitors and links it
-  // from the account page.
-  if (siteTheme === 'indie') {
-    await page.goto('/account', { waitUntil: 'domcontentloaded' });
-    await page.getByTestId('account-following').click();
-    await expect(page).toHaveURL(/\/following$/);
-  } else {
-    await page.goto('/following', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByTestId('site-following-nav')).toHaveAttribute('aria-current', 'page');
-  }
+  await page.goto('/account', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('timeline-preview').locator('a[href="/following"]').click();
+  await expect(page).toHaveURL(/\/following$/);
+  await expect(page.locator('#admin-navigation a[href="/following"]')).toHaveAttribute('aria-current', 'page');
   const posts = page.getByTestId('remote-post');
   // Lin's followers-only post is among them (see the next test).
   await expect(posts).toHaveCount(4);
@@ -6333,6 +6388,49 @@ test('members follow other sites, reply, like and boost from the reading page', 
   await expect(warning.locator(':scope > summary')).toHaveText('Film spoilers');
   await expect(posts.nth(3).locator('.remote-post-excerpt')).toContainText('Three years ago');
   await expect(posts.nth(3).getByTestId('remote-post-like')).toHaveCount(0);
+
+  // Quoting a public post must leave its content warning closed. The
+  // submit action needs its own hit area even inside the compact action row.
+  const actions = posts.first().locator('.remote-post-actions');
+  const more = actions.locator('.post-more');
+  await expect(actions.getByTestId('remote-post-message')).toBeHidden();
+  await more.locator('summary').press('Enter');
+  await expect(more.getByTestId('remote-post-message')).toBeVisible();
+  await expect(more.locator('button[value=mute]')).toBeVisible();
+  await expect(more.locator('button[value=block]')).toBeVisible();
+  await more.locator('summary').press('Enter');
+  await expect(actions.getByTestId('remote-post-message')).toBeHidden();
+  await expect(actions.getByTestId('remote-post-like')).toBeVisible();
+  await expect(actions.locator('button[value=save]')).toBeVisible();
+  const quote = actions.locator('.post-quote');
+  const offset = () => quote.locator('summary').evaluate(el => {
+    const row = el.closest('.remote-post-actions')!;
+    return el.getBoundingClientRect().x - row.getBoundingClientRect().x;
+  });
+  const initialX = await offset();
+  await quote.locator('summary').press('Enter');
+  expect(Math.abs(await offset() - initialX)).toBeLessThan(1);
+  const request = quote.locator('button[value=publish_status]');
+  await expect(request).toBeVisible();
+  const shape = await request.evaluate(el => {
+    const css = getComputedStyle(el);
+    return [parseFloat(css.paddingInlineStart), parseFloat(css.paddingInlineEnd), el.getBoundingClientRect().height];
+  });
+  expect(Math.min(shape[0]!, shape[1]!)).toBeGreaterThanOrEqual(12);
+  expect(shape[2]).toBeGreaterThanOrEqual(40);
+  const audience = quote.locator('select[name=audience]');
+  await expect(audience).toHaveValue('public');
+  expect(await audience.locator('option').evaluateAll(nodes => nodes.map(n => (n as HTMLOptionElement).value))).toEqual(['public', 'unlisted', 'followers']);
+  await audience.selectOption('followers');
+  await expect(audience).toHaveValue('followers');
+  await expect(audience.locator('option:checked')).toHaveText(/original author|原作者/i);
+  await expect(quote.locator('textarea')).toHaveAttribute('required', '');
+  await expect(request).toHaveAccessibleName(/publish|发布/i);
+  await expect(request).toHaveAccessibleDescription(/immediately.*approv|立即发布.*同意/i);
+  await expect(warning).toHaveJSProperty('open', false);
+  await expect(page.locator('#post-' + followingPrivateID + ' input[name=quote]')).toHaveCount(0);
+  await quote.locator('summary').press('Enter');
+  await expect(request).toBeHidden();
 
   // Like Lin's post; the page comes back to it with the like shown.
   const lins = page.locator('#post-' + followingPostID);
@@ -6441,12 +6539,17 @@ test('members follow other sites, reply, like and boost from the reading page', 
   await expect(page.getByTestId('following-source')).toHaveCount(2);
   await expect(garden).toBeVisible();
 
-  // The pages of the section share one width, and none scrolls sideways on a phone.
+  // Reading views share the workspace. A permalink to a reply uses the public theme.
   const widths: number[] = [];
-  for (const path of ['/following', '/following/sources', '/following/posts/' + followingPostID, '/replies/' + followingReplyID]) {
+  for (const path of ['/following', '/following/sources', '/following/posts/' + followingPostID, '/following/saved', '/following/library']) {
     await page.goto(path, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('personal-navigation')).toBeVisible();
     widths.push(await page.locator('#main-content').evaluate(main => Math.round(main.getBoundingClientRect().width)));
   }
+  await page.goto('/replies/' + followingReplyID);
+  await expect(page.getByTestId('reply-page')).toBeVisible();
+  await expect(page.getByTestId('personal-navigation')).toHaveCount(0);
+  await expect(page.locator('link[href*="/static/site/' + siteTheme + '/"]').first()).toHaveCount(1);
   expect(spread(widths), 'following pages differ in width: ' + widths.join(', ')).toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 390, height: 844 });
   for (const path of ['/following', '/following/sources', '/following/posts/' + followingPostID, '/replies/' + followingReplyID]) {
@@ -6481,10 +6584,9 @@ test('members read followers-only posts and answer private messages privately', 
   await signIn(page, followerEmail!, readerPassword!);
   await page.setViewportSize({ width: 1366, height: 900 });
   // The unread count is on the way to the reading page.
-  if (siteTheme === 'indie') {
-    await page.goto('/account', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByTestId('account-private-unread')).toHaveText('1');
-  } else {
+  await page.goto('/account', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('account-private-unread')).toHaveText('1');
+  if (siteTheme !== 'indie') {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('site-private-unread')).toHaveText('1');
   }
@@ -6510,6 +6612,7 @@ test('members read followers-only posts and answer private messages privately', 
   await conversations.first().locator('a.private-conversation-link').click();
   const conversationPath = '/following/private/c/p-' + followingMessageID;
   await expect(page).toHaveURL(new RegExp(conversationPath + '$'));
+  await expect(page.getByTestId('account-private-unread')).toHaveCount(0);
   await expect(page.getByTestId('following-private-unread')).toHaveCount(0);
   const messages = page.getByTestId('private-message');
   await expect(messages).toHaveCount(1);

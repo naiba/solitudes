@@ -7,9 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/activitypub"
@@ -136,7 +139,7 @@ func TestPostgresUnlistedStatus(t *testing.T) {
 	if code := post(form); code != 303 {
 		t.Fatalf("unlisted publication %d", code)
 	}
-	code, body, _ := s.page(t, "GET", libraryPath, "author-session", nil)
+	code, body, _ := s.page(t, "GET", accountStatusesPath, "author-session", nil)
 	_, tail, found := strings.Cut(body, "/ap/statuses/")
 	if code != 200 || !found {
 		t.Fatal("missing unlisted URL")
@@ -173,6 +176,7 @@ func TestPostgresQuoteApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	note := f.note("bob", "original", "public text", true)
+	note["interactionPolicy"] = map[string]any{"canQuote": map[string]any{"manualApproval": []string{activitypub.PublicAudience}}}
 	note["cc"] = []string{actorID(s.author.ID)}
 	if err := storePublicMentions(note, actor); err != nil {
 		t.Fatal(err)
@@ -189,16 +193,16 @@ func TestPostgresQuoteApproval(t *testing.T) {
 	if code, _, _ := s.page(t, "POST", libraryPath, "reader-session", form); code != 404 {
 		t.Fatalf("unrelated account quote %d", code)
 	}
-	if code, _, _ := s.page(t, "POST", libraryPath, "author-session", form); code != 303 {
-		t.Fatalf("quote request %d", code)
+	if code, _, to := s.page(t, "POST", libraryPath, "author-session", form); code != 303 || to != "/account/statuses#statuses" {
+		t.Fatalf("quote request %d returned to %q", code, to)
 	}
 	var rows []model.FediverseDelivery
-	if err := s.db.Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].Activity != "QuoteRequest" || rows[0].Inbox != actor.Inbox {
-		t.Fatalf("premature publication: %v %+v", err, rows)
+	if err := s.db.Order("activity desc").Find(&rows).Error; err != nil || len(rows) != 2 || rows[1].Activity != "Create Note" || !strings.Contains(rows[1].Payload, "my opinion") || rows[0].Activity != "QuoteRequest" || rows[0].Inbox != actor.Inbox {
+		t.Fatalf("post and consent must be sent independently: %v %+v", err, rows)
 	}
 	var request activitypub.Object
-	if json.Unmarshal([]byte(rows[0].Payload), &request) != nil || request.Embedded("instrument").String("quote") != post.ObjectID {
-		t.Fatal("missing quote instrument")
+	if json.Unmarshal([]byte(rows[0].Payload), &request) != nil || request.Embedded("instrument").String("quote") != post.ObjectID || !strings.Contains(request.Embedded("instrument").String("content"), "my opinion") {
+		t.Fatal("the original author must receive the proposed text with the quote request")
 	}
 	id := rows[0].ObjectID
 	get := func(want int) string {
@@ -209,7 +213,9 @@ func TestPostgresQuoteApproval(t *testing.T) {
 		}
 		return string(b)
 	}
-	get(404)
+	if body := get(200); !strings.Contains(body, "my opinion") || strings.Contains(body, "quote-inline") || strings.Contains(body, "public text") {
+		t.Fatal(body)
+	}
 	stampID := f.server.URL + "/notes/stamp"
 	stamp := map[string]any{"id": stampID, "type": "QuoteAuthorization", "attributedTo": actor.ID, "interactingObject": id, "interactionTarget": post.ObjectID}
 	f.mu.Lock()
@@ -220,25 +226,103 @@ func TestPostgresQuoteApproval(t *testing.T) {
 	if err := handleActivity(t.Context(), answer, &impersonator, &s.author); err != nil {
 		t.Fatal(err)
 	}
-	get(404)
-	if err := s.db.Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].Activity != "QuoteRequest" || rows[0].ObjectID != id || rows[0].Inbox != actor.Inbox {
+	if body := get(200); !strings.Contains(body, "my opinion") || strings.Contains(body, "quote-inline") || strings.Contains(body, "public text") {
+		t.Fatal(body)
+	}
+	if err := s.db.Order("activity desc").Find(&rows).Error; err != nil || len(rows) != 2 || rows[1].Activity != "Create Note" || !strings.Contains(rows[1].Payload, "my opinion") || rows[0].Activity != "QuoteRequest" || rows[0].ObjectID != id || rows[0].Inbox != actor.Inbox {
 		t.Fatalf("wrong signer changed pending quote: %v %+v", err, rows)
 	}
 	if err := handleActivity(t.Context(), answer, actor, &s.author); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(get(200), stampID) {
-		t.Fatal("missing approval stamp")
+	if body := get(200); !strings.Contains(body, stampID) || !strings.Contains(body, "quote-inline") {
+		t.Fatal("missing approved quote or stamp")
 	}
-	if err := s.db.Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].Activity != "Create Note" || !strings.Contains(rows[0].Payload, stampID) {
-		t.Fatalf("approved quote delivery: %v %+v", err, rows)
+	if err := s.db.Order("activity desc").Find(&rows).Error; err != nil || len(rows) != 2 || rows[0].Activity != "Update Note" || !strings.Contains(rows[0].Payload, stampID) {
+		t.Fatalf("approval must update the existing post %v %+v", err, rows)
 	}
 	if err := handleActivity(t.Context(), activitypub.Object{"type": "Delete", "actor": actor.ID, "object": stampID}, actor, &s.author); err != nil {
 		t.Fatal(err)
 	}
-	get(404)
-	if err := s.db.Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].Activity != "Delete Tombstone" {
-		t.Fatalf("revoked stamp left quote queued: %v %+v", err, rows)
+	if err := handleActivity(t.Context(), answer, actor, &s.author); err != nil {
+		t.Fatal(err)
+	}
+	if body := get(200); !strings.Contains(body, "my opinion") || strings.Contains(body, post.ObjectID) || strings.Contains(body, stampID) {
+		t.Fatal(body)
+	}
+	if err := s.db.Find(&rows).Error; err != nil || len(rows) == 0 {
+		t.Fatal(err)
+	}
+	for _, d := range rows {
+		if strings.Contains(d.Payload, stampID) || strings.Contains(d.Payload, post.ObjectID) || !strings.Contains(d.Payload, "my opinion") {
+			t.Fatalf("stale quote after revocation %+v", d)
+		}
+	}
+}
+
+func TestPostgresPublicQuote(t *testing.T) {
+	s, _ := editorSite(t)
+	f := newFollowableServer(t)
+	actor, err := remoteActor(t.Context(), f.actor("bob"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"action": {"publish_status"}, "body": {"independent commentary"}, "audience": {"public"}}
+	for _, mode := range []string{"absent", "denied", "automatic"} {
+		note := f.note("bob", mode, "original contents", true)
+		note["cc"] = []string{actorID(s.author.ID)}
+		if mode != "absent" {
+			grant := actor.ID
+			if mode == "automatic" {
+				grant = activitypub.PublicAudience
+			}
+			note["interactionPolicy"] = map[string]any{"canQuote": map[string]any{"automaticApproval": []string{grant}}}
+		}
+		if err := storePublicMentions(note, actor); err != nil {
+			t.Fatal(err)
+		}
+		var post model.RemotePost
+		if err := s.db.Take(&post, "object_id=?", note["id"]).Error; err != nil {
+			t.Fatal(err)
+		}
+		form.Set("quote", post.ID)
+		code, _, to := s.page(t, "POST", libraryPath, "author-session", form)
+		if mode != "automatic" {
+			if code != 403 {
+				t.Errorf("%s policy accepted or wrong status %d", mode, code)
+			}
+			continue
+		}
+		if code != 303 {
+			t.Fatalf("post public quote: %d", code)
+		}
+		var article model.Article
+		if err := s.db.Take(&article, "content=?", form.Get("body")).Error; err != nil || !article.IsTopic() || !article.Public() || to != articlePathOf(&article) {
+			t.Fatalf("not a public topic %s %+v %v", to, article, err)
+		}
+		id := articleObjectIDOf(&article)
+		var req model.FediverseDelivery
+		if err := s.db.Take(&req, "activity='QuoteRequest' AND object_id=?", id).Error; err != nil || !strings.Contains(req.Payload, id+"/quote") {
+			t.Fatalf("request for public topic %v %+v", err, req)
+		}
+		deliverDueActivities()
+		if len(f.received("QuoteRequest")) != 1 {
+			t.Fatal("no request delivered")
+		}
+		// A quote request is not a timeline delivery. Even a non-follower
+		// receives the post, without a synthetic mention in the body.
+		creates := f.received("Create")
+		if len(creates) != 1 || activitypub.ID(creates[0]["object"]) != id || !creates[0].IsPublic() || strings.Contains(creates[0].Embedded("object").String("content"), "mention") {
+			t.Errorf("original author did not receive exactly one public post: %+v", creates)
+		}
+		if err := handleActivity(t.Context(), activitypub.Object{"type": "Reject", "actor": actor.ID, "object": id + "/quote"}, actor, &s.author); err != nil {
+			t.Fatal(err)
+		}
+		code, data, _ := s.get(t, strings.TrimPrefix(id, publicBaseURL()), "application/activity+json")
+		var declined activitypub.Object
+		if code != 200 || json.Unmarshal(data, &declined) != nil || declined.Embedded("quote").Type() != "Tombstone" || !strings.Contains(string(data), form.Get("body")) || strings.Contains(string(data), post.ObjectID) {
+			t.Fatalf("rejection must leave only the commentary %d %s", code, data)
+		}
 	}
 }
 
@@ -471,5 +555,240 @@ func TestPostgresStatusPollTallyDelivery(t *testing.T) {
 	}
 	if rows := queuedPayloads(t, s.db, "Update", id); len(rows) != 0 {
 		t.Fatal("acknowledged tally still queued")
+	}
+}
+
+func TestPostgresQuoteAudience(t *testing.T) {
+	s := newFollowingTestSite(t, "indie")
+	f := newFollowableServer(t)
+	bob, err := remoteActor(t.Context(), f.actor("bob"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remoteActor(t.Context(), f.actor("carol"), true); err != nil {
+		t.Fatal(err)
+	}
+	note := f.note("bob", "followers-may-quote", "original", true)
+	note["cc"] = []string{actorID(s.author.ID)}
+	note["interactionPolicy"] = map[string]any{"canQuote": map[string]any{"automaticApproval": []string{bob.ID + "/followers"}}}
+	if err := storePublicMentions(note, bob); err != nil {
+		t.Fatal(err)
+	}
+	var post model.RemotePost
+	if err := s.db.Take(&post, "object_id=?", note["id"]).Error; err != nil {
+		t.Fatal(err)
+	}
+	source := model.FollowedSource{AccountID: s.author.ID, Kind: model.FollowKindFediverse, Target: bob.ID, State: model.FollowStatePending}
+	if err := s.db.Create(&source).Error; err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"action": {"publish_status"}, "audience": {"followers"}, "body": {"my restricted quote"}, "quote": {post.ID}}
+	if code, _, _ := s.page(t, "POST", libraryPath, "author-session", form); code != 403 {
+		t.Fatalf("pending follow may not quote: %d", code)
+	}
+	checkUnlistedPublications(t, s, 0)
+	// A reverse follow is a different grant. Mastodon may name either collection.
+	reverse := f.note("bob", "people-i-follow", "Another post", true)
+	reverse["cc"] = []string{actorID(s.author.ID)}
+	reverse["interactionPolicy"] = map[string]any{"canQuote": map[string]any{"manualApproval": bob.ID + "/following"}}
+	if err := storePublicMentions(reverse, bob); err != nil {
+		t.Fatal(err)
+	}
+	var other model.RemotePost
+	if err := s.db.Take(&other, "object_id=?", reverse["id"]).Error; err != nil {
+		t.Fatal(err)
+	}
+	follower := model.FediverseFollower{ActorID: bob.ID, AccountID: s.author.ID, Inbox: bob.Inbox, FollowID: bob.ID + "/follow", Pending: true}
+	if err := s.db.Create(&follower).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := checkQuote(s.db, &s.author, other.ID, nil); err == nil {
+		t.Error("pending follower gained an author-following grant")
+	}
+	if err := s.db.Model(&follower).Update("pending", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	views := []remotePostView{{Post: post}, {Post: other}}
+	if err := setQuoteModes(s.db, s.author.ID, views); err != nil || views[0].QuoteMode != "denied" || views[1].QuoteMode != "manual" {
+		t.Errorf("follow directions: %q %q %v", views[0].QuoteMode, views[1].QuoteMode, err)
+	}
+	if _, err := checkQuote(s.db, &s.author, other.ID, nil); err != nil {
+		t.Errorf("accepted reverse follow: %v", err)
+	}
+	if err := s.db.Delete(&follower).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Model(&source).Update("state", model.FollowStateActive).Error; err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := s.page(t, "POST", libraryPath, "author-session", form); code != 303 {
+		t.Fatalf("active follower: %d", code)
+	}
+	var status model.FederatedStatus
+	if err := s.db.Take(&status).Error; err != nil {
+		t.Fatal(err)
+	}
+	id := statusObjectID(status.ID)
+	read := func(user string, want int) {
+		t.Helper()
+		req := httptest.NewRequest("GET", id, nil)
+		if user != "" {
+			if err := activitypub.Sign(req, nil, f.actor(user)+"#main-key", f.keys[user][1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code, body := s.do(t, req)
+		if code != want || strings.Contains(string(body), form.Get("body")) != (want == 200) {
+			t.Errorf("read as %q: %d want %d: %s", user, code, want, body)
+		}
+	}
+	read("", 404)
+	read("carol", 404)
+	read("bob", 200)
+	// Both activities go to Bob. Waiting for quote approval must not hold
+	// up delivery of the member's own post to the very same inbox.
+	reschedule := func(at time.Time) {
+		t.Helper()
+		q := s.db.Model(&model.FediverseDelivery{}).Where("object_id=? AND activity='QuoteRequest'", id).Update("next_attempt_at", at)
+		if q.Error != nil || q.RowsAffected != 1 {
+			t.Fatalf("reschedule quote request: %d %v", q.RowsAffected, q.Error)
+		}
+	}
+	reschedule(time.Now().Add(time.Hour))
+	deliverDueActivities()
+	if len(f.received("QuoteRequest")) != 0 || len(f.received("Create")) != 1 {
+		t.Fatal("delayed quote request blocked or overtook the post")
+	}
+	reschedule(time.Now())
+	deliverDueActivities()
+	creates := f.received("Create")
+	if len(creates) != 1 || !addressesCollection(creates[0].Embedded("object"), bob.ID) || creates[0].IsPublic() || len(f.received("QuoteRequest")) != 1 {
+		t.Errorf("original author must receive exactly one limited post and one request: %+v", creates)
+	}
+	if err := handleActivity(t.Context(), activitypub.Object{"type": "Reject", "actor": bob.ID, "object": id + "/quote"}, bob, &s.author); err != nil {
+		t.Fatal(err)
+	}
+	read("bob", 404)
+	// An upgrade must never publish a pre-existing draft without consent.
+	for _, rejected := range []bool{false, true} {
+		draft := model.FederatedStatus{ID: uuid.NewString(), AccountID: s.author.ID, Body: "withheld", Audience: model.AudienceUnlisted, OutgoingQuote: model.OutgoingQuote{Quote: post.ObjectID, QuoteAuthor: bob.ID, Rejected: rejected}}
+		if err := s.db.Create(&draft).Error; err != nil {
+			t.Fatal(err)
+		}
+		if code, b, _ := s.get(t, "/ap/statuses/"+draft.ID, activitypub.ContentType); code != 404 || strings.Contains(string(b), draft.Body) {
+			t.Fatalf("leaked draft: %d %s", code, b)
+		}
+	}
+}
+
+func TestPostgresPublicQuoteLifecycle(t *testing.T) {
+	s, save := editorSite(t)
+	read := outboxReader(t, s.fediverseTestSite)
+	f := newFollowableServer(t)
+	bob, err := remoteActor(t.Context(), f.actor("bob"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := f.note("bob", "cited", "remote sentence", true)
+	note["cc"] = []string{actorID(s.author.ID)}
+	note["interactionPolicy"] = map[string]any{"canQuote": map[string]any{"manualApproval": []string{activitypub.PublicAudience}}}
+	if err := storePublicMentions(note, bob); err != nil {
+		t.Fatal(err)
+	}
+	var post model.RemotePost
+	if err := s.db.Take(&post, "object_id=?", note["id"]).Error; err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"action": {"publish_status"}, "audience": {"public"}, "body": {"my public sentence\n\n```access:private\nforbidden\n```"}, "quote": {post.ID}}
+	if code, _, _ := s.page(t, "POST", libraryPath, "author-session", form); code != 303 {
+		t.Fatalf("public quote: %d", code)
+	}
+	var article model.Article
+	if err := s.db.Take(&article, "content=?", form.Get("body")).Error; err != nil {
+		t.Fatal(err)
+	}
+	id := articleObjectIDOf(&article)
+	ids := activitypub.IDs(read(read(actorID(s.author.ID) + "/outbox").String("first"))["orderedItems"])
+	if !slices.Contains(ids, id+"/activity") {
+		t.Fatalf("pending quote missing from outbox: %v", ids)
+	}
+	obj := read(id + "/activity").Embedded("object")
+	if !obj.IsPublic() || obj.String("quote") != post.ObjectID || !strings.Contains(obj.String("content"), "my public sentence") || strings.Contains(obj.String("content"), "quote-inline") || strings.Contains(obj.String("content"), "remote sentence") {
+		t.Fatalf("public Create: %v", obj)
+	}
+	edit := func(visibility model.ArticleVisibility, text string) {
+		t.Helper()
+		article.Content = text
+		if code := save(articleForm(article, visibility, "Topic")); code != 200 {
+			t.Fatalf("edit %s: %d", visibility, code)
+		}
+	}
+	edit(model.VisibilityPublic, "revised opinion")
+	deliverDueActivities()
+	requests := f.received("QuoteRequest")
+	if len(requests) != 1 || !strings.Contains(requests[0].Embedded("instrument").String("content"), "revised opinion") {
+		t.Fatalf("stale request: %v", requests)
+	}
+	if creates, updates := f.received("Create"), f.received("Update"); len(creates) != 1 || len(updates) != 1 || updates[0].Embedded("object").String("id") != id || !strings.Contains(updates[0].Embedded("object").String("content"), "revised opinion") {
+		t.Errorf("original author needs the post and its edit exactly once: %v %v", creates, updates)
+	}
+	stamp := f.server.URL + "/notes/stamp"
+	f.mu.Lock()
+	f.notes[stamp] = map[string]any{"id": stamp, "type": "QuoteAuthorization", "attributedTo": bob.ID, "interactingObject": id, "interactionTarget": post.ObjectID}
+	f.mu.Unlock()
+	accept := activitypub.Object{"type": "Accept", "actor": bob.ID, "object": id + "/quote", "result": stamp}
+	approve := func() error { return handleActivity(t.Context(), accept, bob, &s.author) }
+	var before, after int64
+	count := func(dst *int64) {
+		t.Helper()
+		if err := s.db.Model(&model.FediverseDelivery{}).Where("object_id=? AND activity='Update Note'", id).Count(dst).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	count(&before)
+	done := make(chan error, 2)
+	for range 2 {
+		go func() { done <- approve() }()
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	count(&after)
+	// The follower inbox and Bob's inbox each need one update.
+	if after != before+2 {
+		t.Errorf("duplicate accepts scheduled %d updates, want one per inbox", after-before)
+	}
+	deliverDueActivities()
+	if updates := f.received("Update"); len(updates) != 2 || updates[1].Embedded("object").String("quoteAuthorization") != stamp {
+		t.Errorf("authorization missing from the original author's copy: %v", updates)
+	}
+	edit(model.VisibilityPublic, "edited after approval")
+	if obj := read(id); obj.String("quoteAuthorization") != stamp || !strings.Contains(obj.String("content"), "quote-inline") {
+		t.Fatalf("lost quote on edit: %v", obj)
+	}
+	if err := handleActivity(t.Context(), activitypub.Object{"type": "Delete", "actor": bob.ID, "object": stamp}, bob, &s.author); err != nil {
+		t.Fatal(err)
+	}
+	if obj := read(id); obj.Embedded("quote").Type() != "Tombstone" || !strings.Contains(obj.String("content"), "edited after approval") || strings.Contains(obj.String("content"), "quote-inline") {
+		t.Errorf("revoked quote: %v", obj)
+	}
+	var stale int64
+	if err := s.db.Model(&model.FediverseDelivery{}).Where("object_id=? AND (payload LIKE ? OR payload LIKE ? OR activity LIKE 'Delete%')", id, "%"+stamp+"%", "%"+post.ObjectID+"%").Count(&stale).Error; err != nil || stale != 0 {
+		t.Fatalf("stale outgoing quote copies: %d %v", stale, err)
+	}
+	edit(model.VisibilityPrivate, "no longer public")
+	deliverDueActivities()
+	if deletes := f.received("Delete"); len(deletes) != 1 || activitypub.ID(deletes[0]["object"]) != id {
+		t.Errorf("original author missing withdrawal: %v", deletes)
+	}
+	edit(model.VisibilityPublic, "new publication")
+	if err := approve(); err != nil {
+		t.Fatal(err)
+	}
+	var current model.Article
+	if err := s.db.Take(&current, "id=?", article.ID).Error; err != nil || articleObjectIDOf(&current) == id || current.Quote != "" || current.QuoteAuthorization != "" {
+		t.Fatalf("republication inherited consent %v %+v", err, current.OutgoingQuote)
 	}
 }

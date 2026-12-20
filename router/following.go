@@ -85,6 +85,7 @@ type remoteAttachmentView struct {
 
 // remotePostView is a followed post ready for a template.
 type remotePostView struct {
+	QuoteMode   string
 	Poll        *remotePoll
 	DisplayName template.HTML
 	Post        model.RemotePost
@@ -138,25 +139,36 @@ func newRemotePostView(post model.RemotePost) remotePostView {
 	return view
 }
 
-func followingRender(writer http.ResponseWriter, httpRequest *http.Request, name, title string, data viewData) error {
-	return renderFollowingPage(writer, httpRequest, name, title, data, nil)
+// A page can acknowledge the messages or notifications it displays.
+// Pass receipts explicitly so rendering a preview never marks a list read.
+type followingReceipts struct {
+	messages []string
+	notices  []readerNotice
 }
 
-func renderFollowingPage(writer http.ResponseWriter, httpRequest *http.Request, name, title string, data viewData, seen []string) error {
+func followingRender(writer http.ResponseWriter, httpRequest *http.Request, name, title string, data viewData) error {
+	return renderFollowingPage(writer, httpRequest, name, title, data, followingReceipts{})
+}
+
+func renderFollowingPage(writer http.ResponseWriter, httpRequest *http.Request, name, title string, data viewData, receipts followingReceipts) error {
 	var beforeWrite func() error
 	account := currentAccount(writer, httpRequest)
 	// Render the total after this page's receipts, but persist only once
 	// the template succeeds. HEAD does not acknowledge anything.
 	if httpRequest.Method == http.MethodHead {
-		seen = nil
+		receipts = followingReceipts{}
 	}
-	if len(seen) > 0 {
-		beforeWrite = func() error { return markPrivateRead(solitudes.System.DB, account.ID, seen) }
+	if len(receipts.messages) > 0 {
+		beforeWrite = func() error { return markPrivateRead(solitudes.System.DB, account.ID, receipts.messages) }
+	} else if unreadNotifications(account, receipts.notices) > 0 {
+		beforeWrite = func() error {
+			return acknowledgeNotifications(solitudes.System.DB.WithContext(httpRequest.Context()), account.ID, receipts.notices)
+		}
 	}
 	data["title"] = title
 	withReplyDraft(httpRequest, data)
 	if federated, _ := data["federated"].(bool); federated {
-		data["private_unread"] = privateUnreadExcept(account, seen)
+		data["private_unread"] = privateUnreadExcept(account, receipts.messages)
 	}
 	data["noindex"] = true
 	writer.Header().Set("Cache-Control", "private, no-store")
@@ -197,7 +209,7 @@ func followingTimeline(writer http.ResponseWriter, httpRequest *http.Request) er
 	}
 	data := viewData{"tab": "timeline", "federated": isFederated(account), "notice": followingNotice(httpRequest), "return_to": noticePath(requestTarget(httpRequest), "")}
 	if !isFederated(account) {
-		return followingRender(writer, httpRequest, "site/following", followingTr(httpRequest).T("following_title"), data)
+		return followingRender(writer, httpRequest, "admin/following", followingTr(httpRequest).T("following_title"), data)
 	}
 	var sources []model.FollowedSource
 	if err := solitudes.System.DB.Where("account_id = ?", account.ID).Order("name, target").Find(&sources).Error; err != nil {
@@ -241,7 +253,7 @@ func followingTimeline(writer http.ResponseWriter, httpRequest *http.Request) er
 	}
 	data["entries"], data["sources"], data["source"], data["selected_source"] = entries, sources, sourceID, selected
 	data["navigation"] = countedNavigation(writer, httpRequest, "page", page, total, followingPageSize, "")
-	return followingRender(writer, httpRequest, "site/following", followingTr(httpRequest).T("following_title"), data)
+	return followingRender(writer, httpRequest, "admin/following", followingTr(httpRequest).T("following_title"), data)
 }
 
 type timelineRow struct {
@@ -251,6 +263,14 @@ type timelineRow struct {
 	BoosterName string
 	BoosterURL  string
 	Total       int64
+}
+
+// The timeline and dashboard preview must use the same source grants
+// and order a post by the latest arrival the viewer may still access.
+func timelineArrivals(follows string) string {
+	// An actor and a paid feed can share a URL. Only the right kind
+	// of subscription grants access to its text, even during outages.
+	return `SELECT o.post_id,MAX(o.received_at) AS listed_at FROM remote_post_origins o JOIN followed_sources f ON f.target=o.source AND ` + follows + ` JOIN remote_posts v ON v.id=o.post_id WHERE ` + visibleSourcePost("v") + ` GROUP BY o.post_id`
 }
 
 // loadTimeline lists the posts brought by an account's follows. A post
@@ -277,9 +297,7 @@ func loadTimeline(db *gorm.DB, accountID, sourceID string, page int, groups ...s
 		follows += " AND f.id = ?"
 		arguments = append(arguments, sourceID)
 	}
-	// An actor and a paid feed can share a URL. Only the right kind
-	// of subscription grants access to its text, even during outages.
-	listed := `SELECT o.post_id,MAX(o.received_at) AS listed_at FROM remote_post_origins o JOIN followed_sources f ON f.target=o.source AND ` + follows + ` JOIN remote_posts v ON v.id=o.post_id WHERE ` + visibleSourcePost("v") + ` GROUP BY o.post_id`
+	listed := timelineArrivals(follows)
 	pageArguments := append(append([]any{}, arguments...), followingPageSize, (page-1)*followingPageSize)
 	var rows []timelineRow
 	if err := db.Raw(`SELECT p.*, page.listed_at, page.total, b.boosted_by,
@@ -322,7 +340,7 @@ func loadTimeline(db *gorm.DB, accountID, sourceID string, page int, groups ...s
 		view.Replies = replies[row.ID]
 		views = append(views, view)
 	}
-	return views, total, nil
+	return views, total, setQuoteModes(db, accountID, views)
 }
 
 // replyCounts counts this site's visible replies to each post.
@@ -421,7 +439,7 @@ func renderFollowingSources(writer http.ResponseWriter, httpRequest *http.Reques
 			data["sources"] = sources
 		}
 	}
-	return followingRender(writer, httpRequest, "site/following_sources", followingTr(httpRequest).T("following_sources_title"), data)
+	return followingRender(writer, httpRequest, "admin/following_sources", followingTr(httpRequest).T("following_sources_title"), data)
 }
 
 // Following, timeline replies and boosts require a publishing role.
@@ -1079,7 +1097,7 @@ func followedPostPage(writer http.ResponseWriter, httpRequest *http.Request) err
 	account := currentAccount(writer, httpRequest)
 	data := viewData{"tab": "timeline", "federated": isFederated(account), "notice": followingNotice(httpRequest)}
 	if !isFederated(account) {
-		return followingRender(writer, httpRequest, "site/following", followingTr(httpRequest).T("following_title"), data)
+		return followingRender(writer, httpRequest, "admin/following", followingTr(httpRequest).T("following_title"), data)
 	}
 	db := solitudes.System.DB
 	post, err := remotePostFor(db, account, routeParam(httpRequest, "id"))
@@ -1136,7 +1154,11 @@ func followedPostPage(writer http.ResponseWriter, httpRequest *http.Request) err
 		}
 	}
 	data["webmention_enabled"] = webmentionEnabled()
-	view := newRemotePostView(*post)
+	views := []remotePostView{newRemotePostView(*post)}
+	if err := setQuoteModes(db, account.ID, views); err != nil {
+		return err
+	}
+	view := views[0]
 	reactions, err := accountReactions(db, account.ID, []string{post.ID})
 	if err != nil {
 		return err
@@ -1210,7 +1232,7 @@ func followedPostPage(writer http.ResponseWriter, httpRequest *http.Request) err
 		data["audience"] = mentionAudience(recipients)
 		data["reply_name"] = mentionNames(recipients, tr.T("name_separator"))
 	}
-	return renderFollowingPage(writer, httpRequest, "site/following_post", followingTr(httpRequest).T("following_post_title"), data, seen)
+	return renderFollowingPage(writer, httpRequest, "admin/following_post", followingTr(httpRequest).T("following_post_title"), data, followingReceipts{messages: seen})
 }
 
 // A draft must survive a deleted or inaccessible target. Show only the
@@ -1226,7 +1248,7 @@ func unavailableReplyDraft(w http.ResponseWriter, r *http.Request, err error) er
 		}
 		return err
 	}
-	return followingRender(w, r, "site/following_post", followingTr(r).T("following_post_title"), viewData{"tab": "timeline", "federated": true, "target_missing": true, "draft": formValue(r, "content"), "notice": "private_conversation_changed"})
+	return followingRender(w, r, "admin/following_post", followingTr(r).T("following_post_title"), viewData{"tab": "timeline", "federated": true, "target_missing": true, "draft": formValue(r, "content"), "notice": "private_conversation_changed"})
 }
 
 // replyToFollowedPost publishes a member's reply: as a fediverse reply to

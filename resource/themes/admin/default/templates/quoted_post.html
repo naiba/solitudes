@@ -1,0 +1,14 @@
+{{define "admin/quoted_post"}}
+<aside class="quoted-post" aria-label="{{.tr.T "quote_original"}}">
+  {{if .quote.AwaitingApproval}}{{.tr.T "status_waiting"}}
+  {{else}}{{with .Queries.QuotedPost .quote}}
+    <div class="quote-source">
+      {{if or .Post.AuthorHandle .Post.AuthorName}}<a href="{{externalLink .Post.AuthorURL}}" rel="nofollow noopener noreferrer" target="_blank">{{or .Post.AuthorHandle .Post.AuthorName}}</a>{{end}}
+      <a href="{{externalLink (or .Post.URL .Post.ObjectID)}}" rel="nofollow noopener noreferrer" target="_blank">{{$.tr.T "quote_original"}} <span aria-hidden="true">↗</span></a>
+    </div>
+    {{if or .Post.Summary .Post.Sensitive}}<details><summary>{{or .Post.Summary ($.tr.T "following_sensitive")}}</summary>{{template "admin/quote_excerpt" .}}</details>
+    {{else}}{{template "admin/quote_excerpt" .}}{{end}}
+  {{else}}{{.tr.T "status_declined"}}{{end}}{{end}}
+</aside>
+{{end}}
+{{define "admin/quote_excerpt"}}{{if .Post.Title}}<strong>{{.Post.Title}}</strong>{{end}}{{if .Text}}<p>{{.Text}}</p>{{end}}{{end}}

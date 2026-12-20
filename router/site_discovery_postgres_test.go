@@ -16,7 +16,7 @@ import (
 func TestPostgresTagCloudAndReadCountsRespectVisibility(t *testing.T) {
 	s := newFollowingTestSite(t, "indie")
 	s.pages.Get("/tags", tagsCloud)
-	s.pages.Get("/admin/tags", loginRequired, requireAdmin, tagsManagePage)
+	s.pages.Get("/admin/tags", requireAccount, requireAdmin, tagsManagePage)
 	s.pages.Post("/api/count", count)
 	private := model.Article{Title: "Private notes", Slug: "private-notes", RawTags: "web,unpublished", Visibility: model.VisibilityPrivate, AuthorID: &s.author.ID}
 	if err := s.db.Create(&private).Error; err != nil {

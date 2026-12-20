@@ -46,12 +46,6 @@
         "link": "/",
         "icon": "",
         "black": false
-      },
-      {
-        "name": "About",
-        "link": "/about",
-        "icon": "fa-regular fa-lightbulb",
-        "black": false
       }
     ],
     "cactus.customcode": ""

@@ -36,7 +36,7 @@ func manageArticle(writer http.ResponseWriter, httpRequest *http.Request) error 
 	var as []model.Article
 	db := solitudes.System.DB
 	var filterAuthor *model.Account
-	if account := currentAccount(writer, httpRequest); account != nil && !account.Role.IsAdmin() {
+	if account := currentAccount(writer, httpRequest); account != nil && (isPersonalPath(requestPath(httpRequest)) || !account.Role.IsAdmin()) {
 		db = db.Where("author_id = ?", account.ID)
 	} else if id := queryValue(httpRequest, "author"); id != "" {
 		// Administrators can narrow the list to one author, to review a user.
@@ -68,6 +68,18 @@ func manageArticle(writer http.ResponseWriter, httpRequest *http.Request) error 
 		"page":          pg,
 		"navigation":    paginatorNavigation(writer, httpRequest, "page", pg, ""),
 		"filter_author": filterAuthor,
+	}))
+}
+
+// Quick posts share the article submission path and its permission checks.
+// Loading the dashboard no longer needs to initialize an editor.
+func quickTopicPage(writer http.ResponseWriter, httpRequest *http.Request) error {
+	if err := requirePublishRole(writer, httpRequest); err != nil {
+		return err
+	}
+	tr := requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator)
+	return renderPage(writer, httpRequest, http.StatusOK, "admin/topic", injectSiteData(writer, httpRequest, viewData{
+		"title": tr.T("quick_topic_publish"),
 	}))
 }
 
@@ -272,6 +284,7 @@ func articleChangeWork(before model.Article, after *model.Article, deleted bool)
 		// generation it had (the save took the next one, see
 		// publishHandler), as the article it was (a page is never sent).
 		gone := *after
+		gone.OutgoingQuote = before.OutgoingQuote
 		gone.FederationGeneration, gone.TemplateID = before.FederationGeneration, before.TemplateID
 		withdrawn = &gone
 	}
@@ -333,8 +346,7 @@ type publishArticle struct {
 	NewVersion     uint                    `form:"new_version"`
 }
 
-// Keep write and management handlers protected even if a route is moved out
-// of the authenticated /admin group in the future.
+// Publishing is available to editors and administrators in their own workspace.
 func requirePublishRole(writer http.ResponseWriter, httpRequest *http.Request) error {
 	account := currentAccount(writer, httpRequest)
 	if account == nil || !account.Role.CanPublish() {
@@ -352,6 +364,10 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 	if err := decodeRequestBody(httpRequest, &pa); err != nil {
 		return fmt.Errorf("failed to parse publish form: %w", err)
 	}
+	return saveArticle(writer, httpRequest, account, pa, nil)
+}
+
+func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account *model.Account, pa publishArticle, quote *model.OutgoingQuote) error {
 	if pa.Visibility == "" {
 		pa.Visibility = model.VisibilityPublic
 	}
@@ -397,6 +413,7 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 	if newArticle.IsTopic() {
 		if len(newArticle.Slug) == 0 {
 			newArticle.Slug = time.Now().Format("20060102150405")
+			newArticle.GeneratedNoteTitle = newArticle.TemplateID == solitudes.ArticleTemplateID && newArticle.Title == ""
 		}
 		if len(newArticle.Title) == 0 {
 			newArticle.Title = newArticle.Slug
@@ -455,6 +472,16 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 	// Prepare and persist one revision at PostgreSQL precision. GORM's
 	// later automatic timestamp could make a GET newer than the Update.
 	newArticle.UpdatedAt = newArticle.UpdatedAt.Truncate(time.Microsecond)
+	// A quote authorization belongs to one publication. Do not carry it
+	// across a private edit and a subsequent republication.
+	if quote != nil {
+		newArticle.OutgoingQuote = *quote
+	} else if originalArticle.Quote != "" && federatesAsArticle(newArticle) {
+		if !newArticle.IsTopic() {
+			return newHTTPError(400, "a quote must keep its Topic tag")
+		}
+		newArticle.OutgoingQuote = originalArticle.OutgoingQuote
+	}
 	// Vote names are the protocol identifiers. Editing or reordering the
 	// choices would reassign votes and late replies to different answers.
 	newArticle.TopicPoll = originalArticle.TopicPoll
@@ -502,6 +529,13 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 		log.Printf("save article %s: %v", newArticle.ID, err)
 		return errArticleNotAnnounced
 	}
+	if quote != nil {
+		req, err := prepareQuoteRequest(httpRequest, account, *quote, articleObject(&planned))
+		if err != nil {
+			return err
+		}
+		work.deliver(req)
+	}
 	// The editor can differ from the author. Lock both in the common order.
 	work.dependsOn(state, &preparedState{accountID: account.ID, account: accountFingerprint(account)})
 	err = solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
@@ -517,6 +551,14 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 				return errArticleChangedMeanwhile
 			}
 			return err
+		}
+		if quote != nil {
+			if err := reserveOutgoing(tx, account, 1); err != nil {
+				return err
+			}
+			if _, err := checkQuote(tx, account, formValue(httpRequest, "quote"), quote); err != nil {
+				return err
+			}
 		}
 		if originalArticle.ID != "" {
 			// Re-read under the same lock used by redirect management: concurrent
@@ -537,6 +579,12 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 				}
 			} else {
 				newArticle.TopicPoll = originalArticle.TopicPoll
+			}
+			// The editor sends the stored timestamp back with ordinary edits.
+			// Changing the URL alone does not replace the title.
+			if originalArticle.GeneratedNoteTitle && newArticle.Title == originalArticle.Title &&
+				newArticle.TemplateID == solitudes.ArticleTemplateID && newArticle.IsTopic() {
+				newArticle.GeneratedNoteTitle = true
 			}
 			newArticle.Version = originalArticle.Version
 			if pa.NewVersion == 1 {
@@ -569,14 +617,15 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 		}
 		if pa.NewVersion == 1 && originalArticle.ID != "" {
 			history := model.ArticleHistory{
-				EditorID:    &account.ID,
-				UpdatedByID: originalArticle.UpdatedByID,
-				UpdatedAt:   originalArticle.UpdatedAt,
-				Title:       originalArticle.Title,
-				Content:     originalArticle.Content,
-				Version:     originalArticle.Version,
-				ArticleID:   originalArticle.ID,
-				CreatedAt:   originalArticle.CreatedAt,
+				EditorID:           &account.ID,
+				UpdatedByID:        originalArticle.UpdatedByID,
+				UpdatedAt:          originalArticle.UpdatedAt,
+				Title:              originalArticle.Title,
+				GeneratedNoteTitle: originalArticle.GeneratedNoteTitle,
+				Content:            originalArticle.Content,
+				Version:            originalArticle.Version,
+				ArticleID:          originalArticle.ID,
+				CreatedAt:          originalArticle.CreatedAt,
 			}
 			if err := tx.Create(&history).Error; err != nil {
 				return fmt.Errorf("failed to create article history: %w", err)
@@ -611,6 +660,9 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 	log.Printf("Doc %s indexed %d --> %d %+v\n", newArticle.GetIndexID(), numBefore, numAfter, errIndex)
 	work.wake()
 
+	if quote != nil {
+		return redirectResponse(writer, httpRequest, articlePathOf(newArticle), http.StatusSeeOther)
+	}
 	return writeJSON(writer, http.StatusOK, newArticle)
 }
 

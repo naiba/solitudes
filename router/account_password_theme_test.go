@@ -13,12 +13,18 @@ import (
 
 func TestAccountPasswordSetupThemes(t *testing.T) {
 	t.Chdir("..")
-	previous := translator.Trans
-	t.Cleanup(func() { translator.Trans = previous })
+	previous, previousAdmin := translator.Trans, translator.AdminTrans
+	t.Cleanup(func() { translator.Trans, translator.AdminTrans = previous, previousAdmin })
 	for _, theme := range []string{"cactus", "folio", "indie"} {
 		translator.Reload(theme, "default")
 		tr, _ := translator.Trans.GetTranslator("en")
 		engine := html.New("resource/themes/site/"+theme+"/templates", ".html")
+		personal := html.New("resource/themes/admin/default/templates", ".html")
+		setFuncMap(personal)
+		if err := personal.Load(); err != nil {
+			t.Fatal(err)
+		}
+		adminTr, _ := translator.AdminTrans.GetTranslator("en")
 		setFuncMap(engine)
 		if err := engine.Load(); err != nil {
 			t.Fatal(err)
@@ -26,9 +32,9 @@ func TestAccountPasswordSetupThemes(t *testing.T) {
 		for _, passwordHash := range []string{"", "existing-password-hash"} {
 			t.Run(theme+"/"+passwordHash, func(t *testing.T) {
 				var output bytes.Buffer
-				data := viewData{"Tr": &translator.Translator{Translator: tr, Trans: tr}, "Conf": &model.Config{}, "Theme": viewData{}, "Data": viewData{"passkeys_navigation": pageNavigation{}},
+				data := viewData{"Personal": true, "Path": "/account/security", "Tr": &translator.Translator{Translator: adminTr, Trans: adminTr}, "Conf": &model.Config{}, "Theme": viewData{}, "Data": viewData{"passkeys_navigation": pageNavigation{}},
 					"Account": &model.Account{ID: "oauth-reader", Role: model.RoleUser, PasswordHash: passwordHash}}
-				if err := engine.Render(&output, "site/account", data); err != nil {
+				if err := personal.Render(&output, "admin/account_security", data); err != nil {
 					t.Fatal(err)
 				}
 				doc, err := goquery.NewDocumentFromReader(&output)

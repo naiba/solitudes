@@ -468,7 +468,7 @@ func TestPostgresAuditSkipsAnonymousPageRedirectsButKeepsSecurityEvents(t *testi
 	ok := func(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return writeStatus(writer, http.StatusOK)
 	}
-	adminRoutes := app.Group("/admin", loginRequired)
+	adminRoutes := app.Group("/admin", requireAccount, requireAdmin)
 	adminRoutes.Get("/", ok)
 	adminRoutes.Get("/audit", requireAdmin, ok)
 	adminRoutes.Post("/settings", requireAdmin, ok)

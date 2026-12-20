@@ -27,7 +27,8 @@ const (
 
 type searchResp struct {
 	model.ArticleIndex
-	Content string
+	GeneratedNoteTitle bool
+	Content            string
 }
 
 // The index stores the Markdown source, and the highlighter cuts fragments
@@ -42,9 +43,8 @@ var (
 	searchFragmentInlineMarks = regexp.MustCompile("\\*\\*|__|~~|`")
 	// The highlighter cuts a fragment wherever its window falls, often inside
 	// a link or an image, and marks the cut with "…". What is left of the
-	// syntax there is not prose: a result opened "…dcode-app) 做各种事情" and
-	// closed "支持阴历。![Screenshot20260220at092357…". Only an edge carrying the
-	// ellipsis is touched, so "a) first" at the start of a text and "items[0]"
+	// syntax there can include a partial URL or image label. Only an edge
+	// with an ellipsis is touched, so "a) first" and "items[0]"
 	// are left alone. A cut link keeps its label, a cut image goes.
 	searchFragmentCutTargetAtStart = regexp.MustCompile(`(?m)^…[^\s()（）\[\]<>]*\)[ \t]*`)
 	searchFragmentCutImageAtEnd    = regexp.MustCompile(`(?m)!\[[^\]\n]*(?:\]\([^)\s]*)?…$`)
@@ -124,7 +124,8 @@ func buildSearchResponses(hits blevesearch.DocumentMatchCollection, articles map
 				Version: float64(article.Version),
 				Title:   article.Title,
 			},
-			Content: content,
+			GeneratedNoteTitle: article.GeneratedNoteTitle,
+			Content:            content,
 		})
 	}
 	return results
@@ -178,7 +179,7 @@ func search(writer http.ResponseWriter, httpRequest *http.Request) error {
 
 			var articles []model.Article
 			if len(articleIDs) > 0 {
-				if err := solitudes.System.DB.WithContext(ctx).Select("id", "slug", "version", "title", "content", "visibility", "author_id").
+				if err := solitudes.System.DB.WithContext(ctx).Select("id", "slug", "version", "title", "generated_note_title", "content", "visibility", "author_id").
 					Where("id IN ?", articleIDs).Find(&articles).Error; err != nil {
 					return fmt.Errorf("failed to validate search result visibility: %w", err)
 				}

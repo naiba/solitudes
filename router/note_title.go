@@ -5,16 +5,12 @@ import (
 	"time"
 )
 
-// noteTitle returns the title to print for an article. A note ("Topic")
-// published without a title is stored under its timestamp, the same value as
-// its slug (see publish). Printed as stored it headed its page
-// "20261114040103"; it is read back as the date it stands for, in the
-// reader's date format. Any other title is returned unchanged.
-//
-// The title alone decides: lists and feeds carry a title but not always the
-// tags or the slug, and no author titles a piece with fourteen digits that
-// happen to be a valid moment.
-func noteTitle(title, dateLayout string) string {
+// Only format timestamps generated for untitled short posts. The title and
+// URL can both be numeric by choice, and the URL can change independently.
+func noteTitle(title string, generated bool, dateLayout string) string {
+	if !generated {
+		return title
+	}
 	layout := ""
 	switch len(title) {
 	case len("20060102150405"):

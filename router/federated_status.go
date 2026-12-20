@@ -25,7 +25,12 @@ func statusObjectID(id string) string { return publicBaseURL() + "/ap/statuses/"
 func newStatus(r *http.Request, owner *model.Account) (*model.FederatedStatus, error) {
 	p := &model.FederatedStatus{ID: uuid.NewString(), AccountID: owner.ID, Audience: formValue(r, "audience"), Body: strings.TrimSpace(formValue(r, "body")), Warning: strings.TrimSpace(formValue(r, "cw")), CreatedAt: time.Now().UTC().Truncate(time.Microsecond)}
 	p.UpdatedAt = p.CreatedAt
-	if (p.Audience != model.AudienceFollowers && p.Audience != model.AudienceUnlisted) || p.Body == "" || !utf8.ValidString(p.Body) || strings.ContainsRune(p.Body, 0) || utf8.RuneCountInString(p.Body) > 5000 || !validLibraryText(p.Warning, 300) {
+	// The public composer creates a Topic, which has no separate warning field.
+	publicQuote := p.Audience == model.AudiencePublic && formValue(r, "quote") != "" && p.Warning == ""
+	if !publicQuote && p.Audience != model.AudienceFollowers && p.Audience != model.AudienceUnlisted {
+		return nil, newHTTPError(400)
+	}
+	if p.Body == "" || !utf8.ValidString(p.Body) || strings.ContainsRune(p.Body, 0) || utf8.RuneCountInString(p.Body) > 5000 || !validLibraryText(p.Warning, 300) {
 		return nil, newHTTPError(400)
 	}
 	// Only administrators can publish artwork into the instance catalog.
@@ -40,16 +45,14 @@ func newStatus(r *http.Request, owner *model.Account) (*model.FederatedStatus, e
 		p.Poll = *poll
 	}
 	if q := formValue(r, "quote"); q != "" {
-		if p.Audience != model.AudienceUnlisted || uuid.Validate(q) != nil || p.HasChoices() {
+		if uuid.Validate(q) != nil || p.HasChoices() {
 			return nil, newHTTPError(400)
 		}
-		target, err := remotePostFor(solitudes.System.DB, owner, q)
+		target, err := checkQuote(solitudes.System.DB, owner, q, nil)
 		if err != nil {
 			return nil, err
 		}
-		if !quotable(target) {
-			return nil, newHTTPError(403)
-		}
+		p.QuotePublished = true
 		p.Quote, p.QuoteAuthor = target.ObjectID, target.AuthorID
 	}
 	return p, nil
@@ -151,21 +154,38 @@ func addPollToObject(obj map[string]any, p *model.Poll) {
 }
 
 func quotable(target *model.RemotePost) bool {
-	return target.Kind == model.FollowKindFediverse && target.Visibility == model.AudiencePublic && target.DeletedAt == nil && sameHost(target.AuthorID, target.ObjectID) && validateFetchURL(target.ObjectID) == nil
+	return target.Kind == model.FollowKindFediverse && (target.Visibility == model.AudiencePublic || target.Visibility == model.AudienceUnlisted) && target.DeletedAt == nil && sameHost(target.AuthorID, target.ObjectID) && validateFetchURL(target.ObjectID) == nil
 }
 
-func statusContext(doc map[string]any) map[string]any {
-	iri := func(name string) map[string]string {
-		return map[string]string{"@id": "https://w3id.org/fep/044f#" + name, "@type": "@id"}
+func fepQuoteIRI(name string) map[string]string {
+	return map[string]string{"@id": "https://w3id.org/fep/044f#" + name, "@type": "@id"}
+}
+
+// A pending post advertises the relationship, but only an authorized
+// quote gets a fallback link for clients without native quote support.
+func addQuote(obj map[string]any, q model.OutgoingQuote) {
+	if q.Quote == "" {
+		return
 	}
-	doc["@context"] = []any{"https://www.w3.org/ns/activitystreams", map[string]any{"sensitive": "as:sensitive", "Emoji": "http://joinmastodon.org/ns#Emoji", "votersCount": "http://joinmastodon.org/ns#votersCount", "quote": iri("quote"), "quoteAuthorization": iri("quoteAuthorization"), "QuoteRequest": "https://w3id.org/fep/044f#QuoteRequest"}}
-	return doc
+	if q.Rejected {
+		obj["quote"], obj["quoteAuthorization"] = map[string]any{"type": "Tombstone"}, nil
+		return
+	}
+	obj["quote"] = q.Quote
+	if q.QuoteAuthorization != "" {
+		link := html.EscapeString(q.Quote)
+		obj["content"] = obj["content"].(string) + `<span class="quote-inline">RE: <a href="` + link + `">` + link + `</a></span>`
+		obj["quoteAuthorization"] = q.QuoteAuthorization
+	}
 }
 
 func statusDocument(p *model.FederatedStatus) map[string]any {
 	actor, id := actorID(p.AccountID), statusObjectID(p.ID)
 	content := "<p>" + strings.ReplaceAll(html.EscapeString(p.Body), "\n", "<br>") + "</p>"
 	obj := map[string]any{"id": id, "type": "Note", "attributedTo": actor, "to": []string{actor + "/followers"}, "cc": []string{}, "published": p.CreatedAt.UTC().Format(time.RFC3339Nano), "summary": p.Warning, "sensitive": p.Warning != "", "content": content}
+	if p.QuoteAuthor != "" && !p.Rejected {
+		obj["to"] = []string{actor + "/followers", p.QuoteAuthor}
+	}
 	if p.Audience == model.AudienceUnlisted {
 		obj["cc"] = []string{activitypub.PublicAudience}
 	}
@@ -173,14 +193,7 @@ func statusDocument(p *model.FederatedStatus) map[string]any {
 		obj["updated"] = p.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	}
 	addEmojiTags(obj)
-	if p.Quote != "" {
-		obj["quote"] = p.Quote
-		link := html.EscapeString(p.Quote)
-		obj["content"] = content + `<span class="quote-inline">RE: <a href="` + link + `">` + link + `</a></span>`
-		if p.QuoteAuthorization != "" {
-			obj["quoteAuthorization"] = p.QuoteAuthorization
-		}
-	}
+	addQuote(obj, p.OutgoingQuote)
 	addPollToObject(obj, &p.Poll)
 	return obj
 }
@@ -188,7 +201,19 @@ func statusDocument(p *model.FederatedStatus) map[string]any {
 // A new Follow by the same actor is a new grant. Never reconstruct the
 // audience of an old post from the author's current followers alone.
 func currentStatusRecipients(db *gorm.DB, p *model.FederatedStatus) *gorm.DB {
-	return db.Table("status_recipients r").Joins("JOIN fediverse_followers f ON f.account_id=? AND f.actor_id=r.actor_id AND f.follow_id=r.follow_id AND NOT f.pending", p.AccountID).Joins("JOIN accounts a ON a.id=f.account_id").Where("r.status_id=? AND NOT coalesce(f.actor_id=ANY(a.blocked_actors),false)", p.ID)
+	followers := db.Table("status_recipients r").Select("r.actor_id, f.inbox").
+		Joins("JOIN fediverse_followers f ON f.account_id=? AND f.actor_id=r.actor_id AND f.follow_id=r.follow_id AND NOT f.pending", p.AccountID).
+		Joins("JOIN accounts a ON a.id=f.account_id").
+		Where("r.status_id=? AND NOT coalesce(f.actor_id=ANY(a.blocked_actors),false)", p.ID)
+	if p.QuoteAuthor == "" || p.Rejected {
+		return db.Table("(?) AS r", followers)
+	}
+	// Like a silent mention, the original author's grant covers just this
+	// post. Read it from the live row for signed GETs and queued deliveries.
+	author := db.Table("federated_statuses s").Select("b.id AS actor_id, b.inbox").
+		Joins("JOIN remote_actors b ON b.id=s.quote_author JOIN accounts a ON a.id=s.account_id").
+		Where("s.id=? AND NOT s.rejected AND NOT coalesce(b.id=ANY(a.blocked_actors),false)", p.ID)
+	return db.Table("(? UNION ?) AS r", followers, author)
 }
 
 func statusAvailable(db *gorm.DB, id string) (*model.FederatedStatus, error) {
@@ -196,20 +221,11 @@ func statusAvailable(db *gorm.DB, id string) (*model.FederatedStatus, error) {
 	if uuid.Validate(id) != nil {
 		return nil, gorm.ErrRecordNotFound
 	}
-	if err := db.Preload("Account").Take(&p, "id=? AND NOT rejected AND (quote='' OR quote_authorization<>'')", id).Error; err != nil {
+	if err := db.Preload("Account").Take(&p, "id=? AND (quote_published OR (NOT rejected AND (quote='' OR quote_authorization<>'')))", id).Error; err != nil {
 		return nil, err
 	}
 	if !isFederated(p.Account) || p.Account.FederationPausedAt != nil {
 		return nil, gorm.ErrRecordNotFound
-	}
-	if p.Quote != "" {
-		var n int64
-		if err := db.Model(&model.RemotePost{}).Where("object_id=? AND author_id=? AND visibility='public' AND deleted_at IS NULL", p.Quote, p.QuoteAuthor).Count(&n).Error; err != nil {
-			return nil, err
-		}
-		if n == 0 || personalBlock(p.Account, p.QuoteAuthor) {
-			return nil, gorm.ErrRecordNotFound
-		}
 	}
 	return &p, nil
 }
@@ -237,6 +253,13 @@ func fediverseStatus(w http.ResponseWriter, r *http.Request) error {
 			return writeStatus(w, 404)
 		}
 		// Key refresh can take a network round trip. Recheck the grant afterwards.
+		p, err = statusAvailable(db, p.ID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return writeStatus(w, 404)
+		}
+		if err != nil {
+			return outboxUnavailable(w)
+		}
 		var n int64
 		if err := currentStatusRecipients(db, p).Where("r.actor_id=?", signer.ID).Count(&n).Error; err != nil {
 			return outboxUnavailable(w)
@@ -245,7 +268,7 @@ func fediverseStatus(w http.ResponseWriter, r *http.Request) error {
 			return writeStatus(w, 404)
 		}
 	}
-	return writeActivityJSON(w, 200, statusContext(statusDocument(p)))
+	return writeActivityJSON(w, 200, withQuoteContext(statusDocument(p)))
 }
 
 func queueStatus(tx *gorm.DB, work *outgoingWork, p *model.FederatedStatus, kind string) error {
@@ -253,12 +276,12 @@ func queueStatus(tx *gorm.DB, work *outgoingWork, p *model.FederatedStatus, kind
 	if kind == "Delete" {
 		// Even former followers may have an in-flight Create. Keep the original
 		// route through withdrawal and never include old text in a Delete.
-		if !p.AwaitingApproval() {
+		if p.QuotePublished || !p.AwaitingApproval() {
 			if err := tx.Find(&recipients, "status_id=?", p.ID).Error; err != nil {
 				return err
 			}
 		}
-		// The original author saw the draft even if they never followed us.
+		// The quoted author may have seen a request without following us.
 		// A cancellation must also overtake an in-flight approval request.
 		if p.QuoteAuthor != "" && !slices.ContainsFunc(recipients, func(r model.StatusRecipient) bool { return r.ActorID == p.QuoteAuthor }) {
 			var author model.RemoteActor
@@ -270,7 +293,7 @@ func queueStatus(tx *gorm.DB, work *outgoingWork, p *model.FederatedStatus, kind
 				recipients = append(recipients, model.StatusRecipient{ActorID: author.ID, Inbox: author.Inbox})
 			}
 		}
-	} else if err := currentStatusRecipients(tx, p).Select("r.actor_id,f.inbox").Scan(&recipients).Error; err != nil {
+	} else if err := currentStatusRecipients(tx, p).Select("r.actor_id,r.inbox").Scan(&recipients).Error; err != nil {
 		return err
 	}
 	blocks, err := readFediverseBlocks(tx)
@@ -287,10 +310,10 @@ func queueStatus(tx *gorm.DB, work *outgoingWork, p *model.FederatedStatus, kind
 		owners[r.Inbox] = append(owners[r.Inbox], r.ActorID)
 	}
 	obj := statusDocument(p)
-	a := statusContext(map[string]any{"id": newActivityID(p.AccountID), "actor": actorID(p.AccountID), "type": kind, "to": obj["to"], "cc": obj["cc"], "object": obj})
+	a := withQuoteContext(map[string]any{"id": newActivityID(p.AccountID), "actor": actorID(p.AccountID), "type": kind, "to": obj["to"], "cc": obj["cc"], "object": obj})
 	if kind == "Delete" {
 		a["object"] = map[string]any{"id": statusObjectID(p.ID), "type": "Tombstone"}
-		if p.AwaitingApproval() {
+		if !p.QuotePublished && p.AwaitingApproval() {
 			// No follower has seen this draft. Do not announce its existence.
 			a["to"], a["cc"] = []string{p.QuoteAuthor}, []string{}
 		} else if p.QuoteAuthor != "" {
@@ -313,6 +336,38 @@ func queueStatus(tx *gorm.DB, work *outgoingWork, p *model.FederatedStatus, kind
 	return nil
 }
 
+func prepareQuoteRequest(r *http.Request, owner *model.Account, q model.OutgoingQuote, obj map[string]any) (*preparedDelivery, error) {
+	author, err := interactionAuthor(r.Context(), q.QuoteAuthor)
+	if err != nil {
+		return nil, err
+	}
+	id := activitypub.ID(obj)
+	req, err := prepareDelivery(owner.ID, []string{author.Inbox}, withQuoteContext(map[string]any{"type": "QuoteRequest", "id": id + "/quote", "actor": actorID(owner.ID), "to": []string{author.ID}, "object": q.Quote, "instrument": obj}))
+	if err != nil {
+		return nil, err
+	}
+	if req == nil {
+		return nil, newHTTPError(403)
+	}
+	req.objectID = id
+	req.rows[0].NamedRecipients = []string{author.ID}
+	req.rows[0].ObjectID = id
+	return req, nil
+}
+
+func publishPublicQuote(w http.ResponseWriter, r *http.Request, owner *model.Account) error {
+	p, err := newStatus(r, owner)
+	if err != nil {
+		return err
+	}
+	if !owner.Role.CanPublish() || p.Quote == "" {
+		return newHTTPError(403)
+	}
+	// The public post has one canonical Topic identity, including feeds,
+	// the outbox, moderation, editor and withdrawal.
+	return saveArticle(w, r, owner, publishArticle{Content: p.Body, Tags: shortPostTag, Template: solitudes.ArticleTemplateID, Visibility: model.VisibilityPublic}, &p.OutgoingQuote)
+}
+
 func publishStatus(r *http.Request, owner *model.Account) error {
 	p, err := newStatus(r, owner)
 	if err != nil {
@@ -320,20 +375,10 @@ func publishStatus(r *http.Request, owner *model.Account) error {
 	}
 	work := &outgoingWork{}
 	if p.Quote != "" {
-		author, err := interactionAuthor(r.Context(), p.QuoteAuthor)
+		req, err := prepareQuoteRequest(r, owner, p.OutgoingQuote, statusDocument(p))
 		if err != nil {
 			return err
 		}
-		req, err := prepareDelivery(owner.ID, []string{author.Inbox}, statusContext(map[string]any{"type": "QuoteRequest", "id": statusObjectID(p.ID) + "/quote", "actor": actorID(owner.ID), "to": []string{author.ID}, "object": p.Quote, "instrument": statusDocument(p)}))
-		if err != nil {
-			return err
-		}
-		if req == nil {
-			return newHTTPError(403)
-		}
-		req.objectID = statusObjectID(p.ID)
-		req.rows[0].NamedRecipients = []string{author.ID}
-		req.rows[0].ObjectID = req.objectID
 		work.deliver(req)
 	}
 	return saveAndSend(work, func(tx *gorm.DB) error {
@@ -341,12 +386,8 @@ func publishStatus(r *http.Request, owner *model.Account) error {
 			return err
 		}
 		if p.Quote != "" {
-			target, err := lockReplyPost(tx, owner, formValue(r, "quote"), false)
-			if err != nil {
+			if _, err := checkQuote(tx, owner, formValue(r, "quote"), &p.OutgoingQuote); err != nil {
 				return err
-			}
-			if !quotable(target) || target.ObjectID != p.Quote || target.AuthorID != p.QuoteAuthor {
-				return newHTTPError(409)
 			}
 		}
 		if err := tx.Create(p).Error; err != nil {
@@ -356,9 +397,6 @@ func publishStatus(r *http.Request, owner *model.Account) error {
    SELECT ?,f.actor_id,f.follow_id,f.inbox FROM fediverse_followers f JOIN accounts a ON a.id=f.account_id
    WHERE f.account_id=? AND NOT f.pending AND NOT coalesce(f.actor_id=ANY(a.blocked_actors),false) ORDER BY f.actor_id FOR SHARE OF f`, p.ID, owner.ID).Error; err != nil {
 			return err
-		}
-		if p.Quote != "" {
-			return nil
 		}
 		return queueStatus(tx, work, p, "Create")
 	})
@@ -399,7 +437,7 @@ func removeStatus(tx *gorm.DB, work *outgoingWork, p *model.FederatedStatus) err
 	if err := tx.Where("account_id=? AND object_id=? AND activity='QuoteRequest'", p.AccountID, statusObjectID(p.ID)).Delete(&model.FediverseDelivery{}).Error; err != nil {
 		return err
 	}
-	if !p.Rejected {
+	if p.QuotePublished || !p.Rejected {
 		if err := queueStatus(tx, work, p, "Delete"); err != nil {
 			return err
 		}
@@ -472,11 +510,6 @@ func (r *deliveryRefusals) refuseStatus(d *model.FediverseDelivery, a activitypu
 		return true, nil
 	}
 	db := solitudes.System.DB
-	if a.Type() == "QuoteRequest" {
-		var n int64
-		err := db.Table("federated_statuses s").Joins("JOIN accounts u ON u.id=s.account_id JOIN remote_actors b ON b.id=s.quote_author JOIN remote_posts p ON p.object_id=s.quote AND p.author_id=b.id").Where("s.id=? AND s.account_id=? AND s.quote_authorization='' AND NOT s.rejected AND b.inbox=? AND b.id=? AND NOT coalesce(b.id=ANY(u.blocked_actors),false) AND p.visibility='public' AND p.deleted_at IS NULL", id, d.AccountID, d.Inbox, d.NamedRecipients[0]).Count(&n).Error
-		return n == 0 || r.blocks.actor(d.NamedRecipients[0]), err
-	}
 	p, err := statusAvailable(db, id)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return true, nil
@@ -488,7 +521,7 @@ func (r *deliveryRefusals) refuseStatus(d *model.FediverseDelivery, a activitypu
 		return true, nil
 	}
 	var actors []string
-	if err := currentStatusRecipients(db, p).Joins("JOIN remote_actors b ON b.id=r.actor_id AND b.inbox=f.inbox").Where("f.inbox=? AND r.actor_id IN ?", d.Inbox, []string(d.NamedRecipients)).Pluck("r.actor_id", &actors).Error; err != nil {
+	if err := currentStatusRecipients(db, p).Joins("JOIN remote_actors b ON b.id=r.actor_id AND b.inbox=r.inbox").Where("r.inbox=? AND r.actor_id IN ?", d.Inbox, []string(d.NamedRecipients)).Pluck("r.actor_id", &actors).Error; err != nil {
 		return false, err
 	}
 	for _, id := range actors {

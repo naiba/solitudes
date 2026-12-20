@@ -16,7 +16,9 @@ func TestAuditIdentifiersAndActions(t *testing.T) {
 			t.Fatalf("valid ID rejected: %s", value)
 		}
 	}
-	for _, tc := range []struct{ method, path, want string }{{"POST", "/login", "session.login"}, {"POST", "/account/password", "account.password.update"}, {"POST", "/admin/users/id/role", "user.role.update"}, {"POST", "/account/oidc/clients/id/disable", "client.disable"}, {"POST", "/oauth/token", "oidc.request"}, {"GET", "/auth/github/callback", "identity.callback"}, {"GET", "/static/site/cactus/js/main.js", ""}, {"POST", "/api/count", ""}} {
+	for _, tc := range []struct{ method, path, want string }{{"POST", "/login", "session.login"},
+		{"POST", "/account/publish", "article.save"}, {"DELETE", "/account/articles", "article.delete"},
+		{"POST", "/account/password", "account.password.update"}, {"POST", "/admin/users/id/role", "user.role.update"}, {"POST", "/account/oidc/clients/id/disable", "client.disable"}, {"POST", "/oauth/token", "oidc.request"}, {"GET", "/auth/github/callback", "identity.callback"}, {"GET", "/static/site/cactus/js/main.js", ""}, {"POST", "/api/count", ""}} {
 		if got := auditAction(tc.method, tc.path); got != tc.want {
 			t.Errorf("%s %s: %s", tc.method, tc.path, got)
 		}

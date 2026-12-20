@@ -291,7 +291,7 @@ func handleActivity(ctx context.Context, activity activitypub.Object, sender *mo
 	case "Follow":
 		return acceptFollow(activity, sender, recipient)
 	case "Accept", "Reject":
-		if strings.HasPrefix(activitypub.ID(activity["object"]), statusObjectID("")) {
+		if id := activitypub.ID(activity["object"]); strings.HasSuffix(id, "/quote") && (strings.HasPrefix(id, statusObjectID("")) || strings.HasPrefix(id, articleObjectID(""))) {
 			return answerQuote(ctx, activity, sender, recipient)
 		}
 		return answerFollow(activity, sender, activity.Type() == "Accept")

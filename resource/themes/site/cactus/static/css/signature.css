@@ -2,7 +2,7 @@
 .home-column .sl-menu { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .85rem; }
 
 .archive-page #posts .archive-year:first-of-type { border-top: 0; }
-.circle-section-heading h2, .public-profile-activity h2, .account-settings .account-card h2, .account-clients .account-card h2 { color: var(--color-accent-text); }
+.circle-section-heading h2, .public-profile-activity h2 { color: var(--color-accent-text); }
 #reply button { min-height: 44px; }
 /* Keep a visible placeholder when an external avatar is slow or unavailable. */
 #reply-list .gravatar img, .public-profile-avatar, .author-avatar, .author-card-avatar { background-color: var(--color-footer-nav-bg); }

@@ -190,7 +190,7 @@ test('visual inventory of every live theme page and interactive state', async ({
     ['not-found', '/visual-missing-page', 404],
   ];
   const adminPages: Array<[string, string, number?]> = [
-    ['dashboard', '/admin/'], ['articles', '/admin/articles'],
+    ['dashboard', '/admin/'], ['topic', '/admin/topic'], ['articles', '/admin/articles'],
     ['publish', '/admin/publish'], ['comments', '/admin/comments'],
     ['tags', '/admin/tags'], ['media', '/admin/media'],
     ['users', '/admin/users'], ['providers', '/admin/auth/providers'],
@@ -266,11 +266,11 @@ test('visual inventory of every live theme page and interactive state', async ({
     await signOut(page);
     await login(page, 'editor');
     await commentAs(page, 'editor', viewport);
-    await capture(page, 'editor', viewport, 'articles', '/admin/articles');
+    await capture(page, 'editor', viewport, 'articles', '/account/articles');
     const editorEditURL = await page.getByTestId('article-edit').first().getAttribute('href');
     expect(editorEditURL).toBeTruthy();
     await capture(page, 'editor', viewport, 'publish-own-edit', editorEditURL!);
-    await capture(page, 'editor', viewport, 'publish', '/admin/publish');
+    await capture(page, 'editor', viewport, 'publish', '/account/publish');
     await capture(page, 'editor-site', viewport, 'account', '/account');
     await capture(page, 'editor-site', viewport, 'clients', '/account/oidc/clients');
     await capture(page, 'editor-site', viewport, 'public-profile', `/users/${editorID}`);
@@ -327,7 +327,7 @@ test('modern admin workspace visual review', async ({ page }) => {
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     for (const [name, route] of [
-      ['dashboard', '/admin/'], ['articles', '/admin/articles'], ['comments', '/admin/comments'],
+      ['dashboard', '/admin/'], ['topic', '/admin/topic'], ['articles', '/admin/articles'], ['comments', '/admin/comments'],
       ['media', '/admin/media'], ['tags', '/admin/tags'], ['publish', '/admin/publish'], ['settings', '/admin/settings'],
       ['users', '/admin/users'], ['user', '/admin/users/' + adminID], ['clients', '/admin/oidc/clients'],
       ['client', '/admin/oidc/clients/' + process.env.E2E_OIDC_CLIENT_ID], ['providers', '/admin/auth/providers'], ['audit', '/admin/audit'],
@@ -345,7 +345,7 @@ test('modern admin workspace visual review', async ({ page }) => {
   }
   await signOut(page);
   await login(page, 'editor');
-  await capture(page, 'editor', '390', 'modern-articles', '/admin/articles');
+  await capture(page, 'editor', '390', 'modern-articles', '/account/articles');
 });
 
 test.describe('Chinese administration', () => {
@@ -358,7 +358,7 @@ test('modern admin workspace Chinese visual review', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh');
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const [name, route] of [['dashboard', '/admin/'], ['articles', '/admin/articles'],
+    for (const [name, route] of [['dashboard', '/admin/'], ['topic', '/admin/topic'], ['articles', '/admin/articles'],
       ['comments', '/admin/comments'], ['settings', '/admin/settings']]) {
       await capture(page, 'admin-zh', String(width), 'modern-' + name, route);
     }
@@ -433,7 +433,8 @@ test.describe('community experience', () => {
       for (const width of [1440, 390, 320]) {
         await page.setViewportSize({ width, height: 900 });
         await capture(page, 'reader', `${width}-${colorScheme}`, 'community-account', '/account');
-        await page.locator('.account-section-nav a[href="#account-security"]').click();
+        if (width < 1024) await page.getByTestId('admin-nav-toggle').click();
+        await page.locator('#admin-navigation a[href="/account/security"]').click();
         await expect(page.locator('#account-security')).toBeInViewport();
         await page.getByTestId('account-new-password').focus();
         await expect(page.getByTestId('account-new-password')).toHaveCSS('outline-style', 'solid');

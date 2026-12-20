@@ -3,7 +3,7 @@
    editorial columns and display titles. */
 /* The Webmentions section on article pages uses these colours too; without
    it there, avatar backings resolved to nothing and generated faces floated. */
-.reader-circle, .public-profile, .account-settings, .webmentions {
+.reader-circle, .public-profile, .webmentions {
   --community-border: color-mix(in srgb, var(--color-text) 16%, transparent);
   --community-accent: var(--color-accent);
   --community-muted: color-mix(in srgb, var(--color-text) 72%, var(--color-bg));
@@ -14,7 +14,7 @@
 .reader-circle-layout { display:block; }
 .reader-circle section { margin-top:1.25rem; }
 .circle-section-heading, .reader-circle-members .circle-section-heading { display:flex; align-items:baseline; flex-wrap:wrap; gap:.2rem .75rem; margin-bottom:.4rem; }
-.circle-section-heading h2, .account-card h2 { font-size:1rem; font-weight:700; }
+.circle-section-heading h2 { font-size:1rem; font-weight:700; }
 .circle-section-heading h2, .circle-section-heading p { margin:0; }
 .circle-hint { opacity:1; color:var(--community-muted); font-size:.75rem; line-height:1.5; }
 .circle-feed-list { display:block; }
@@ -87,26 +87,7 @@
 .public-profile-empty { margin:0; color:var(--community-muted); font-size:.8rem; }
 /* Page, neighbours and the jump read as one group under the list. */
 .public-profile-pagination { justify-content:flex-start; }
-.account-settings .account-summary { margin:.5rem 0 .75rem; font-size:.85rem; line-height:1.5; }
-.account-section-nav { display:flex; flex-wrap:wrap; gap:.25rem 1rem; border-bottom:1px solid var(--community-border); }
-.account-section-nav a { display:inline-flex; align-items:center; min-height:44px; font-size:.85rem; background-image:none; }
-.account-settings .account-columns { grid-template-columns:minmax(0,1fr); gap:.75rem; margin-top:.75rem; }
-.account-settings .account-column { gap:.75rem; }
-.account-settings .account-card { padding:.75rem 0; border:0; border-top:1px solid var(--community-border); border-radius:0; background:none; scroll-margin-top:1rem; }
-.account-settings .account-card h2 { margin:0 0 .5rem; font-size:1rem; font-weight:700; }
-.account-settings .account-card > p, .account-settings .circle-privacy { font-size:.8rem; line-height:1.5; color:var(--community-muted); opacity:1; }
-.account-settings .account-card label { font-size:.85rem; margin:.6rem 0 .25rem; }
-.account-settings .account-card input:not([type=checkbox]), .account-settings .account-card textarea { border-radius:2px; padding:.55rem; min-height:44px; }
-.account-settings .account-card textarea { min-height:6rem; height:auto; resize:vertical; line-height:1.5; }
-.account-settings .account-card button { min-height:44px; border-radius:2px; }
-.account-settings .account-card button:disabled { opacity:.5; cursor:not-allowed; }
-.account-settings .circle-preference { margin-top:.75rem; line-height:1.5; }
-.account-settings .account-application-links { gap:0; }
-.account-settings .account-application-links a { padding:.6rem 0; }
-.account-settings .account-card li { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.35rem .75rem; margin:.35rem 0; }
-.account-settings .account-card li time { display:block; color:var(--community-muted); font-size:.75rem; font-variant-numeric:tabular-nums; }
-.account-settings [role="status"] { padding:.5rem .75rem; border-left:2px solid var(--community-accent); font-size:.85rem; }
-:is(.reader-circle,.public-profile,.account-settings) :is(a,button,input,textarea):focus-visible { outline:2px solid var(--community-accent); outline-offset:3px; }
+:is(.reader-circle,.public-profile) :is(a,button,input,textarea):focus-visible { outline:2px solid var(--community-accent); outline-offset:3px; }
 /* Removing the card alone leaves a sparse column pinned to the page edge.
    Balance the utility form within the site shell and size all its controls together. */
 #main-content.auth-shell { max-width:28rem; margin-inline:auto; }
@@ -131,18 +112,8 @@
   /* Settings read as rows: each section names itself in a left gutter and
      sets its controls beside that name. A separate index rail down the left
      edge left most of that column empty next to the forms. */
-  .account-settings .account-card { display:grid; grid-template-columns:13rem minmax(0,1fr); grid-template-rows:auto 1fr; column-gap:2rem; }
-  .account-settings .account-card > * { grid-column:2; }
-  .account-settings .account-card > h2, .account-settings .account-card > h2 + p { grid-column:1; margin-top:0; }
   /* The first control block spans the title and hint rows; the flexible second
      row takes its extra height, so the hint stays directly under the title. */
-  .account-settings .account-card > h2 + :not(p), .account-settings .account-card > h2 + p + * { grid-row:1 / span 2; margin-top:0; }
-  .account-settings .account-card > button { justify-self:start; align-self:start; }
-  .account-settings .account-card > h2 + p { hyphens:manual; }
-  .account-settings :is([data-testid="account-profile-form"],[data-testid="account-password-form"]) { display:grid; grid-template-columns:8rem minmax(0,1fr); align-items:start; gap:.5rem .75rem; }
-  .account-settings :is([data-testid="account-profile-form"],[data-testid="account-password-form"]) > :is(p,button,.circle-preference) { grid-column:2; }
-  .account-settings :is([data-testid="account-profile-form"],[data-testid="account-password-form"]) > button { justify-self:start; }
-  .account-settings .account-card label { margin:.6rem 0; }
 }
 @media (max-width:760px) {
   /* Narrow screens: name and role share a line, the rest wraps under them. */
@@ -159,8 +130,6 @@
   .circle-feed-list .circle-feed-item { grid-template-columns:minmax(0,1fr); gap:.1rem; }
   .circle-log-date { font-size:.75rem; }
 }
-
-.account-avatar { width:2rem; height:2rem; flex:none; object-fit:contain; }
 
 /* Search is ranked output and archives are chronological lists: keep a single
    reading sequence rather than inheriting the publication's two-column grid. */
@@ -180,26 +149,6 @@
 .archive-page #posts .post-list { display:block; margin:0; }
 .archive-page #posts .post-list .post-item { margin:0 0 .65rem; }
 .archive-page #posts .post-title-row { font-size:.95rem; }
-.account-authorizations > p, .account-clients > p { margin:.5rem 0; font-size:.85rem; line-height:1.5; overflow-wrap:anywhere; }
-.account-authorizations .account-authorization-list { gap:0; }
-.account-authorizations .account-card { padding:1rem 0; border:0; border-top:1px dotted color-mix(in srgb,var(--color-text) 20%,transparent); border-radius:0; background:none; box-shadow:none; }
-.account-authorizations .authorization-heading h2 { font-size:1rem; font-weight:700; }
-.account-authorizations .account-card > p { margin:.35rem 0; font-size:.85rem; }
-.account-authorizations .authorization-scopes { margin:.5rem 0; padding-left:1rem; display:block; }
-.account-authorizations .authorization-scopes > li { list-style:disc; font-size:.8rem; }
-.account-authorizations .authorization-actions { justify-content:flex-start; gap:.5rem 1rem; }
-.account-authorizations .authorization-actions p { margin:0; }
-.account-clients .account-grid { display:flex; flex-direction:column; gap:1rem; }
-.account-clients .account-card { box-sizing:border-box; width:100%; padding:.75rem 0; border:0; border-top:1px solid color-mix(in srgb,var(--color-text) 20%,transparent); border-radius:0; background:none; }
-.account-clients .account-card h2, .account-clients .client-create > summary { margin:0; font-size:1rem; font-weight:700; }
-.account-clients summary { cursor:pointer; min-height:44px; align-content:center; }
-.account-clients .account-card > ul { list-style:none; padding:0; }
-.account-clients [data-testid="account-client-row"] { padding:.75rem 0; border-bottom:1px dotted color-mix(in srgb,var(--color-text) 20%,transparent); overflow-wrap:anywhere; }
-.account-clients .account-card form { max-width:42rem; }
-.account-clients .account-card label { font-size:.85rem; }
-.account-clients .account-card input:not([type=checkbox]), .account-clients .account-card textarea { min-height:44px; border-radius:2px; font-size:.9rem; padding:.5rem; }
-:is(.account-clients,.account-authorizations) button { min-height:44px; border-radius:2px; font-size:.85rem; }
-:is(.account-clients,.account-authorizations) :is(a,button,input,textarea,summary):focus-visible { outline:2px solid var(--color-accent); outline-offset:3px; }
 @media(max-width:540px) { .archive-page #posts .archive-year { grid-template-columns:minmax(0,1fr); gap:.5rem; } }
 
 /* Authentication is a compact utility sheet; horizontal labels keep desktop
@@ -225,24 +174,7 @@
   .auth-entry .auth-card > .auth-secondary { margin-left:0; }
 }
 
-/* The writing workspace is a quiet line of links, set like the site
-   navigation: accent links parted by dotted rules. */
-.account-settings .account-workspace { display:flex; align-items:center; flex-wrap:wrap; gap:0 1rem; margin:.5rem 0 .75rem; padding:0; font-size:.85rem; line-height:1.5; }
-.account-settings .account-workspace strong { font-weight:400; color:var(--community-muted); }
-.account-settings .account-workspace div { display:flex; flex-wrap:wrap; margin:0; }
-.account-settings .account-workspace a { display:inline-flex; align-items:center; min-height:44px; color:var(--color-accent-text); text-decoration:none; background-image:none; }
-.account-settings .account-workspace a + a { margin-left:.9rem; padding-left:.9rem; background:linear-gradient(var(--color-accent),var(--color-accent)) left center / 1px 1em no-repeat; }
-.account-settings .account-workspace a:hover { text-decoration:underline; text-underline-offset:3px; }
-
 /* One-time credentials are a key/value readout that selects in one gesture. */
-.client-created .client-created-notice { margin:.75rem 0; padding:.5rem .75rem; border-left:2px solid var(--color-accent); font-size:.85rem; line-height:1.5; }
-.client-credentials { margin:1rem 0 2rem; }
-.client-credentials > div { display:grid; grid-template-columns:8rem minmax(0,1fr); gap:.25rem 1rem; align-items:baseline; padding:.65rem 0; border-top:1px dotted color-mix(in srgb,var(--color-text) 20%,transparent); }
-.client-credentials > div:last-child { border-bottom:1px dotted color-mix(in srgb,var(--color-text) 20%,transparent); }
-.client-credentials dt { color:color-mix(in srgb,var(--color-text) 72%,var(--color-bg)); font-size:.85rem; line-height:1.5; }
-.client-credentials dd { margin:0; min-width:0; }
-.client-credentials code { padding:0; border:0; background:none; font:.9rem/1.5 var(--font-mono); overflow-wrap:anywhere; user-select:all; }
-@media(max-width:540px) { .client-credentials > div { grid-template-columns:minmax(0,1fr); } }
 
 /* Controls share one crisp 2px corner; pills are reserved for role badges.
    Notices carry an accent rule on the left instead of a tinted card. */
@@ -251,10 +183,6 @@
 .comment-auth-actions a { font-size:.85rem; }
 #reply-list .comment-meta time { color:var(--color-subtle); font-size:.8rem; font-variant-numeric:tabular-nums; letter-spacing:0; white-space:nowrap; }
 #reply-list .comment-meta small { color:var(--color-subtle); letter-spacing:0; }
-/* Body-size type made every account field and button oversized. */
-.account-settings .account-card input:not([type=checkbox]), .account-settings .account-card textarea,
-.account-clients .account-card input:not([type=checkbox]), .account-clients .account-card textarea { font-size:.95rem; line-height:1.4; }
-.account-settings .account-card button, .account-heading-actions :is(a,button) { font-size:.9rem; }
 
 /* Touch screens: stacked list links keep the 24px minimum target (WCAG 2.5.8)
    without loosening the desktop lists. Single-line ellipsis links grow
@@ -270,21 +198,7 @@
      and push it onto a line of its own. */
   .public-profile-list .post-title-row > a { display: block; min-height: 24px; }
 }
-
-/* ---------------------------------------------------------------------------
-   Links that are not list titles
-   Titles in a dated list are set in the text colour, and that is the default
-   for every link inside the content. A link in a sentence or a utility line
-   has nothing else to mark it, so it takes the accent ink: "New here?
-   Register", "Discovery document" and the way back to the account all read as
-   plain text before.
-   --------------------------------------------------------------------------- */
-.auth-switch a, .account-back a, .account-links a, .account-center > p > a,
-.auth-application a, .authorization-heading a, .account-authorizations .account-card p a,
-.comment-identity > a, .reader-visibility-hint a { color:var(--color-accent-text); }
-.account-back { margin:0 0 .25rem; font-size:.85rem; }
-.account-back a, .account-links a { display:inline-flex; align-items:center; min-height:44px; }
-.account-empty { margin:.25rem 0 0; color:var(--community-muted, var(--color-subtle)); font-size:.9rem; }
+.auth-switch a, .auth-application a, .comment-identity > a, .reader-visibility-hint a { color:var(--color-accent-text); }
 /* How replies are notified, above the field it describes. */
 #reply .comment-form-hint { margin:.5rem 0; color:var(--color-subtle); font-size:.8rem; line-height:1.5; }
 /* An author's name moves to the next line whole rather than breaking in two. */
@@ -373,128 +287,26 @@
 
 /* Fediverse delivery problems, shown to the author only. */
 .delivery-notice { margin: 1rem 0; padding: .75rem 1rem; border-left: 3px solid #d97706; background: color-mix(in srgb, #d97706 10%, transparent); font-size: .9rem; line-height: 1.6; }
-.delivery-notice p { margin: .35rem 0; }
-.delivery-notice-hint { opacity: .8; font-size: .85rem; }
-.delivery-problem-list { margin: .25rem 0 .5rem; padding-left: 1.2rem; }
-.delivery-problem-list li { margin: .15rem 0; overflow-wrap: anywhere; }
-.delivery-host { font-weight: 600; }
-.delivery-meta { opacity: .75; font-size: .85em; font-variant-numeric: tabular-nums; }
-.delivery-field-warning { margin: .25rem 0 .75rem; padding-left: .6rem; border-left: 3px solid #d97706; font-size: .85rem; line-height: 1.5; }
-/* The reason a profile save failed (see showProfileDraft): in the text colour, as the hints around it are muted. */
-.account-settings .account-card p.profile-save-error { margin: 0 0 .75rem; padding-left: .6rem; border-left: 3px solid #dc2626; font-size: .9rem; line-height: 1.5; color: var(--color-text); }
 .delivery-owner-notice { margin-top: 0; }
-.delivery-notice > summary { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; cursor: pointer; list-style: none; }
-.delivery-notice-heading { flex: 1; min-width: 0; }
-.delivery-notice > summary::-webkit-details-marker { display: none; }
-.delivery-notice-title { font-size: 1rem; margin-right: .5rem; }
-.delivery-notice-count { opacity: .85; }
-.delivery-notice-title, .delivery-notice-part { white-space: nowrap; }
-.delivery-notice-toggle { font-size: .85rem; text-decoration: underline; text-underline-offset: .2em; white-space: nowrap; }
-.delivery-notice-toggle::after { content: ""; display: inline-block; width: .4em; height: .4em; margin-left: .4em; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-.2em) rotate(45deg); }
-.delivery-notice[open] .delivery-notice-toggle::after { transform: translateY(.05em) rotate(225deg); }
-.delivery-notice-close, .delivery-notice[open] .delivery-notice-open { display: none; }
-.delivery-notice[open] .delivery-notice-close { display: inline; }
-.delivery-notice-body { margin-top: .5rem; }
-.delivery-notice > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-
 
 /* Following and reply pages: a dated list in the manner of the archive.
    Each post is a block under a dotted rule; actions are small text controls
    in the accent colour, like the rest of Cactus. */
-.following-page { --reader-accent: var(--color-accent-text); --reader-on-accent: var(--color-bg); }
-.following-page, .reply-page {
+.reply-page {
   --community-border: color-mix(in srgb, var(--color-text) 16%, transparent);
   --community-muted: color-mix(in srgb, var(--color-text) 72%, var(--color-bg));
   margin:0 auto 4rem; overflow-wrap:anywhere;
 }
-.following-heading { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.25rem 1rem; padding:.5rem 0; }
-.following-heading > .page-title { flex:1 1 auto; }
-.following-tabs { display:flex; gap:1rem; font-size:.9rem; }
-.following-tabs a { display:inline-flex; align-items:center; min-height:44px; color:var(--color-text); background-image:none; }
-.following-tabs a[aria-current="page"] { color:var(--color-accent-text); font-weight:700; text-decoration:underline; text-underline-offset:4px; }
 .following-notice { margin:.5rem 0; padding:.5rem .75rem; border-left:2px solid var(--color-accent); font-size:.85rem; }
-.following-notice-error { border-left-color:var(--color-link-hover); }
-.following-filter { margin:.25rem 0; font-size:.85rem; color:var(--community-muted); }
-.following-filter a { margin-left:.5rem; }
-.following-empty, .following-join { margin:1rem 0; font-size:.9rem; color:var(--community-muted); }
-.following-empty p, .following-join p { margin:.35rem 0; }
-.following-join { padding-top:.75rem; border-top:1px solid var(--community-border); color:var(--color-text); }
-.following-page .following-join > h2 { margin:0 0 .35rem; font-size:1rem; font-weight:700; }
-.following-timeline { margin:.5rem 0 0; padding:0; list-style:none; }
-.following-timeline > li { padding:1rem 0; border-bottom:1px dotted var(--community-border); scroll-margin-top:1rem; }
 /* The reply form below a conversation draws its own top rule. */
-.private-conversation-messages > li:last-child { border-bottom:0; }
-.remote-post-boost { margin:0 0 .35rem; font-size:.8rem; color:var(--community-muted); }
-.remote-post-boost a { color:inherit; }
-.remote-post-byline { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:.6rem; }
-.remote-post-avatar { width:2.25rem; height:2.25rem; border:1px solid var(--community-border); border-radius:2px; object-fit:cover; }
-.remote-post-who { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 .5rem; min-width:0; }
-.remote-post-author { font-size:.95rem; font-weight:700; color:var(--color-text); background-image:none; }
-.remote-post-handle { font-size:.8rem; color:var(--community-muted); }
-.remote-post-date { font-size:.8rem; font-variant-numeric:tabular-nums; color:var(--community-muted); white-space:nowrap; background-image:none; }
-.remote-post-title { margin:.6rem 0 0; font-size:1.05rem; font-weight:700; line-height:1.4; }
-.remote-post-title a { color:var(--color-text); }
-.remote-post-content, .remote-post-excerpt { margin:.5rem 0 0; font-size:.9rem; line-height:1.65; }
-.remote-post-content :is(h3,h4,h5,h6) { margin:.8em 0 .4em; font-size:.95rem; }
-.remote-post-warning { margin-top:.5rem; }
-.remote-post-warning summary { cursor:pointer; font-size:.85rem; color:var(--color-accent-text); }
-.remote-post-media { display:grid; gap:.4rem; margin-top:.75rem; }
-.remote-post-media-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
-.remote-post-media a { background-image:none; }
-.remote-post-media img { display:block; width:100%; max-height:22rem; object-fit:cover; border:1px solid var(--community-border); border-radius:2px; }
-.remote-post-video { font-size:.85rem; }
-.remote-post-actions { display:flex; flex-wrap:wrap; align-items:center; gap:0 1rem; margin-top:.5rem; font-size:.85rem; }
-.remote-post-actions form { margin:0; }
-.remote-post-actions :is(a,button) { display:inline-flex; align-items:center; min-height:44px; padding:0; border:0; background:none; color:var(--community-muted); font:inherit; cursor:pointer; background-image:none; }
-.remote-post-actions :is(a,button):hover { color:var(--color-accent-text); }
-.remote-post-actions button[aria-pressed="true"] { color:var(--color-accent-text); font-weight:700; }
-.following-add, .following-list, .following-reply, .reply-conversation { margin-top:1.25rem; padding-top:.75rem; border-top:1px solid var(--community-border); }
-.following-page section > h2, .reply-page section > h2 { margin:0 0 .6rem; font-size:1rem; font-weight:700; }
-.following-add-row { display:flex; gap:.5rem; }
-.following-add-row input { flex:1 1 auto; min-width:0; min-height:44px; border-radius:2px; padding:.55rem; }
-.following-add-row button, .following-reply-form > button { flex:none; min-height:44px; padding:.5rem 1rem; border:1px solid var(--color-accent); border-radius:2px; background:transparent; color:inherit; font:inherit; cursor:pointer; }
-.following-add-row button:hover, .following-reply-form > button:hover { background:var(--color-accent); color:var(--color-bg); }
-.following-hint { margin:.4rem 0 0; font-size:.8rem; line-height:1.5; color:var(--community-muted); }
-.following-count { font-size:.8rem; font-weight:400; color:var(--community-muted); }
-.following-sources { margin:0; padding:0; list-style:none; }
-.following-sources > li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:.4rem .8rem; padding:.6rem 0; border-bottom:1px dotted var(--community-border); }
-.following-source-who { display:flex; flex-direction:column; min-width:0; }
-.following-source-name { font-size:.95rem; font-weight:600; }
-.following-source-meta { font-size:.8rem; line-height:1.5; color:var(--community-muted); }
-.following-state { color:var(--color-text); }
-.following-state-problem { color:var(--color-link-hover); }
-.following-source-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:end; gap:0 1rem; font-size:.85rem; }
-.following-source-actions form { margin:0; }
-.following-source-actions button, .reply-delete button { min-height:44px; padding:0; border:0; background:none; color:var(--color-accent-text); font:inherit; cursor:pointer; }
-@media (max-width:34rem) { .following-sources > li { grid-template-columns:auto minmax(0,1fr); } .following-source-actions { grid-column:2; justify-content:start; } }
+.following-reply, .reply-conversation { margin-top:1.25rem; padding-top:.75rem; border-top:1px solid var(--community-border); }
+.reply-page section > h2 { margin:0 0 .6rem; font-size:1rem; font-weight:700; }
+.following-reply-form > button { flex:none; min-height:44px; padding:.5rem 1rem; border:1px solid var(--color-accent); border-radius:2px; background:transparent; color:inherit; font:inherit; cursor:pointer; }
+.following-reply-form > button:hover { background:var(--color-accent); color:var(--color-bg); }
+.reply-delete button { min-height:44px; padding:0; border:0; background:none; color:var(--color-accent-text); font:inherit; cursor:pointer; }
 .following-reply-form { display:grid; gap:.4rem; }
 .following-reply-form > button { justify-self:start; }
 .following-reply-form textarea { width:100%; min-height:7rem; padding:.55rem; border:1px solid var(--color-control-border); border-radius:2px; background:var(--color-footer-bg); color:var(--color-text); font:inherit; line-height:1.5; resize:vertical; }
-.following-post-page .remote-post { margin-top:.75rem; }
-/* Discussion of a followed post: an answer sits under what it answers,
-   indented one step per level (at most four), the step marked by a rule. */
-.following-discussion { margin-top:1.25rem; padding-top:.75rem; border-top:1px solid var(--community-border); }
-.discussion-pending { margin-bottom:.5rem; }
-.discussion-list { margin:0; padding:0; list-style:none; }
-.discussion-entry { padding:.7rem 0; border-bottom:1px dotted var(--community-border); scroll-margin-top:1rem; }
-.discussion-entry:not([data-depth="1"]) { padding-left:.7rem; box-shadow:inset 2px 0 var(--community-border); }
-.discussion-entry[data-depth="2"] { margin-left:1rem; }
-.discussion-entry[data-depth="3"] { margin-left:2rem; }
-.discussion-entry[data-depth="4"] { margin-left:3rem; }
-.discussion-byline { display:grid; grid-template-columns:auto minmax(0, 1fr) auto; align-items:center; gap:.5rem; font-size:.85rem; }
-.discussion-avatar { width:1.75rem; height:1.75rem; border-radius:50%; object-fit:cover; }
-.discussion-who { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 .35rem; min-width:0; }
-.discussion-handle, .discussion-parent { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.discussion-author { font-weight:700; color:var(--color-text); }
-.discussion-handle, .discussion-parent, .discussion-date, .discussion-deleted { color:var(--community-muted); font-size:.8rem; }
-.discussion-date { white-space:nowrap; text-decoration:none; }
-.discussion-content { margin-top:.35rem; font-size:.9rem; }
-.discussion-deleted { margin:.35rem 0 0; }
-@media (max-width: 34rem) {
-  .discussion-entry[data-depth="2"] { margin-left:.5rem; }
-  .discussion-entry[data-depth="3"] { margin-left:1rem; }
-  .discussion-entry[data-depth="4"] { margin-left:1.5rem; }
-}
 .reply-byline { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .6rem; font-size:.85rem; color:var(--community-muted); }
 .reply-author { display:inline-flex; align-items:center; gap:.5rem; font-weight:700; color:var(--color-text); background-image:none; }
 .reply-avatar { width:2.25rem; height:2.25rem; border:1px solid var(--community-border); border-radius:2px; }
@@ -508,97 +320,21 @@
 .reply-delete { margin-top:.5rem; }
 .reply-conversation ol { margin:0; padding:0; list-style:none; }
 .reply-conversation-item { padding:.8rem 0; border-bottom:1px dotted var(--community-border); scroll-margin-top:1rem; }
-/* The fragment can select a top-level reply with no thread indent.
-   Give both reply views a gutter without moving the nested thread rule. */
-.discussion-entry:target, .reply-conversation-item:target {
+.reply-conversation-item:target {
   background:color-mix(in srgb, var(--color-accent) 8%, transparent);
   padding-inline: .8rem;
   border-radius: .4rem;
-}
-@media (max-width: 28rem) {
-  .discussion-byline { grid-template-columns: auto minmax(0, 1fr); row-gap: .1rem; }
-  .discussion-date { grid-column: 2; }
 }
 .reply-conversation-item .reply-content { margin-top:.4rem; font-size:.9rem; }
 .reply-item-actions { display:flex; gap:1rem; margin:.3rem 0 0; font-size:.85rem; }
 .reply-cancel { margin-left:.5rem; font-size:.85rem; font-weight:400; }
 .reply-sign-in { margin-top:1.25rem; font-size:.9rem; color:var(--community-muted); }
-:is(.following-page,.reply-page) :is(a,button,input,textarea):focus-visible { outline:2px solid var(--color-accent); outline-offset:3px; }
-/* Every page of the section spans the content column, like the reader
-   circle and the account page; sized by its content, the list of follows
-   came out narrower than the reading page beside it. */
-.following-page, .reply-page { box-sizing:border-box; width:100%; max-width:none; }
-.remote-post-excerpt a { color:var(--color-accent-text); }
-.following-source-actions a, .reply-quote a, .reply-item-actions a, .reply-sign-in a, .reply-cancel { color:var(--color-accent-text); }
+.reply-page :is(a,button,input,textarea):focus-visible { outline:2px solid var(--color-accent); outline-offset:3px; }
+.reply-page { box-sizing:border-box; width:100%; max-width:none; }
+.reply-quote a, .reply-item-actions a, .reply-sign-in a, .reply-cancel { color:var(--color-accent-text); }
 .reply-delete button { font-size:.85rem; color:var(--community-muted); }
 .reply-delete button:hover { color:var(--color-link-hover); }
-.following-join a, .following-empty a, .following-filter a { color:var(--color-accent-text); }
-/* Private messages: an unread count is a small figure in the accent
-   colour; a private post or reply is named in small muted words. */
 .following-unread { display:inline-flex; align-items:center; justify-content:center; min-width:1.3em; height:1.3em; margin-left:.3rem; padding:0 .3em; border-radius:999px; background:var(--color-accent); color:var(--color-bg); font-size:.7rem; font-weight:700; line-height:1; }
-.remote-post-audience, .discussion-private { font-size:.72rem; color:var(--community-muted); border:1px solid var(--community-border); border-radius:2px; padding:0 .3rem; white-space:nowrap; }
-.following-hint-private { color:var(--color-text); }
-.following-private-hint { margin-top:.75rem; }
-.private-context { margin:0 0 .4rem; font-size:.8rem; color:var(--community-muted); }
-.private-new { margin-right:.4rem; color:var(--color-accent-text); font-weight:700; }
-/* Writing a private message stays one line until opened: the messages are
-   the page. The toggle reads like the theme's other outlined buttons. */
-.private-compose { margin:1rem 0 .4rem; }
-.private-compose > summary { display:inline-flex; align-items:center; min-height:2.25rem; padding:.3rem .9rem; border:1px solid var(--color-accent); border-radius:2px; color:var(--color-accent-text); font-size:.9rem; cursor:pointer; list-style:none; }
-.private-compose > summary::-webkit-details-marker { display:none; }
-.private-compose > summary:hover { background:var(--color-accent); color:var(--color-bg); }
-.private-compose[open] > summary { margin-bottom:.8rem; }
-.private-compose-form > label { font-size:.85rem; font-weight:600; }
-.private-held { margin-left:.4rem; padding:0 .35rem; border:1px solid currentColor; border-radius:2px; color:var(--color-accent-text); font-weight:700; }
-/* Recipients of a private message: chips for those chosen, then a field
-   whose suggestions drop below it, over the rest of the form. */
-.recipient-picker { position: relative; }
-/* Messages are listed as conversations: who, the last thing said, how
-   many; one opens on its own page with all of it and a reply at its end. */
-.private-conversations { margin: 1rem 0 0; padding: 0; list-style: none; }
-.private-conversation { padding: .6rem 0; border-top: 1px solid var(--community-border, var(--color-border)); }
-.private-conversation:last-child { border-bottom: 1px solid var(--community-border, var(--color-border)); }
-.private-conversation-link { display: grid; gap: .2rem; padding: .2rem 0; color: inherit; text-decoration: none; background: none; }
-.private-conversation-link:hover .private-conversation-people { color: var(--color-accent-text); text-decoration: underline; }
-.private-conversation-top { display: flex; align-items: baseline; gap: .5rem; min-width: 0; }
-.private-conversation-people { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--color-text); }
-.private-conversation-top .private-new { flex: none; margin: 0; font-size: .85rem; }
-.private-conversation-date { flex: none; margin-left: auto; font-size: .85rem; color: var(--community-muted); }
-.private-conversation-last { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: .95rem; color: var(--color-text); overflow-wrap: anywhere; }
-.private-unread .private-conversation-last { font-weight: 600; }
-.private-conversation-meta { font-size: .85rem; color: var(--community-muted); }
-.private-conversation-meta > .private-held:first-child { margin-left: 0; }
-.private-conversation > .private-context { margin: .25rem 0 0; }
-.private-conversation-back { margin: .75rem 0 0; font-size: .85rem; }
-.private-conversation-title { margin: .5rem 0 0; font-size: 1.15rem; line-height: 1.4; }
-.private-conversation-messages { margin-top: 1rem; }
-/* With its script, the chips and the field are one box, as in a mail
-   client; the field takes the rest of the last line. */
-.recipient-picker.is-enhanced { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; min-height: 44px; padding: .25rem .35rem; border: 1px solid var(--color-control-border); border-radius: 2px; background: var(--color-footer-bg); cursor: text; }
-.recipient-picker.is-enhanced:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.recipient-picker.is-enhanced .recipient-chips { display: contents; }
-.recipient-picker.is-enhanced > input { flex: 1 1 9rem; width: auto; min-width: 9rem; min-height: 2rem; margin: 0; padding: 0 .25rem; border: 0; background: none; box-shadow: none; outline: none; }
-.recipient-picker.is-enhanced .recipient-suggestions { top: 100%; }
-.recipient-picker.is-enhanced .recipient-chip { min-height: 1.85rem; }
-.recipient-chips { display: flex; flex-wrap: wrap; gap: .375rem; margin: 0 0 .375rem; padding: 0; list-style: none; }
-.recipient-chip { display: inline-flex; align-items: center; gap: .3rem; max-width: 100%; min-height: 2rem; padding: .125rem .25rem .125rem .4rem; border: 1px solid var(--color-control-border); border-radius: 999px; background: var(--color-footer-bg); color: var(--color-text); font-size: .85rem; }
-.recipient-chip img { flex: none; border-radius: 50%; }
-.recipient-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recipient-chip button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.6rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--community-muted); font-size: 1rem; line-height: 1; cursor: pointer; }
-.recipient-chip button:hover { color: var(--color-text); background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
-.recipient-suggestions { position: absolute; z-index: 20; left: 0; right: 0; margin: .25rem 0 0; padding: .25rem 0; list-style: none; border: 1px solid var(--color-control-border); border-radius: 2px; background: var(--color-bg); box-shadow: 0 6px 18px rgba(0, 0, 0, .14); max-height: 18rem; overflow-y: auto; }
-.recipient-suggestions li { display: flex; align-items: center; gap: .5rem; min-height: 44px; padding: .3rem .6rem; cursor: pointer; }
-.recipient-suggestions li[aria-selected="true"], .recipient-suggestions li:hover { background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
-.recipient-suggestions img { flex: none; border-radius: 50%; }
-.recipient-option-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
-.recipient-option-who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text); font-size: .9rem; }
-.recipient-option-who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--community-muted); font-size: .85rem; }
-.private-mode { display: grid; gap: .3rem; margin: .25rem 0; padding: 0; border: 0; }
-.private-mode[hidden] { display: none; }
-.private-mode legend { margin-bottom: .2rem; padding: 0; font-size: .85rem; font-weight: 600; color: var(--color-text); }
-.private-mode label { display: flex; align-items: flex-start; gap: .45rem; font-size: .85rem; font-weight: 400; color: var(--color-text); cursor: pointer; }
-.private-mode input { flex: none; width: auto; min-height: 0; margin-top: .2rem; accent-color: var(--color-accent); }
-.private-failed { margin: 0; font-size: .85rem; font-weight: 600; color: var(--color-accent-text); }
 
 /* Short posts share one ballot on lists and article pages. */
 .topic-poll { --poll-accent: var(--color-accent-text); margin: 1rem 0; font-size: .95rem; line-height: 1.5; text-align: left; scroll-margin-top: 5rem; }
@@ -614,11 +350,17 @@
 .topic-poll-status button { font: inherit; color: var(--poll-accent); border: 1px solid; border-radius: .4rem; background: transparent; padding: .45rem 1.2rem; cursor: pointer; }
 .topic-poll-status button:hover { background: color-mix(in srgb, var(--poll-accent) 10%, transparent); }
 
-/* Poll options share the account page with full-width profile inputs. */
-#username-hint code, #reader-poll { overflow-wrap: anywhere; }
-#reader-poll form { display: grid; gap: .6rem; min-width: 0; }
-#reader-poll button { justify-self: start; }
-#reader-poll fieldset { min-width: 0; margin: .5rem 0 0; padding: .8rem; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
-#reader-poll .remote-poll label { display: flex; gap: .5rem; align-items: center; padding: .45rem 0; }
-#reader-poll .remote-poll input[name="choice"] { margin: 0; padding: 0; width: 1rem; height: 1rem; min-height: 0; flex: none; }
-#reader-poll .remote-poll button { margin-top: .6rem; }
+[data-author-markdown] a.mention { overflow-wrap: anywhere; }
+.quoted-post {
+  margin: 1em auto; max-width: 46rem; box-sizing: border-box; padding: .8em 1em;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: .7em; overflow-wrap: anywhere; font-size: .92em; line-height: 1.6;
+}
+.quote-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25em 1em; }
+[data-author-markdown] a.mention, .quoted-post .quote-source a {
+  color: var(--color-accent-text); text-decoration: underline; text-underline-offset: .16em;
+}
+.quote-source a:last-child { margin-inline-start: auto; white-space: nowrap; font-size: .92em; }
+.quoted-post strong, .quoted-post summary { display: block; margin-top: .3em; }
+.quoted-post summary { display: list-item; cursor: pointer; }
+.quoted-post p { margin: .3em 0 0; }

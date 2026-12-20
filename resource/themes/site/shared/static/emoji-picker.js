@@ -79,18 +79,12 @@
         }
     }
     fields.forEach(field => {
-        // Both toolbars omit their button for an empty catalog. Only the
-        // inline quote form still needs a standalone button.
+        // The quote and reply editors can coexist. Bind each field to its own
+        // toolbar so the picker stays above the input and respects an empty catalog.
         const tools = field.parentElement.querySelector('.comment-markdown-tools, .status-tools');
-        const trigger = tools ? tools.querySelector('.emoji-trigger') : document.createElement('button');
+        const trigger = tools?.querySelector('.emoji-trigger');
         if (!trigger) return;
-        if (!tools) {
-            trigger.type = 'button';
-            trigger.className = 'emoji-trigger';
-            trigger.textContent = '☺ ' + labels.picker;
-            trigger.setAttribute('aria-haspopup', 'dialog');
-            field.after(trigger);
-        }
+        if (tools.closest('.post-quote')) tools.hidden = false;
         trigger.onclick = () => {
             const { selectionStart, selectionEnd } = field;
             open(code => {

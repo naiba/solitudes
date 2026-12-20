@@ -34,14 +34,7 @@
         "black": false
       }
     ],
-    "indie.topmenus": [
-      {
-        "name": "About",
-        "link": "/about",
-        "icon": "",
-        "black": false
-      }
-    ],
+    "indie.topmenus": [],
     "indie.footermenus": [
       {
         "name": "Feeds",

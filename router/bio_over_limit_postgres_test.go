@@ -37,7 +37,7 @@ func TestPostgresProfileBioLimitAppliesToEverySave(t *testing.T) {
 	}
 	app := profilePagesTestRouter(t, db)
 	app.Use(auth, csrfGuard)
-	app.Get("/account", requireAccount, accountPage)
+	app.Get("/account/profile", requireAccount, accountProfilePage)
 	app.Post("/account/profile", requireAccount, updateAccountProfile)
 	app.Get("/admin/users/{id}", requireAdmin, adminUserDetail)
 	app.Post("/admin/users/{id}/profile", requireAdmin, adminUpdateUserProfile)
@@ -58,7 +58,7 @@ func TestPostgresProfileBioLimitAppliesToEverySave(t *testing.T) {
 		}
 		return account
 	}
-	if status, body := send(http.MethodGet, "/account", "member-session", nil); status != http.StatusOK || !strings.Contains(body, "account-profile-bio-over-limit") {
+	if status, body := send(http.MethodGet, "/account/profile", "member-session", nil); status != http.StatusOK || !strings.Contains(body, "account-profile-bio-over-limit") {
 		t.Fatalf("the member's form does not ask to shorten the bio: %d", status)
 	}
 	if status, _ := send(http.MethodPost, "/account/profile", "member-session", url.Values{"nickname": {"Renamed"}, "bio": {long}, "directory_visible": {"on"}}); status != http.StatusBadRequest {

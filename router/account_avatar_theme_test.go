@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/md5"
 	"fmt"
+	"maps"
 	"testing"
 
 	"github.com/PuerkitoBio/goquery"
@@ -14,12 +15,18 @@ import (
 
 func TestAccountAvatarThemeConsistency(t *testing.T) {
 	t.Chdir("..")
-	previous := translator.Trans
-	t.Cleanup(func() { translator.Trans = previous })
+	previous, previousAdmin := translator.Trans, translator.AdminTrans
+	t.Cleanup(func() { translator.Trans, translator.AdminTrans = previous, previousAdmin })
 	for _, theme := range []string{"cactus", "folio", "indie"} {
 		translator.Reload(theme, "default")
 		tr, _ := translator.Trans.GetTranslator("en")
 		engine := html.New("resource/themes/site/"+theme+"/templates", ".html")
+		personal := html.New("resource/themes/admin/default/templates", ".html")
+		setFuncMap(personal)
+		if err := personal.Load(); err != nil {
+			t.Fatal(err)
+		}
+		adminTr, _ := translator.AdminTrans.GetTranslator("en")
 		setFuncMap(engine)
 		if err := engine.Load(); err != nil {
 			t.Fatal(err)
@@ -30,10 +37,17 @@ func TestAccountAvatarThemeConsistency(t *testing.T) {
 			guest := &model.Comment{ID: "guest-comment", Nickname: "Guest", Email: "guest@example.test", Article: comment.Article}
 			missingAccount := &model.Comment{ID: "unloaded-account-comment", AccountID: &account.ID, Nickname: "Old nickname", Email: account.Email, Article: comment.Article}
 			data := viewData{"Tr": &translator.Translator{Translator: tr, Trans: tr}, "tr": &translator.Translator{Translator: tr, Trans: tr}, "Conf": &model.Config{}, "Theme": viewData{}, "Account": account, "comments": []*model.Comment{comment}, "Data": viewData{"profile": account, "profile_form": profileDraftOf(account), "page": 1, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}, "passkeys_navigation": pageNavigation{}}}
-			for view, selector := range map[string]string{"site/account": ".account-summary img", "site/user_profile": ".public-profile-avatar", "site/comments_entry": "[data-testid=comment-entry] img"} {
+			for view, selector := range map[string]string{"admin/account": ".account-summary img", "site/user_profile": ".public-profile-avatar", "site/comments_entry": "[data-testid=comment-entry] img"} {
 				t.Run(theme+"/"+nickname+"/"+view, func(t *testing.T) {
 					var output bytes.Buffer
-					if err := engine.Render(&output, view, data); err != nil {
+					viewEngine := engine
+					viewValues := data
+					if view == "admin/account" {
+						viewEngine = personal
+						viewValues = maps.Clone(data)
+						viewValues["Personal"], viewValues["Path"], viewValues["Tr"] = true, "/account", &translator.Translator{Translator: adminTr, Trans: adminTr}
+					}
+					if err := viewEngine.Render(&output, view, viewValues); err != nil {
 						t.Fatal(err)
 					}
 					doc, err := goquery.NewDocumentFromReader(&output)

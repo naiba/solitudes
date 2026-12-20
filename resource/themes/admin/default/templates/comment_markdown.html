@@ -1,0 +1,41 @@
+{{define "admin/comment_markdown_tools"}}
+<div class="comment-markdown-tools">
+    <div class="comment-toolbar" role="group" aria-label="{{.Tr.T "comment_format_toolbar"}}" hidden>
+        {{if hasPickerEmojis}}<button type="button" class="emoji-trigger" aria-haspopup="dialog">{{.Tr.T "emoji_picker"}}</button>{{end}}
+        <button type="button" data-format="bold">{{.Tr.T "comment_format_bold"}}</button>
+        <button type="button" data-format="quote">{{.Tr.T "comment_format_quote"}}</button>
+        <button type="button" data-format="link" aria-haspopup="dialog">{{.Tr.T "comment_format_link"}}</button>
+        <button type="button" aria-controls="comment-extra-formats" aria-expanded="false">{{.Tr.T "comment_format_more"}}</button>
+        <button type="button" class="comment-preview-toggle" data-testid="comment-preview-toggle" aria-controls="comment-preview" aria-expanded="false"
+            data-hide="{{.Tr.T "comment_preview_hide"}}" data-empty="{{.Tr.T "comment_preview_empty"}}" data-failed="{{.Tr.T "comment_preview_failed"}}">{{.Tr.T "comment_preview"}}</button>
+    </div>
+    <div id="comment-extra-formats" role="group" aria-label="{{.Tr.T "comment_format_more"}}" hidden>
+        <button type="button" data-format="italic">{{.Tr.T "comment_format_italic"}}</button>
+        <button type="button" data-format="strike">{{.Tr.T "comment_format_strike"}}</button>
+        <button type="button" data-format="unordered">{{.Tr.T "comment_format_unordered"}}</button>
+        <button type="button" data-format="ordered">{{.Tr.T "comment_format_ordered"}}</button>
+        <button type="button" data-format="code">{{.Tr.T "comment_format_code"}}</button>
+        <button type="button" data-format="block">{{.Tr.T "comment_format_block"}}</button>
+        <button type="button" data-format="image" aria-haspopup="dialog">{{.Tr.T "comment_format_image"}}</button>
+    </div>
+    {{/* Some comment boxes are already inside a form. Mount the dialog outside
+         that form so Enter inserts a link without posting the comment. */}}
+    <template>
+        <dialog class="comment-link" aria-labelledby="comment-link-title">
+            <form method="dialog">
+                <strong id="comment-link-title"></strong>
+                <label><span data-link="{{.Tr.T "comment_format_link_text"}}" data-image="{{.Tr.T "comment_format_image_alt"}}"></span><input type="text"></label>
+                <label>{{.Tr.T "comment_format_url"}}<input type="url" required placeholder="https://" data-error="{{.Tr.T "comment_format_url_error"}}"></label>
+                <div><button type="button">{{.Tr.T "cancel"}}</button><button type="submit">{{.Tr.T "comment_format_insert"}}</button></div>
+            </form>
+        </dialog>
+    </template>
+</div>
+<script type="module" src="/static/site/shared/comment-toolbar.js"></script>
+{{end}}
+
+{{/* Keep feedback outside the frame so it cannot separate the toolbar and input. */}}
+{{define "admin/comment_preview"}}
+<div class="comment-format-error" role="alert" hidden>{{.Tr.T "comment_format_limit"}}</div>
+<div class="comment-preview comment-markdown" id="comment-preview" data-testid="comment-preview" aria-live="polite" hidden></div>
+{{end}}

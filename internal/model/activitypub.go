@@ -51,6 +51,8 @@ type RemoteActor struct {
 	// Followers is the actor's followers collection: a post addressed to it
 	// is followers-only.
 	Followers string
+	// Quote policies may separately allow people followed by this actor.
+	Following string
 	FetchedAt time.Time
 }
 

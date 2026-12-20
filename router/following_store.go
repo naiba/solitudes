@@ -93,6 +93,7 @@ func readRemotePost(object activitypub.Object, author *model.RemoteActor) (*mode
 		InReplyTo: activitypub.ID(object["inReplyTo"]), Visibility: audienceOf(object, author), PublishedAt: time.Now()}
 	post.Emojis, post.AuthorEmojis = emojiTags(object), author.Emojis
 	post.Poll = encodePoll(object)
+	post.QuotePolicy = remoteQuotePolicy(object, author)
 	if !object.IsPublic() {
 		post.AudienceUpdatedAt = post.RemoteUpdatedAt
 		post.Addressees, post.BatchAddressees = remoteAddressees(object, author)
@@ -826,7 +827,7 @@ func remotePostChanges(object activitypub.Object, stored, post *model.RemotePost
 		key, column string
 		value       any
 	}{
-		{"content", "content", post.Content}, {"summary", "summary", post.Summary}, {"name", "title", post.Title},
+		{"interactionPolicy", "quote_policy", post.QuotePolicy}, {"content", "content", post.Content}, {"summary", "summary", post.Summary}, {"name", "title", post.Title},
 		{"tag", "emojis", post.Emojis}, {"attachment", "attachments", post.Attachments}, {"sensitive", "sensitive", post.Sensitive}, {"url", "url", post.URL},
 	} {
 		if _, ok := object[field.key]; !ok {
@@ -1273,7 +1274,7 @@ func withdrawLockedPost(tx *gorm.DB, stored model.RemotePost, record moderationR
 			return err
 		}
 	}
-	if cause != remoteWithdrawal && stored.Kind == model.FollowKindFediverse {
+	if stored.Kind == model.FollowKindFediverse {
 		// Removing the local original also retires any approved quotes and
 		// in-flight requests, just as a signed remote Delete does.
 		work := &outgoingWork{}
@@ -1283,6 +1284,8 @@ func withdrawLockedPost(tx *gorm.DB, stored model.RemotePost, record moderationR
 		if err := work.storeIn(tx); err != nil {
 			return err
 		}
+	}
+	if cause != remoteWithdrawal && stored.Kind == model.FollowKindFediverse {
 		if err := withdrawPostReactions(tx, &stored, ""); err != nil {
 			return err
 		}

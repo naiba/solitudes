@@ -50,15 +50,19 @@ type Article struct {
 	// Tags is declared with the name PostgreSQL reports for the type: as
 	// "varchar(255)[]" it never matched, and every start altered the column
 	// and rebuilt its GIN index under an exclusive lock on articles.
-	Tags           pq.StringArray    `gorm:"index:idx_articles_tags_gin,type:gin;type:character varying(255)[]" validate:"-" form:"-"`
-	ReadNum        uint              `gorm:"default:0;"`
-	CommentNum     uint              `gorm:"default:0;"`
-	Version        uint              `gorm:"default:1;"`
-	BookRefer      *string           `form:"book_refer" validate:"omitempty,uuid4" gorm:"type:uuid;index;default:NULL"`
-	Visibility     ArticleVisibility `form:"visibility" gorm:"type:varchar(16);not null;default:public;index"`
-	TopicPoll      *Poll             `gorm:"serializer:json;type:jsonb" form:"-" json:"-"`
-	Pinned         bool              `gorm:"not null;default:false" form:"-"`
-	DisableComment bool              `form:"disable_comment"`
+	Tags       pq.StringArray    `gorm:"index:idx_articles_tags_gin,type:gin;type:character varying(255)[]" validate:"-" form:"-"`
+	ReadNum    uint              `gorm:"default:0;"`
+	CommentNum uint              `gorm:"default:0;"`
+	Version    uint              `gorm:"default:1;"`
+	BookRefer  *string           `form:"book_refer" validate:"omitempty,uuid4" gorm:"type:uuid;index;default:NULL"`
+	Visibility ArticleVisibility `form:"visibility" gorm:"type:varchar(16);not null;default:public;index"`
+	// A numeric title can be handwritten, even when it matches the slug.
+	// Only the publisher knows whether it generated both values.
+	GeneratedNoteTitle bool `gorm:"not null;default:false" form:"-" json:"-"`
+	OutgoingQuote      `gorm:"embedded;embeddedPrefix:outgoing_" form:"-" json:"-"`
+	TopicPoll          *Poll `gorm:"serializer:json;type:jsonb" form:"-" json:"-"`
+	Pinned             bool  `gorm:"not null;default:false" form:"-"`
+	DisableComment     bool  `form:"disable_comment"`
 	// FederationGeneration counts the times the article left the public.
 	// Leaving it, the article and its comments are deleted on other
 	// servers, and Mastodon keeps a tombstone for each deleted object id:
@@ -68,6 +72,9 @@ type Article struct {
 	// Verified public handles for this revision. Serving or retrying an
 	// object must never perform discovery or silently change its audience.
 	FederationMentions map[string]string `gorm:"serializer:json;type:jsonb" form:"-" json:"-"`
+	// Display URLs for this request only. FederationMentions retains the
+	// actor IDs used for delivery even when a profile URL changes.
+	MentionProfiles map[string]string `gorm:"-" form:"-" json:"-"`
 	// Pending discovery belongs to this publication. A replacement save or
 	// deletion cancels it without leaving an independent job behind.
 	MentionRetries       []ArticleMentionRetry `gorm:"serializer:json;type:jsonb" form:"-" json:"-"`

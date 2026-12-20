@@ -79,7 +79,7 @@ func TestPostgresAMemberProfileNotSavedComesBackWithTheDraft(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			site := newFollowingTestSite(t, theme)
 			migrateProfilePageTables(t, site.db)
-			site.pages.Get("/account", requireAccount, accountPage)
+			site.pages.Get("/account/profile", requireAccount, accountProfilePage)
 			site.pages.Post("/account/profile", requireAccount, updateAccountProfile)
 			taken := "taken_name"
 			if err := site.db.Create(&model.Account{Email: "other@example.test", Nickname: "Other", Username: &taken}).Error; err != nil {

@@ -189,6 +189,9 @@ func TestPostgresAdminRuntimeHealth(t *testing.T) {
 	if status != 200 || !strings.Contains(body, "health-history") || !strings.Contains(body, "health-database") || !strings.Contains(body, "/refresh") || !strings.Contains(body, "runtime-health") || !strings.Contains(body, "news.example") || strings.Contains(body, "feed-secret") {
 		t.Fatalf("missing or unsafe operational status: http %d", status)
 	}
+	if !strings.Contains(body, `<section class="wf-card runtime-health"`) || strings.Contains(body, `id="topicContent"`) || strings.Count(body, `href="/admin/topic"`) != 1 || !strings.Contains(body, `data-testid="admin-nav-topic"`) || strings.Contains(body, `data-testid="dashboard-quick-topic"`) {
+		t.Error("dashboard must show service health immediately and link to a separate quick post editor")
+	}
 	if status, body, _ := s.page(t, "GET", "/admin", "reader-session", nil); status != 403 || strings.Contains(body, "news.example") {
 		t.Fatal("non-admin saw private diagnostics", status)
 	}
@@ -273,6 +276,11 @@ func TestPostgresDeferredMentionPublicationState(t *testing.T) {
 			if status := save(articleForm(post, model.VisibilityPublic, "Topic")); status != 200 {
 				t.Fatal(status)
 			}
+			s.pages.Get("/{slug}", article)
+			pending := mentionTestSection(t, s, articlePathOf(&post), "", "#article-body")
+			if !strings.Contains(pending.Text(), handle) || pending.Find("a").Length() != 0 {
+				t.Fatal("a pending mention must stay visible as plain text")
+			}
 			var job, stale model.Article
 			for _, copy := range []*model.Article{&job, &stale} {
 				if err := s.db.Take(copy, "id=?", post.ID).Error; err != nil || copy.MentionNextAttemptAt == nil {
@@ -348,6 +356,11 @@ func TestPostgresDeferredMentionPublicationState(t *testing.T) {
 			if state == "success" {
 				if named != 1 || updated < 1 || after.FederationMentions[handle] != remote.actor("bob") || after.MentionFailures != 0 {
 					t.Errorf("delivery copies %d to Bob and %d to followers, saved %v", named, updated, after.FederationMentions)
+				}
+				body := mentionTestSection(t, s, articlePathOf(&post), "", "#article-body")
+				link := body.Find("a.mention")
+				if link.Text() != handle || link.AttrOr("href", "") != remote.server.URL+"/@bob" {
+					t.Error("successful discovery did not link the published short post")
 				}
 			} else if named != 0 || updated != 0 || len(after.FederationMentions) > 0 || state == "withdraw" && after.Visibility != model.VisibilityPrivate || state == "missing" && after.MentionFailures != 1 {
 				t.Errorf("stale or missing terminal state %d, %d, %v, %d", named, updated, after.Visibility, after.MentionFailures)

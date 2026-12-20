@@ -531,12 +531,12 @@ func renderPrivatePage(writer http.ResponseWriter, httpRequest *http.Request, ac
 	data["max_recipients"] = maxMessageRecipients
 	tr := followingTr(httpRequest)
 	if !isFederated(account) {
-		return followingRender(writer, httpRequest, "site/following_private", tr.T("following_private_title"), data)
+		return followingRender(writer, httpRequest, "admin/following_private", tr.T("following_private_title"), data)
 	}
 	if err := listConversations(writer, httpRequest, account, data); err != nil {
 		return err
 	}
-	return followingRender(writer, httpRequest, "site/following_private", tr.T("following_private_title"), data)
+	return followingRender(writer, httpRequest, "admin/following_private", tr.T("following_private_title"), data)
 }
 
 func removedMessageKey(member, object string) string { return "recipient:" + member + ":" + object }

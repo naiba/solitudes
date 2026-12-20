@@ -25,18 +25,17 @@ func TestSearchFragmentDropsMarkdownSyntaxAndKeepsHighlights(t *testing.T) {
 }
 
 // The highlighter cuts a fragment wherever its window falls, often inside a
-// link or an image. What is left of the syntax is not prose: a result read
-// "…dcode-app) 做各种事情" and ended "支持阴历。![Screenshot20260220at092357…".
+// link or an image. Keep the surrounding text and any highlighted words.
 func TestSearchFragmentDropsMarkdownCutAtItsEdges(t *testing.T) {
 	for name, tc := range map[string]struct{ fragment, want string }{
-		"the tail of a link target at the start":   {"…dcode-app) 做各种事情，<mark>AI</mark> 时代", "…做各种事情，<mark>AI</mark> 时代"},
-		"the tail of an image target at the start": {"…26dc.png) 链接 <mark>AI</mark> 用 Go", "…链接 <mark>AI</mark> 用 Go"},
-		"an image cut inside its label":            {"支持阴历。![Screenshot20260220at092357…", "支持阴历。…"},
+		"the tail of a link target at the start":   {"…garden-guide) 记录四季，<mark>春天</mark> 播种", "…记录四季，<mark>春天</mark> 播种"},
+		"the tail of an image target at the start": {"…leaf.png) 链接 <mark>植物</mark> 图鉴", "…链接 <mark>植物</mark> 图鉴"},
+		"an image cut inside its label":            {"花期很短。![GardenPhoto20000101…", "花期很短。…"},
 		"a link cut inside its target":             {"read <mark>the</mark> [field guide](https://example.com/gui…", "read <mark>the</mark> field guide…"},
 		"a link cut inside its label":              {"<mark>read</mark> the [field gui…", "<mark>read</mark> the field gui…"},
 		"each fragment has its own edges":          {"…a.png) one <mark>hit</mark>\n…b.png) two ![sho…", "…one <mark>hit</mark>\n…two …"},
 		"a closing bracket in prose is kept":       {"…(see chapter 3) for the <mark>proof</mark>", "…(see chapter 3) for the <mark>proof</mark>"},
-		"a word cut at the start is kept":          {"…i（一个第三方的 <mark>agent</mark> web ui）来使用", "…i（一个第三方的 <mark>agent</mark> web ui）来使用"},
+		"a word cut at the start is kept":          {"…e（常见的 <mark>flower</mark> 名称）在这里", "…e（常见的 <mark>flower</mark> 名称）在这里"},
 		"an index in prose is kept":                {"…the value of items[0] is <mark>nil</mark>…", "…the value of items[0] is <mark>nil</mark>…"},
 		"an option letter at the very start":       {"a) the first <mark>option</mark>", "a) the first <mark>option</mark>"},
 		"a cut image whose target was reached":     {"之后的事情 ![流程图](/upload/flow-cha…", "之后的事情 …"},

@@ -1,0 +1,33 @@
+{{define "admin/account_profile"}}
+{{template "admin/header" .}}
+<div id="main-content" class="account-center account-settings profile-settings">
+  {{template "admin/account_heading" (dict "title" (.Tr.T "edit_account_profile") "Tr" .Tr "Account" .Account "Conf" .Conf "Data" .Data "PersonalFederated" .PersonalFederated)}}
+  {{if .Data.profile_updated}}<p role="status">{{.Tr.T "profile_updated"}}</p>{{end}}
+  {{template "admin/delivery_problems" (dict "problems" .Data.delivery_problems "tr" .Tr)}}
+    <section class="account-card" id="account-profile"><h2>{{.Tr.T "public_profile"}}</h2>
+      <p id="profile-privacy">{{if .Account.Role.CanPublish}}{{.Tr.T "profile_privacy_hint_author"}}{{else}}{{.Tr.T "profile_privacy_hint"}}{{end}}</p>
+      <form action="/account/profile" method="post" data-testid="account-profile-form"><input type="hidden" name="profile_version" value="{{.Data.profile_form.Version}}">{{/* A save that failed shows the form again holding what was written, with why (see showProfileDraft). */}}{{with .Data.profile_notice}}<p class="profile-save-error" role="alert" data-testid="account-profile-error">{{$.Tr.T .}}</p>{{end}}
+        <label for="profile-nickname">{{.Tr.T "nickname"}}</label><input id="profile-nickname" name="nickname" autocomplete="nickname" data-testid="account-profile-nickname" value="{{.Data.profile_form.Nickname}}" maxlength="80" required aria-describedby="profile-nickname-hint">
+        <p class="circle-privacy" id="profile-nickname-hint">{{if .Account.Role.CanPublish}}{{.Tr.T "profile_nickname_hint_author"}}{{else}}{{.Tr.T "profile_nickname_hint"}}{{end}}</p>
+        {{if .Account.Role.CanPublish}}
+        <label for="profile-username">{{.Tr.T "username"}}</label><input id="profile-username" name="username" value="{{.Data.profile_form.Username}}" maxlength="30" pattern="[a-z0-9_]{1,30}" autocapitalize="none" autocomplete="username" spellcheck="false" aria-describedby="username-hint" data-testid="account-profile-username">
+        <p class="circle-privacy" id="username-hint">{{.Tr.T "username_hint_author"}}{{if .Account.Username}} <code>@{{derefString .Account.Username}}@{{.Conf.Site.Domain}}</code>{{end}}</p>
+        {{else if .Account.Username}}
+        <p id="username-hint"><strong>{{.Tr.T "username"}}</strong> <code>@{{derefString .Account.Username}}{{if .Data.reader_actor}}@{{.Conf.Site.Domain}}{{end}}</code></p>
+        <p class="circle-privacy">{{.Tr.T "username_hint"}}{{if .Data.reader_actor}} {{.Tr.T "reader_reply_notice"}}{{end}}</p>
+        {{end}}
+        <label for="profile-bio">{{.Tr.T "profile_bio"}}</label><textarea id="profile-bio" name="bio" data-testid="account-profile-bio" maxlength="5000" rows="8" aria-describedby="profile-bio-hint profile-privacy">{{.Data.profile_form.Bio}}</textarea>
+        <p class="circle-privacy" id="profile-bio-hint">{{if .Account.Role.CanPublish}}{{.Tr.T "profile_bio_hint_author"}}{{else}}{{.Tr.T "profile_bio_hint"}}{{end}}</p>
+        {{if .Data.profile_form.BioOverLimit}}<p class="profile-save-error" role="status" data-testid="account-profile-bio-over-limit">{{.Tr.T "profile_bio_over_limit" (printf "%d" .Data.profile_form.BioRunes)}}</p>{{end}}
+        {{template "admin/delivery_bio_warning" (dict "problems" .Data.delivery_problems "tr" .Tr)}}
+        <label for="profile-links">{{.Tr.T "profile_links"}}</label><textarea id="profile-links" name="links" data-testid="account-profile-links" rows="3" placeholder="https://" aria-describedby="links-hint">{{.Data.profile_form.Links}}</textarea>
+        <p class="circle-privacy" id="links-hint">{{if .Account.Role.CanPublish}}{{.Tr.T "profile_links_hint_author"}}{{else}}{{.Tr.T "profile_links_hint"}}{{end}}</p>
+        {{if .Account.Role.CanPublish}}<p class="circle-privacy" id="federation-privacy" data-testid="account-federation-publisher">{{.Tr.T "federation_publisher_note"}}</p>{{end}}
+        <label class="circle-preference" for="directory-visible"><input id="directory-visible" name="directory_visible" type="checkbox" value="on" aria-describedby="directory-privacy" data-testid="account-directory-listed" {{if .Data.profile_form.DirectoryVisible}}checked{{end}}> {{.Tr.T "directory_visible_label"}}</label>
+        <p class="circle-privacy" id="directory-privacy">{{.Tr.T "reader_circle_privacy"}} <a href="/readers/">{{.Tr.T "reader_circle"}}</a></p>
+        <button type="submit" data-testid="account-profile-save">{{.Tr.T "save_profile"}}</button>
+      </form>
+    </section>
+</div>
+{{template "admin/footer" .}}
+{{end}}

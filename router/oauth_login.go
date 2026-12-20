@@ -34,6 +34,7 @@ const loginProviderTimeout = 25 * time.Second
 var errLoginProviderUnavailable = newHTTPError(http.StatusServiceUnavailable, "sign-in provider temporarily unavailable")
 
 type upstreamIdentity struct {
+	Login    string
 	Subject  string
 	Email    string
 	Name     string
@@ -189,10 +190,23 @@ func oauthCallback(writer http.ResponseWriter, httpRequest *http.Request) error 
 			return err
 		}
 	}
+	if attempt.AccountID != nil && attempt.ReturnTo == "" {
+		return redirectResponse(writer, httpRequest, "/account/security", http.StatusFound)
+	}
 	if attempt.ReturnTo != "" {
 		return redirectResponse(writer, httpRequest, attempt.ReturnTo, http.StatusFound)
 	}
 	return redirectResponse(writer, httpRequest, "/account", http.StatusFound)
+}
+
+// Reveal at most the endpoints, without disclosing the length or the
+// entire identifier for one- or two-character logins.
+func maskedLogin(value string) string {
+	chars := []rune(strings.TrimSpace(value))
+	if len(chars) < 3 {
+		return "•••"
+	}
+	return string(chars[0]) + "•••" + string(chars[len(chars)-1])
 }
 
 func findOrLinkExternalIdentity(attempt *model.OAuthAttempt, identity upstreamIdentity, loggedIn *model.Account) (*model.Account, error) {
@@ -204,6 +218,16 @@ func findOrLinkExternalIdentity(attempt *model.OAuthAttempt, identity upstreamId
 	if attempt.AccountID != nil && (loggedIn == nil || loggedIn.ID != *attempt.AccountID) {
 		return nil, newHTTPError(http.StatusForbidden)
 	}
+	// Keep only a display hint from the verified login. A display name
+	// is not a login and can describe an unrelated person.
+	local, _, _ := strings.Cut(email, "@")
+	hint := maskedLogin(local)
+	if attempt.Provider == "github" {
+		hint = ""
+		if identity.Login != "" {
+			hint = maskedLogin(identity.Login)
+		}
+	}
 	var account model.Account
 	err = solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
 		var linked model.ExternalIdentity
@@ -212,7 +236,13 @@ func findOrLinkExternalIdentity(attempt *model.OAuthAttempt, identity upstreamId
 			if attempt.AccountID != nil && linked.AccountID != *attempt.AccountID {
 				return newHTTPError(http.StatusConflict)
 			}
-			return tx.Take(&account, "id = ? AND disabled_at IS NULL AND email_verified_at IS NOT NULL", linked.AccountID).Error
+			if err := tx.Take(&account, "id = ? AND disabled_at IS NULL AND email_verified_at IS NOT NULL", linked.AccountID).Error; err != nil {
+				return err
+			}
+			if hint != "" && hint != linked.LoginHint {
+				return tx.Model(&linked).UpdateColumn("login_hint", hint).Error
+			}
+			return nil
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
@@ -258,7 +288,7 @@ func findOrLinkExternalIdentity(attempt *model.OAuthAttempt, identity upstreamId
 		if err != nil {
 			return err
 		}
-		return tx.Create(&model.ExternalIdentity{ID: id, AccountID: account.ID, Provider: attempt.Provider, Subject: identity.Subject}).Error
+		return tx.Create(&model.ExternalIdentity{ID: id, AccountID: account.ID, Provider: attempt.Provider, Subject: identity.Subject, LoginHint: hint}).Error
 	})
 	if err != nil {
 		return nil, err
@@ -313,7 +343,7 @@ func exchangeUpstreamIdentity(ctx context.Context, provider, code, verifier, non
 		if err := oauthGetJSON(ctx, client, "https://openidconnect.googleapis.com/v1/userinfo", token.AccessToken, &user); err != nil {
 			return upstreamIdentity{}, err
 		}
-		return upstreamIdentity{user.Sub, user.Email, user.Name, user.EmailVerified}, nil
+		return upstreamIdentity{Subject: user.Sub, Email: user.Email, Name: user.Name, Verified: user.EmailVerified}, nil
 	}
 	var user struct {
 		ID    int64  `json:"id"`
@@ -337,7 +367,7 @@ func exchangeUpstreamIdentity(ctx context.Context, provider, code, verifier, non
 			if name == "" {
 				name = user.Login
 			}
-			return upstreamIdentity{strconv.FormatInt(user.ID, 10), e.Email, name, true}, nil
+			return upstreamIdentity{Subject: strconv.FormatInt(user.ID, 10), Email: e.Email, Name: name, Verified: true, Login: user.Login}, nil
 		}
 	}
 	return upstreamIdentity{}, errors.New("GitHub has no verified primary email")

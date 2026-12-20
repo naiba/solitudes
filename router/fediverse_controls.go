@@ -414,6 +414,18 @@ func applyFediverseBlock(block *model.FediverseBlock) error {
 			}
 		}
 	}
+	// Existing outbound quotes must not recover when a block is lifted.
+	var sources []string
+	if err := db.Raw("SELECT quote_author FROM federated_statuses WHERE quote_author<>'' AND NOT rejected UNION SELECT outgoing_quote_author FROM articles WHERE outgoing_quote_author<>'' AND NOT outgoing_rejected").Scan(&sources).Error; err != nil {
+		return err
+	}
+	for _, actor := range sources {
+		if blocks.actor(actor) {
+			if err := revokeQuotes(actor, ""); err != nil {
+				return err
+			}
+		}
+	}
 	return removeBlockedFollows(blocks)
 }
 
@@ -546,6 +558,9 @@ func (r *deliveryRefusals) refuses(delivery *model.FediverseDelivery) (bool, err
 		}
 		return g.AccountID != delivery.AccountID || r.blocks.actor(g.Actor) || !sameHost(g.Actor, delivery.Inbox) || activitypub.ID(activity["result"]) != quoteStamp(g.ID), nil
 	}
+	if activity.Type() == "QuoteRequest" {
+		return r.refuseQuoteRequest(delivery, activity)
+	}
 	if delivery.Activity == "Vote" {
 		return r.refuseVote(delivery, activity)
 	}
@@ -570,6 +585,14 @@ func (r *deliveryRefusals) refuses(delivery *model.FediverseDelivery) (bool, err
 	// A queued broadcast is no longer authorized by an ended follow.
 	// Withdrawals still need to reach former followers.
 	named := deliveryAddressees(activity)
+	// A silent quote recipient is absent from the public cc list.
+	// allowQueuedDelivery has already checked the current article and
+	// removed former recipients before the POST.
+	if strings.HasPrefix(delivery.ObjectID, articleObjectID("")) && activitypub.ID(activity.Embedded("object")["quote"]) != "" {
+		for _, id := range delivery.NamedRecipients {
+			named[id] = true
+		}
+	}
 	owner := broadcastOwner(activity, delivery.AccountID)
 	followers := named[actorID(owner)+"/followers"] && (activity.Type() == "Create" || activity.Type() == "Update" || activity.Type() == "Announce" || activity.Type() == "Move" || activity.Type() == "Add" || activity.Type() == "Remove")
 	// Profile broadcasts name Public only. Suspension notices still go out.

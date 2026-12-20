@@ -6,8 +6,9 @@
 {{/* Fediverse replies carry their own label; they used to read as guests. */}}
     <div class="topic-entry" data-testid="topic-entry" data-topic-slug="{{.article.Slug}}">
         <div class="sl-topic" data-testid="topic-bubble">
-        <div data-testid="topic-content" data-author-markdown>{{if .article.IsBook}}<i class="fa-solid fa-book"></i> {{end}}{{if not .article.Public}}<i class="fa-solid fa-shield-dog"></i> {{end}}{{(md .article.ID .article.Content)|localEmojiHTML}}</div>
+        <div data-testid="topic-content" data-author-markdown>{{if .article.IsBook}}<i class="fa-solid fa-book"></i> {{end}}{{if not .article.Public}}<i class="fa-solid fa-shield-dog"></i> {{end}}{{(md .article.ID .article.Content)|mentionLinks .article.MentionProfiles|localEmojiHTML}}</div>
         {{template "site/topic_poll" .}}
+        {{if and .article.Quote .article.Public}}{{template "site/quoted_post" (dict "quote" .article.OutgoingQuote "Queries" .Queries "tr" .tr)}}{{end}}
         {{if $comments}}
         <ul class="topic-comments-preview" role="list" data-testid="topic-comments">
             {{range $comments}}

@@ -9,18 +9,19 @@ import (
 // publicComment contains only publicly displayable fields. Never fetch comment
 // emails, IP addresses, or private-article content for the homepage.
 type publicComment struct {
-	ID           string
-	AccountID    string
-	Username     *string
-	Nickname     string
-	Role         string
-	Content      string
-	Markdown     bool
-	Source       string
-	RemoteEmojis string
-	ArticleSlug  string
-	ArticleTitle string
-	CreatedAt    time.Time
+	ID                 string
+	AccountID          string
+	Username           *string
+	Nickname           string
+	Role               string
+	Content            string
+	Markdown           bool
+	Source             string
+	RemoteEmojis       string
+	ArticleSlug        string
+	ArticleTitle       string
+	GeneratedNoteTitle bool
+	CreatedAt          time.Time
 }
 
 func recentPublicComments(db *gorm.DB, limit int) ([]publicComment, error) {
@@ -35,7 +36,7 @@ func recentPublicComments(db *gorm.DB, limit int) ([]publicComment, error) {
 		            WHEN a.id IS NOT NULL THEN a.role::text
 		            ELSE 'guest' END AS role,
 		       c.content, c.markdown, c.source, c.remote_emojis,
-		       article.slug AS article_slug, article.title AS article_title,
+		       article.slug AS article_slug, article.title AS article_title, article.generated_note_title,
 		       c.created_at
 		FROM comments AS c
 		JOIN articles AS article ON article.id = c.article_id

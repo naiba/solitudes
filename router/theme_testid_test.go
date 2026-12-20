@@ -13,34 +13,38 @@ import (
 func TestThemeInteractionSelectors(t *testing.T) {
 	contracts := map[string]map[string][]string{
 		"admin": {
-			"index.html":               {"topic-publish-content", "topic-publish-submit"},
-			"access_editor.html":       {"access-dialog", "access-level", "access-content", "access-insert"},
-			"header.html":              {"admin-nav-publish", "admin-nav-content-menu", "admin-nav-identity-menu", "admin-nav-providers"},
-			"login_providers.html":     {"provider-settings-form", "provider-github-id", "provider-github-secret", "provider-google-id", "provider-google-secret", "provider-oidc-issuer", "provider-oidc-id", "provider-oidc-secret", "provider-settings-save"},
-			"publish.html":             {"publish-title", "publish-slug", "publish-tags", "publish-template", "publish-content", "publish-visibility", "publish-submit"},
-			"users.html":               {"user-role-form", "user-role-select", "user-role-save"},
-			"oidc_clients.html":        {"oidc-client-form", "oidc-client-name", "oidc-client-description", "oidc-client-homepage", "oidc-client-redirects", "oidc-client-public", "oidc-client-submit", "oidc-rotate-keys"},
-			"client_detail.html":       {"oidc-client-edit-form", "oidc-client-edit-save", "client-audit-link", "client-login-count", "client-login-users"},
-			"audit.html":               {"audit-filter-form", "audit-event", "audit-request-filter"},
-			"oidc_client_created.html": {"oidc-created-id", "oidc-created-back"},
-			"articles.html":            {"article-edit", "article-delete"},
-		},
-		"site": {
 			"account_authorizations.html":      {"authorization-row", "authorization-revoke", "authorization-revoked", "authorizations-empty"},
-			"index.html":                       {"reader-circle-home", "reader-circle-more", "home-recent-comments", "home-recent-comment", "home-comment-link"},
-			"login.html":                       {"site-auth-page", "auth-login-form", "auth-email", "auth-password", "auth-captcha", "auth-submit", "auth-register-link"},
-			"register.html":                    {"site-auth-page", "register-form", "register-email", "register-nickname", "register-password", "register-captcha", "register-submit", "resend-form", "resend-email", "resend-captcha", "resend-submit"},
-			"consent.html":                     {"site-auth-page", "oidc-consent-form", "oidc-consent-allow", "oidc-consent-deny"},
-			"oidc_application.html":            {"oidc-application-info", "oidc-application-name", "oidc-application-description", "oidc-application-owner", "oidc-application-homepage"},
-			"account.html":                     {"account-summary", "account-role", "account-workspace", "account-manage-articles", "account-compose", "account-admin-dashboard", "account-directory-listed", "account-password-form", "account-current-password", "account-new-password", "account-password-submit", "account-profile-form", "account-profile-nickname", "account-profile-bio", "account-profile-save", "account-public-profile", "account-passkey-add", "account-oidc-clients", "account-logout"},
+			"account.html":                     {"personal-dashboard", "account-summary", "account-role", "account-workspace", "account-manage-articles", "account-compose", "account-topic", "account-public-profile", "account-logout", "timeline-preview"},
+			"account_profile.html":             {"account-directory-listed", "account-profile-form", "account-profile-nickname", "account-profile-bio", "account-profile-save"},
+			"account_security.html":            {"account-password-form", "account-current-password", "account-new-password", "account-password-submit", "account-passkey-add", "account-oidc-clients", "identity-hint"},
 			"account_oidc_clients.html":        {"oidc-client-form", "oidc-client-name", "oidc-client-description", "oidc-client-homepage", "oidc-client-redirects", "oidc-client-public", "oidc-client-submit", "oidc-client-edit-form", "oidc-client-edit-save"},
 			"account_oidc_client_created.html": {"oidc-created-id", "oidc-created-back"},
-			"search.html":                      {"site-search-input", "site-search-submit"},
-			"article.html":                     {"site-article", "article-author-link", "article-edit-link", "comment-form", "comment-content", "comment-sign-in", "comment-register", "comment-submit"},
-			"page.html":                        {"site-page", "page-edit-link", "page-dates", "page-created-at", "page-updated-at", "comment-form", "comment-content", "comment-sign-in", "comment-register", "comment-submit"},
-			"article_list_entry.html":          {"article-author-link", "comment-author-link", "topic-entry", "topic-bubble", "topic-content", "topic-byline", "topic-comments", "topic-comment", "topic-comment-link"},
-			"comments_entry.html":              {"comment-reply", "comment-author-link", "comment-role", "comment-plain"},
-			"user_profile.html":                {"public-profile", "public-profile-bio", "public-profile-article", "public-profile-comment", "public-profile-comment-article", "profile-reader-circle", "profile-edit-link"},
+			"personal_navigation.html":         {"personal-navigation"},
+			"index.html":                       {"runtime-health"},
+			"topic.html":                       {"topic-publish-content", "topic-publish-submit"},
+			"access_editor.html":               {"access-dialog", "access-level", "access-content", "access-insert"},
+			"header.html":                      {"admin-nav-publish", "admin-nav-topic", "admin-nav-content-menu", "admin-nav-identity-menu", "admin-nav-providers", "account-admin-dashboard"},
+			"login_providers.html":             {"provider-settings-form", "provider-github-id", "provider-github-secret", "provider-google-id", "provider-google-secret", "provider-oidc-issuer", "provider-oidc-id", "provider-oidc-secret", "provider-settings-save"},
+			"publish.html":                     {"publish-title", "publish-slug", "publish-tags", "publish-template", "publish-content", "publish-visibility", "publish-submit"},
+			"users.html":                       {"user-role-form", "user-role-select", "user-role-save"},
+			"oidc_clients.html":                {"oidc-client-form", "oidc-client-name", "oidc-client-description", "oidc-client-homepage", "oidc-client-redirects", "oidc-client-public", "oidc-client-submit", "oidc-rotate-keys"},
+			"client_detail.html":               {"oidc-client-edit-form", "oidc-client-edit-save", "client-audit-link", "client-login-count", "client-login-users"},
+			"audit.html":                       {"audit-filter-form", "audit-event", "audit-request-filter"},
+			"oidc_client_created.html":         {"oidc-created-id", "oidc-created-back"},
+			"articles.html":                    {"article-edit", "article-delete"},
+		},
+		"site": {
+			"index.html":              {"reader-circle-home", "reader-circle-more", "home-recent-comments", "home-recent-comment", "home-comment-link"},
+			"login.html":              {"site-auth-page", "auth-login-form", "auth-email", "auth-password", "auth-captcha", "auth-submit", "auth-register-link"},
+			"register.html":           {"site-auth-page", "register-form", "register-email", "register-nickname", "register-password", "register-captcha", "register-submit", "resend-form", "resend-email", "resend-captcha", "resend-submit"},
+			"consent.html":            {"site-auth-page", "oidc-consent-form", "oidc-consent-allow", "oidc-consent-deny"},
+			"oidc_application.html":   {"oidc-application-info", "oidc-application-name", "oidc-application-description", "oidc-application-owner", "oidc-application-homepage"},
+			"search.html":             {"site-search-input", "site-search-submit"},
+			"article.html":            {"site-article", "article-author-link", "article-edit-link", "comment-form", "comment-content", "comment-sign-in", "comment-register", "comment-submit"},
+			"page.html":               {"site-page", "page-edit-link", "page-dates", "page-created-at", "page-updated-at", "comment-form", "comment-content", "comment-sign-in", "comment-register", "comment-submit"},
+			"article_list_entry.html": {"article-author-link", "comment-author-link", "topic-entry", "topic-bubble", "topic-content", "topic-byline", "topic-comments", "topic-comment", "topic-comment-link"},
+			"comments_entry.html":     {"comment-reply", "comment-author-link", "comment-role", "comment-plain"},
+			"user_profile.html":       {"public-profile", "public-profile-bio", "public-profile-article", "public-profile-comment", "public-profile-comment-article", "profile-reader-circle", "profile-edit-link"},
 		},
 	}
 	for kind, themes := range map[string][]string{"admin": {"default"}, "site": {"cactus", "folio", "indie"}} {
@@ -118,22 +122,21 @@ func TestSiteAccountNavigationContract(t *testing.T) {
 }
 
 func TestSiteDestructiveConfirmationStartsDisabled(t *testing.T) {
-	for _, theme := range []string{"cactus", "folio", "indie"} {
-		for file, selector := range map[string]string{"account_authorizations.html": "authorization-revoke", "account_oidc_clients.html": "oidc-client-delete"} {
-			t.Run(theme+"/"+selector, func(t *testing.T) {
-				content, err := os.ReadFile(filepath.Join("..", "resource", "themes", "site", theme, "templates", file))
-				if err != nil {
-					t.Fatal(err)
-				}
-				buttons := regexp.MustCompile(`<button\b[^>]*data-testid="`+selector+`"[^>]*>`).FindAllString(string(content), -1)
-				if len(buttons) != 1 || !regexp.MustCompile(`\sdisabled(?:\s|>|=)`).MatchString(buttons[0]) {
-					t.Fatalf("destructive confirmation must start disabled before account.js binds: %v", buttons)
-				}
-				script := regexp.MustCompile(`<script\b[^>]*src="/static/site/` + theme + `/js/account\.js\?[^>]+>`).FindString(string(content))
-				if script == "" || strings.Contains(script, " defer") || strings.Index(string(content), script) > strings.Index(string(content), `{{template "site/footer"`) {
-					t.Fatal("confirmation binding must run before optional footer scripts")
-				}
-			})
-		}
+
+	for file, selector := range map[string]string{"account_authorizations.html": "authorization-revoke", "account_oidc_clients.html": "oidc-client-delete"} {
+		t.Run(selector, func(t *testing.T) {
+			content, err := os.ReadFile(filepath.Join("..", "resource", "themes", "admin", "default", "templates", file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			buttons := regexp.MustCompile(`<button\b[^>]*data-testid="`+selector+`"[^>]*>`).FindAllString(string(content), -1)
+			if len(buttons) != 1 || !regexp.MustCompile(`\sdisabled(?:\s|>|=)`).MatchString(buttons[0]) {
+				t.Fatalf("destructive confirmation must start disabled before account.js binds: %v", buttons)
+			}
+			script := regexp.MustCompile(`<script\b[^>]*src="/static/admin/default/account\.js\?[^>]+>`).FindString(string(content))
+			if script == "" || strings.Contains(script, " defer") || strings.Index(string(content), script) > strings.Index(string(content), `{{template "admin/footer"`) {
+				t.Fatal("confirmation binding must run before optional footer scripts")
+			}
+		})
 	}
 }

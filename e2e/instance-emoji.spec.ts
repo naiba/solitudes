@@ -159,7 +159,7 @@ if (theme === 'indie') {
     await login(page, 'author');
     await page.setViewportSize({width: 390, height: 844});
     for (const [url, count] of [['/admin/users', 2], ['/admin/audit', 2], ['/admin/oidc/clients', 1],
-      ['/admin/publish', 6], ['/admin', 2], ['/admin/emojis?category=all', 1]] as const) {
+      ['/admin/publish', 6], ['/admin/topic', 2], ['/admin/emojis?category=all', 1]] as const) {
       expect((await page.goto(url))?.status()).toBe(200);
       const selects = page.locator('main select');
       expect(await selects.count(), url).toBeGreaterThanOrEqual(count);
@@ -238,7 +238,7 @@ for (const profile of profiles) for (const color of colors) {
       }
       await page.locator('.emoji-entry:visible').first().scrollIntoViewIfNeeded();
       await capture('management-list');
-      for (const [url, name] of [['/admin', 'topic'], ['/admin/publish', 'publish']] as const) {
+      for (const [url, name] of [['/admin/topic', 'topic'], ['/admin/publish', 'publish']] as const) {
         await visit(url);
         await page.waitForFunction(() => typeof vditor !== 'undefined' && !!vditor.vditor?.lute);
         if (name === 'publish') {
@@ -252,8 +252,7 @@ for (const profile of profiles) for (const color of colors) {
         expect(await page.evaluate(() => vditor.getValue().trim())).toBe(name === 'publish' ? 'Hello :blobfoxwave:world' : ':blobfoxwave:');
       }
     }
-    await visit('/following/library');
-    await page.locator('#compose summary').click();
+    await visit('/account/statuses');
     await choose('#compose .emoji-trigger', 'status');
     await expect(page.locator('#compose textarea[name=body]')).toHaveValue(':blobfoxwave:');
     await expect(page.locator('#compose input[name=icon]')).toHaveCount(0);
@@ -347,6 +346,16 @@ for (const profile of profiles) for (const color of colors) {
     await checkToolbar('reply-tools', '回复', null);
     await visit('/following/posts/' + process.env.E2E_EMOJI_POST);
     await checkToolbar('discussion', '回复', 'following-reply-hint');
+    // Quote text and a reply coexist on this page. Each picker must edit only its own field.
+    const quote = '.remote-post .post-quote';
+    await page.locator(quote + ' summary').first().click();
+    await choose(quote + '[open] .emoji-trigger', 'quote-picker');
+    await expect(page.locator(quote + '[open] textarea')).toHaveValue(':blobfoxwave:');
+    expect(await page.locator(quote + '[open] .emoji-trigger').evaluate(button =>
+      button.getBoundingClientRect().bottom <= button.closest('form')!.querySelector('textarea')!.getBoundingClientRect().top
+    )).toBe(true);
+    await expect(field).not.toHaveValue(':blobfoxwave:');
+    await page.locator(quote + '[open] summary').click();
     await select('段落一\n段落二', 1, 6);
     await action('quote').click();
     await expect(field).toHaveValue('> 段落一\n> 段落二');

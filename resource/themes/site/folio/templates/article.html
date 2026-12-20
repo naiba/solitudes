@@ -74,7 +74,7 @@
                 <span class="meta-separator">·</span>
                 <span><i class="fa-regular fa-eye"></i> <span class="read-count">{{.Data.article.ReadNum}}</span>{{if .Data.article.CommentNum}} · <i class="fa-regular fa-comment-dots"></i> {{.Data.article.CommentNum}}{{end}}</span>
                 {{end}}
-                {{if and .Login (or .Account.Role.IsAdmin (eq .Account.ID .Data.article.Author.ID))}}<a href="/admin/publish?id={{.Data.article.ID}}" class="edit-link" data-testid="article-edit-link">{{.Tr.T "edit_post"}}</a>{{end}}
+                {{if and .Login (or .Account.Role.IsAdmin (eq .Account.ID .Data.article.Author.ID))}}<a href="{{if .Account.Role.IsAdmin}}/admin{{else}}/account{{end}}/publish?id={{.Data.article.ID}}" class="edit-link" data-testid="article-edit-link">{{.Tr.T "edit_post"}}</a>{{end}}
             </div>
             {{template "site/share_button" .}}
             </div>
@@ -113,11 +113,12 @@
             {{with .Data.article_blocks}}
                 {{range .}}{{if .Poll}}{{template "site/topic_poll" (dict "article" .Poll "tr" $.Tr "reference" .)}}{{else}}{{.HTML|localEmojiHTML}}{{end}}{{end}}
             {{else}}
-                {{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|localEmojiHTML}}
+                {{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|mentionLinks .Data.article.MentionProfiles|localEmojiHTML}}
             {{end}}
 
         </div>
         {{if .Data.article.TopicPoll}}<div class="folio-narrow">{{template "site/topic_poll" (dict "article" .Data.article "Queries" .Queries "tr" .Tr)}}</div>{{end}}
+        {{if .Data.article.Quote}}{{template "site/quoted_post" (dict "quote" .Data.article.OutgoingQuote "Queries" .Queries "tr" .Tr)}}{{end}}
 
         {{/* The contributor's note a journal prints under a piece. */}}
         {{if .Data.article.Author.ID}}
@@ -351,3 +352,18 @@
 </script>
 {{template "site/footer" .}}
 {{end}}
+
+{{define "site/quoted_post"}}
+<aside class="quoted-post" aria-label="{{.tr.T "quote_original"}}">
+  {{if .quote.AwaitingApproval}}{{.tr.T "status_waiting"}}
+  {{else}}{{with .Queries.QuotedPost .quote}}
+    <div class="quote-source">
+      {{if or .Post.AuthorHandle .Post.AuthorName}}<a href="{{externalLink .Post.AuthorURL}}" rel="nofollow noopener noreferrer" target="_blank">{{or .Post.AuthorHandle .Post.AuthorName}}</a>{{end}}
+      <a href="{{externalLink (or .Post.URL .Post.ObjectID)}}" rel="nofollow noopener noreferrer" target="_blank">{{$.tr.T "quote_original"}} <span aria-hidden="true">↗</span></a>
+    </div>
+    {{if or .Post.Summary .Post.Sensitive}}<details><summary>{{or .Post.Summary ($.tr.T "following_sensitive")}}</summary>{{template "site/quote_excerpt" .}}</details>
+    {{else}}{{template "site/quote_excerpt" .}}{{end}}
+  {{else}}{{.tr.T "status_declined"}}{{end}}{{end}}
+</aside>
+{{end}}
+{{define "site/quote_excerpt"}}{{if .Post.Title}}<strong>{{.Post.Title}}</strong>{{end}}{{if .Text}}<p>{{.Text}}</p>{{end}}{{end}}

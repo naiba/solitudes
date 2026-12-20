@@ -11,13 +11,14 @@ type ArticleHistory struct {
 	EditorID  *string `gorm:"type:uuid;index"`
 	// EditorID is the actor archiving this revision; UpdatedByID identifies
 	// the last editor of the archived content, which may be a different person.
-	UpdatedByID *string `gorm:"type:uuid"`
-	Article     Article
-	Version     uint   `gorm:"not null;uniqueIndex:idx_article_history_version,priority:2"`
-	Title       string `gorm:"type:text"`
-	Content     string `gorm:"type:text"`
-	CreatedAt   time.Time
-	UpdatedAt   time.Time `gorm:"autoUpdateTime:false"`
+	UpdatedByID        *string `gorm:"type:uuid"`
+	Article            Article
+	Version            uint   `gorm:"not null;uniqueIndex:idx_article_history_version,priority:2"`
+	Title              string `gorm:"type:text"`
+	GeneratedNoteTitle bool   `gorm:"not null;default:false" json:"-"`
+	Content            string `gorm:"type:text"`
+	CreatedAt          time.Time
+	UpdatedAt          time.Time `gorm:"autoUpdateTime:false"`
 }
 
 // GetIndexID get index data id

@@ -259,10 +259,15 @@ func uploadStaticHandler(writer http.ResponseWriter, httpRequest *http.Request) 
 	return sendStream(writer, httpRequest, file, int(info.Size()))
 }
 
-// isExternalLink 判断是否为外部链接
-// isAdminPath 判断请求是否为后台路径
-func isAdminPath(path string) bool {
-	return strings.HasPrefix(path, "/admin/")
+// These paths select the layout and translation catalog only. Authorization
+// belongs to each route group, including the two sets of publishing routes.
+func isPersonalPath(path string) bool {
+	return path == "/account" || strings.HasPrefix(path, "/account/") ||
+		path == "/following" || strings.HasPrefix(path, "/following/") || path == "/authorize_interaction"
+}
+
+func isWorkspacePath(path string) bool {
+	return path == "/admin" || strings.HasPrefix(path, "/admin/") || isPersonalPath(path)
 }
 
 func isExternalLink(urlStr string) bool {
@@ -519,8 +524,10 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		// Following other sites: a member's reading page, what they follow,
 		// one post with its reply form, and the public page of a reply.
 		site.Get("/authorize_interaction", serveEndpoint(requireActivityPub, requireAccount, authorizeInteraction))
-		site.Get("/following/library", serveEndpoint(requireAccount, readerLibrary))
-		site.Post("/following/library", serveEndpoint(requireAccount, updateLibrary))
+		site.Get(savedPostsPath, serveEndpoint(requireAccount, savedPostsPage))
+		site.Get(followedTagsPath, serveEndpoint(requireAccount, followedTagsPage))
+		site.Get(libraryPath, serveEndpoint(requireAccount, readerLibrary))
+		site.Post(libraryPath, serveEndpoint(requireAccount, updateLibrary))
 		site.Get("/following/library/export", serveEndpoint(requireAccount, exportSources))
 		site.Post("/following/library/import", serveEndpoint(requireAccount, importSources))
 		site.Get("/following", serveEndpoint(requireAccount, followingTimeline))
@@ -571,6 +578,10 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Post("/resend-verification", serveEndpoint(resendVerification))
 		site.Get("/verify-email", serveEndpoint(verifyEmailHandler))
 		site.Get("/account", serveEndpoint(requireAccount, accountPage))
+		site.Get("/account/profile", serveEndpoint(requireAccount, accountProfilePage))
+		site.Get("/account/security", serveEndpoint(requireAccount, accountSecurityPage))
+		site.Get(accountStatusesPath, serveEndpoint(requireAccount, accountStatusesPage))
+		site.Get(interactionSettingsPath, serveEndpoint(requireAccount, interactionSettingsPage))
 		site.Post("/account/poll", serveEndpoint(requireAccount, openReaderPoll))
 		site.Post("/account/profile", serveEndpoint(requireAccount, updateAccountProfile))
 		site.Post("/account/password", serveEndpoint(requireAccount, changeAccountPassword))
@@ -597,86 +608,83 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		for _, path := range []string{"/admin/login", "/admin/register", "/admin/verify-email", "/admin/resend-verification"} {
 			site.Handle(path, serveEndpoint(page404))
 		}
+		site.Group(func(personal chi.Router) {
+			personal.Use(before(requireAccount), before(requirePublishRole))
+			registerPublishingRoutes(personal, "/account")
+			personal.Post("/account/batch/{kind:articles}", serveEndpoint(batchHandler))
+		})
 		site.Route("/admin", func(admin chi.Router) {
-			admin.Use(before(loginRequired))
-			admin.Get("/", serveEndpoint(requireAdmin, manager))
-			admin.Post("/feeds/{id}/refresh", serveEndpoint(requireAdmin, refreshFeed))
-			admin.Get("/users", serveEndpoint(requireAdmin, usersPage))
-			admin.Get("/users/{id}", serveEndpoint(requireAdmin, adminUserDetail))
-			admin.Get("/audit", serveEndpoint(requireAdmin, auditPage))
-			admin.Post("/users/{id}/nickname", serveEndpoint(requireAdmin, updateUserNickname))
-			admin.Post("/users/{id}/profile", serveEndpoint(requireAdmin, adminUpdateUserProfile))
-			admin.Post("/users/{id}/clear-profile", serveEndpoint(requireAdmin, adminClearUserProfile))
-			admin.Post("/users/{id}/pending-email", serveEndpoint(requireAdmin, adminPendingEmail))
-			admin.Post("/users/{id}/disable", serveEndpoint(requireAdmin, disableUser))
-			admin.Post("/users/{id}/role", serveEndpoint(requireAdmin, setUserRole))
-			admin.Get("/auth/providers", serveEndpoint(requireAdmin, loginProvidersPage))
-			admin.Post("/auth/providers", serveEndpoint(requireAdmin, saveLoginProviders))
-			admin.Get("/oidc/clients", serveEndpoint(requireAdmin, oidcClientsPage))
-			admin.Get("/oidc/clients/{id}", serveEndpoint(requireAdmin, adminClientDetail))
-			admin.Post("/oidc/clients", serveEndpoint(requireAdmin, createOIDCClient))
-			admin.Post("/oidc/clients/{id}/metadata", serveEndpoint(requireAdmin, updateOIDCClient))
-			admin.Post("/oidc/clients/{id}/disable", serveEndpoint(requireAdmin, disableOIDCClient))
-			admin.Post("/oidc/clients/{id}/delete", serveEndpoint(requireAdmin, deleteOIDCClient))
-			admin.Post("/oidc/keys/rotate", serveEndpoint(requireAdmin, rotateOIDCKeys))
-			admin.Get("/publish", serveEndpoint(publish))
-			admin.Post("/publish", serveEndpoint(publishHandler))
-			admin.Post("/publish/check", serveEndpoint(requirePublishRole, checkArticleLinks))
-			admin.Post("/rebuild-full-text-search", serveEndpoint(requireAdmin, rebuildFullTextSearch))
-			admin.Post("/upload", serveEndpoint(upload))
-			admin.Post("/fetch", serveEndpoint(requireAdmin, fetch))
-			admin.Get("/comments", serveEndpoint(requireAdmin, comments))
-			admin.Get("/webmentions", serveEndpoint(requireAdmin, webmentionsPage))
-			admin.Get("/webmentions/outgoing", serveEndpoint(requireAdmin, outgoingWebmentionsPage))
-			admin.Post("/webmentions/outgoing/{id}/resend", serveEndpoint(requireAdmin, resendOutgoingWebmention))
-			admin.Delete("/webmentions/outgoing/{id}", serveEndpoint(requireAdmin, deleteOutgoingWebmention))
-			admin.Get("/fediverse", serveEndpoint(requireAdmin, func(writer http.ResponseWriter, httpRequest *http.Request) error {
+			admin.Use(before(requireAccount), before(requireAdmin))
+			registerPublishingRoutes(admin, "")
+			admin.Get("/", serveEndpoint(manager))
+			admin.Post("/feeds/{id}/refresh", serveEndpoint(refreshFeed))
+			admin.Get("/users", serveEndpoint(usersPage))
+			admin.Get("/users/{id}", serveEndpoint(adminUserDetail))
+			admin.Get("/audit", serveEndpoint(auditPage))
+			admin.Post("/users/{id}/nickname", serveEndpoint(updateUserNickname))
+			admin.Post("/users/{id}/profile", serveEndpoint(adminUpdateUserProfile))
+			admin.Post("/users/{id}/clear-profile", serveEndpoint(adminClearUserProfile))
+			admin.Post("/users/{id}/pending-email", serveEndpoint(adminPendingEmail))
+			admin.Post("/users/{id}/disable", serveEndpoint(disableUser))
+			admin.Post("/users/{id}/role", serveEndpoint(setUserRole))
+			admin.Get("/auth/providers", serveEndpoint(loginProvidersPage))
+			admin.Post("/auth/providers", serveEndpoint(saveLoginProviders))
+			admin.Get("/oidc/clients", serveEndpoint(oidcClientsPage))
+			admin.Get("/oidc/clients/{id}", serveEndpoint(adminClientDetail))
+			admin.Post("/oidc/clients", serveEndpoint(createOIDCClient))
+			admin.Post("/oidc/clients/{id}/metadata", serveEndpoint(updateOIDCClient))
+			admin.Post("/oidc/clients/{id}/disable", serveEndpoint(disableOIDCClient))
+			admin.Post("/oidc/clients/{id}/delete", serveEndpoint(deleteOIDCClient))
+			admin.Post("/oidc/keys/rotate", serveEndpoint(rotateOIDCKeys))
+			admin.Post("/rebuild-full-text-search", serveEndpoint(rebuildFullTextSearch))
+			admin.Post("/fetch", serveEndpoint(fetch))
+			admin.Get("/comments", serveEndpoint(comments))
+			admin.Get("/webmentions", serveEndpoint(webmentionsPage))
+			admin.Get("/webmentions/outgoing", serveEndpoint(outgoingWebmentionsPage))
+			admin.Post("/webmentions/outgoing/{id}/resend", serveEndpoint(resendOutgoingWebmention))
+			admin.Delete("/webmentions/outgoing/{id}", serveEndpoint(deleteOutgoingWebmention))
+			admin.Get("/fediverse", serveEndpoint(func(writer http.ResponseWriter, httpRequest *http.Request) error {
 				return redirectResponse(writer, httpRequest, "/admin/fediverse/followers", http.StatusFound)
 			}))
-			admin.Get("/fediverse/followers", serveEndpoint(requireAdmin, fediverseFollowersPage))
-			admin.Post("/fediverse/followers/remove", serveEndpoint(requireAdmin, removeFediverseFollower))
-			admin.Get("/fediverse/deliveries", serveEndpoint(requireAdmin, fediverseDeliveriesPage))
-			admin.Post("/fediverse/deliveries/failed/retry", serveEndpoint(requireAdmin, retryDeliveries))
-			admin.Delete("/fediverse/deliveries/failed", serveEndpoint(requireAdmin, discardDeliveries))
-			admin.Post("/fediverse/deliveries/{id}/retry", serveEndpoint(requireAdmin, retryDeliveries))
-			admin.Delete("/fediverse/deliveries/{id}", serveEndpoint(requireAdmin, discardDeliveries))
-			admin.Get("/fediverse/blocks", serveEndpoint(requireAdmin, fediverseBlocksPage))
-			admin.Post("/fediverse/blocks", serveEndpoint(requireAdmin, createFediverseBlock))
-			admin.Delete("/fediverse/blocks/{id}", serveEndpoint(requireAdmin, deleteFediverseBlock))
-			admin.Get("/fediverse/following", serveEndpoint(requireAdmin, fediverseFollowingPage))
-			admin.Post("/fediverse/following/{id}/remove", serveEndpoint(requireAdmin, removeMemberFollowHandler))
-			admin.Get("/fediverse/posts", serveEndpoint(requireAdmin, remotePostsPage))
-			admin.Post("/fediverse/posts/purge", serveEndpoint(requireAdmin, purgeRemotePosts))
-			admin.Post("/fediverse/posts/{id}/delete", serveEndpoint(requireAdmin, deleteRemotePostHandler))
-			admin.Post("/users/{id}/following/clear", serveEndpoint(requireAdmin, clearMemberFollows))
-			admin.Post("/webmentions/{id}/{action}", serveEndpoint(requireAdmin, moderateWebmention))
-			admin.Delete("/webmentions/{id}", serveEndpoint(requireAdmin, deleteWebmention))
-			admin.Delete("/comments", serveEndpoint(requireAdmin, deleteComment))
-			admin.Post("/report-spam", serveEndpoint(requireAdmin, reportSpam))
-			admin.Post("/restore-spam", serveEndpoint(requireAdmin, restoreSpam))
-			admin.Get("/articles", serveEndpoint(manageArticle))
-			admin.Delete("/articles", serveEndpoint(deleteArticle))
-			admin.Get("/emojis", serveEndpoint(requireAdmin, manageEmojis))
-			admin.Post("/emojis", serveEndpoint(requireAdmin, saveEmoji))
-			admin.Get("/emojis/{id}", serveEndpoint(requireAdmin, emojiPreview))
-			admin.Get("/media", serveEndpoint(requireAdmin, media))
-			admin.Get("/image-cache", serveEndpoint(requireAdmin, imageCachePage))
-			admin.Get("/image-cache/{name}/raw", serveEndpoint(requireAdmin, imageCachePreview))
-			admin.Post("/image-cache/{name}/{action}", serveEndpoint(requireAdmin, moderateImageCache))
-			admin.Delete("/media", serveEndpoint(requireAdmin, mediaHandler))
-			admin.Get("/settings", serveEndpoint(requireAdmin, settings))
-			admin.Post("/settings", serveEndpoint(requireAdmin, settingsHandler))
-			admin.Post("/settings/egress-test", serveEndpoint(requireAdmin, testEgressProxy))
-			admin.Get("/redirects", serveEndpoint(requireAdmin, redirectManagement))
+			admin.Get("/fediverse/followers", serveEndpoint(fediverseFollowersPage))
+			admin.Post("/fediverse/followers/remove", serveEndpoint(removeFediverseFollower))
+			admin.Get("/fediverse/deliveries", serveEndpoint(fediverseDeliveriesPage))
+			admin.Post("/fediverse/deliveries/failed/retry", serveEndpoint(retryDeliveries))
+			admin.Delete("/fediverse/deliveries/failed", serveEndpoint(discardDeliveries))
+			admin.Post("/fediverse/deliveries/{id}/retry", serveEndpoint(retryDeliveries))
+			admin.Delete("/fediverse/deliveries/{id}", serveEndpoint(discardDeliveries))
+			admin.Get("/fediverse/blocks", serveEndpoint(fediverseBlocksPage))
+			admin.Post("/fediverse/blocks", serveEndpoint(createFediverseBlock))
+			admin.Delete("/fediverse/blocks/{id}", serveEndpoint(deleteFediverseBlock))
+			admin.Get("/fediverse/following", serveEndpoint(fediverseFollowingPage))
+			admin.Post("/fediverse/following/{id}/remove", serveEndpoint(removeMemberFollowHandler))
+			admin.Get("/fediverse/posts", serveEndpoint(remotePostsPage))
+			admin.Post("/fediverse/posts/purge", serveEndpoint(purgeRemotePosts))
+			admin.Post("/fediverse/posts/{id}/delete", serveEndpoint(deleteRemotePostHandler))
+			admin.Post("/users/{id}/following/clear", serveEndpoint(clearMemberFollows))
+			admin.Post("/webmentions/{id}/{action}", serveEndpoint(moderateWebmention))
+			admin.Delete("/webmentions/{id}", serveEndpoint(deleteWebmention))
+			admin.Delete("/comments", serveEndpoint(deleteComment))
+			admin.Post("/report-spam", serveEndpoint(reportSpam))
+			admin.Post("/restore-spam", serveEndpoint(restoreSpam))
+			admin.Get("/emojis", serveEndpoint(manageEmojis))
+			admin.Post("/emojis", serveEndpoint(saveEmoji))
+			admin.Get("/emojis/{id}", serveEndpoint(emojiPreview))
+			admin.Get("/media", serveEndpoint(media))
+			admin.Get("/image-cache", serveEndpoint(imageCachePage))
+			admin.Get("/image-cache/{name}/raw", serveEndpoint(imageCachePreview))
+			admin.Post("/image-cache/{name}/{action}", serveEndpoint(moderateImageCache))
+			admin.Delete("/media", serveEndpoint(mediaHandler))
+			admin.Get("/settings", serveEndpoint(settings))
+			admin.Post("/settings", serveEndpoint(settingsHandler))
+			admin.Post("/settings/egress-test", serveEndpoint(testEgressProxy))
+			admin.Get("/redirects", serveEndpoint(redirectManagement))
 			admin.Post("/batch/{kind}", serveEndpoint(batchHandler))
-			admin.Post("/redirects", serveEndpoint(requireAdmin, saveRedirect))
-			admin.Delete("/redirects", serveEndpoint(requireAdmin, deleteRedirects))
-			admin.Get("/tags", serveEndpoint(requireAdmin, tagsManagePage))
-			admin.Delete("/tags", serveEndpoint(requireAdmin, deleteTag))
-			admin.Patch("/tags", serveEndpoint(requireAdmin, renameTag))
-			admin.Get("/api/search-tags", serveEndpoint(searchTags))
-			admin.Get("/api/search-books", serveEndpoint(searchBooks))
-			admin.Get("/api/polls", serveEndpoint(articlePollChoices))
+			admin.Post("/redirects", serveEndpoint(saveRedirect))
+			admin.Delete("/redirects", serveEndpoint(deleteRedirects))
+			admin.Get("/tags", serveEndpoint(tagsManagePage))
+			admin.Delete("/tags", serveEndpoint(deleteTag))
+			admin.Patch("/tags", serveEndpoint(renameTag))
 			admin.Get("/theme/preview/{kind}/{name}", serveEndpoint(themePreview))
 
 		})
@@ -727,7 +735,7 @@ func applicationError(writer http.ResponseWriter, httpRequest *http.Request, e e
 	writer.Header().Set("Cache-Control", "no-store")
 	if strings.Contains(string(requestHeader(httpRequest, "Accept")), "html") {
 		templateName := "site/error"
-		if isAdminPath(requestPath(httpRequest)) {
+		if isWorkspacePath(requestPath(httpRequest)) {
 			templateName = "admin/error"
 		}
 		return renderPage(writer, httpRequest, status, templateName, injectSiteData(writer, httpRequest, viewData{
@@ -824,7 +832,7 @@ func page404(writer http.ResponseWriter, httpRequest *http.Request) error {
 	writer.Header().Set("Cache-Control", "no-store")
 	tr := requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator)
 	templateName := "site/error"
-	if isAdminPath(requestPath(httpRequest)) {
+	if isWorkspacePath(requestPath(httpRequest)) {
 		templateName = "admin/error"
 	}
 	return renderPage(writer, httpRequest, http.StatusNotFound, templateName, injectSiteData(writer, httpRequest, viewData{
@@ -1007,6 +1015,7 @@ func setFuncMap(engine *html.Engine) {
 		"profileLinkLabel":   profileLinkLabel,
 		"articleArchivePath": articleArchivePath,
 		"articleMarkdown":    articleMarkdown,
+		"mentionLinks":       mentionLinks,
 		"articleMarkdownURL": articleMarkdownURL,
 		"randomIndices":      randomIndices,
 		"dict":               templateDict,
@@ -1132,18 +1141,19 @@ func auth(writer http.ResponseWriter, httpRequest *http.Request) error {
 	return nil
 }
 
-func loginRequired(writer http.ResponseWriter, httpRequest *http.Request) error {
-	account := currentAccount(writer, httpRequest)
-	if account == nil {
-		if httpRequest.Method == http.MethodGet {
-			return redirectResponse(writer, httpRequest, "/login?return_to="+url.QueryEscape(requestTarget(httpRequest)), http.StatusFound)
-		}
-		return redirectResponse(writer, httpRequest, "/login", http.StatusFound)
-	}
-	if !account.Role.CanPublish() {
-		return newHTTPError(http.StatusForbidden)
-	}
-	return nil
+// Keep the editor's tools together, without exposing site management,
+// media browsing or server-side image fetching to authors.
+func registerPublishingRoutes(r chi.Router, prefix string) {
+	r.Get(prefix+"/topic", serveEndpoint(quickTopicPage))
+	r.Get(prefix+"/publish", serveEndpoint(publish))
+	r.Post(prefix+"/publish", serveEndpoint(publishHandler))
+	r.Post(prefix+"/publish/check", serveEndpoint(checkArticleLinks))
+	r.Post(prefix+"/upload", serveEndpoint(upload))
+	r.Get(prefix+"/articles", serveEndpoint(manageArticle))
+	r.Delete(prefix+"/articles", serveEndpoint(deleteArticle))
+	r.Get(prefix+"/api/search-tags", serveEndpoint(searchTags))
+	r.Get(prefix+"/api/search-books", serveEndpoint(searchBooks))
+	r.Get(prefix+"/api/polls", serveEndpoint(articlePollChoices))
 }
 
 func csrfSameOriginHeader(writer http.ResponseWriter, httpRequest *http.Request, header string) bool {
@@ -1262,7 +1272,16 @@ func injectSiteData(writer http.ResponseWriter, httpRequest *http.Request, data 
 	soli["Login"] = account != nil && account.Role.CanPublish()
 	soli["Data"] = data
 	soli["Tr"] = requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator)
-	soli["Path"] = requestPath(httpRequest)
+	path := requestPath(httpRequest)
+	soli["Path"] = path
+	soli["WorkspaceRoot"] = "/admin"
+	// When the admin guard rejects an editor or reader, show the error
+	// with their own navigation so every offered destination is usable.
+	if isPersonalPath(path) || (isWorkspacePath(path) && account != nil && !account.Role.IsAdmin()) {
+		soli["Personal"] = true
+		soli["PersonalFederated"] = isFederated(account)
+		soli["WorkspaceRoot"] = "/account"
+	}
 	soli["Now"] = time.Now()
 
 	return soli
@@ -1276,7 +1295,7 @@ func trans(writer http.ResponseWriter, httpRequest *http.Request) error {
 		state.views = engine
 	}
 	catalog := siteCatalog
-	if isAdminPath(requestPath(httpRequest)) && adminCatalog != nil {
+	if isWorkspacePath(requestPath(httpRequest)) && adminCatalog != nil {
 		catalog = adminCatalog
 	}
 	t, _ := catalog.FindTranslator(getAcceptLanguages(requestHeader(httpRequest, "Accept-Language"))...)

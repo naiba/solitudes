@@ -31,7 +31,9 @@ func (q *TemplateQueries) Articles(order string, limit int, filters ...string) (
 	if limit == 0 {
 		return []model.Article{}, nil
 	}
-	db := readableArticles(q.db, q.account, q.notice).Preload("Author", publicCommentAuthor)
+	db := readableArticles(q.db, q.account, q.notice).Preload("Author", func(db *gorm.DB) *gorm.DB {
+		return db.Select("id, nickname, role, username, disabled_at, blocked_actors")
+	})
 	for i := 0; i < len(filters); i += 2 {
 		key, value := filters[i], filters[i+1]
 		switch key {
@@ -62,6 +64,11 @@ func (q *TemplateQueries) Articles(order string, limit int, filters ...string) (
 	var articles []model.Article
 	if err := db.Order(sort).Limit(limit).Find(&articles).Error; err != nil {
 		return nil, err
+	}
+	loadListMentionProfiles(q.db, articles, true)
+	for i := range articles {
+		// Keep the author's block list out of the template data.
+		articles[i].Author.BlockedActors = nil
 	}
 	return articles, nil
 }

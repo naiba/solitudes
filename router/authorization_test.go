@@ -43,7 +43,7 @@ func TestMediaDeleteRequiresLoginAndSameOrigin(t *testing.T) {
 	}
 	app := newTestRouter()
 	app.Use(auth, csrfGuard)
-	app.Delete("/admin/media", loginRequired, mediaHandler)
+	app.Delete("/admin/media", requireAccount, requireAdmin, mediaHandler)
 
 	for _, tc := range []struct {
 		name, token, origin string
@@ -96,7 +96,7 @@ func TestExpiredAdminTokenCannotDeleteMedia(t *testing.T) {
 	solitudes.System = (&solitudes.SysVariable{}).WithConfig(cfg)
 	app := newTestRouter()
 	app.Use(auth)
-	app.Delete("/admin/media", loginRequired, func(writer http.ResponseWriter, httpRequest *http.Request) error {
+	app.Delete("/admin/media", requireAccount, requireAdmin, func(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return writeStatus(writer, http.StatusOK)
 	})
 	req := httptest.NewRequest(http.MethodDelete, "/admin/media", nil)
@@ -127,23 +127,23 @@ func TestAccountRolesRestrictPublishingAndAdministration(t *testing.T) {
 	}
 	app := newTestRouter()
 	app.Use(auth)
-	app.Get("/admin/publish", loginRequired, func(writer http.ResponseWriter, httpRequest *http.Request) error {
+	app.Get("/account/publish", requireAccount, requirePublishRole, func(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return writeStatus(writer, http.StatusOK)
 	})
-	app.Get("/admin/users", loginRequired, requireAdmin, func(writer http.ResponseWriter, httpRequest *http.Request) error {
+	app.Get("/admin/users", requireAccount, requireAdmin, func(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return writeStatus(writer, http.StatusOK)
 	})
 	for _, tc := range []struct {
 		role, path string
 		status     int
 	}{
-		{"admin", "/admin/publish", http.StatusOK},
+		{"admin", "/account/publish", http.StatusOK},
 		{"admin", "/admin/users", http.StatusOK},
-		{"editor", "/admin/publish", http.StatusOK},
+		{"editor", "/account/publish", http.StatusOK},
 		{"editor", "/admin/users", http.StatusForbidden},
-		{"user", "/admin/publish", http.StatusForbidden},
+		{"user", "/account/publish", http.StatusForbidden},
 		{"user", "/admin/users", http.StatusForbidden},
-		{"", "/admin/publish", http.StatusFound},
+		{"", "/account/publish", http.StatusFound},
 	} {
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
 		if tc.role != "" {
@@ -174,13 +174,13 @@ func TestArticleHandlersRejectMembersAndAnonymousRequests(t *testing.T) {
 	}
 	app := newTestRouter()
 	app.Use(auth)
-	admin := app.Group("/admin/", loginRequired)
+	admin := app.Group("/admin/", requireAccount, requireAdmin)
 	admin.Get("/publish", publish)
 	admin.Post("/publish", publishHandler)
 	admin.Get("/articles", manageArticle)
 	admin.Delete("/articles", deleteArticle)
 	admin.Post("/upload", upload)
-	// This second set deliberately omits loginRequired to verify the defense
+	// This second set deliberately omits the route guards to verify the defense
 	// in depth in the handlers, not only the route-group middleware.
 	app.Get("/direct/publish", publish)
 	app.Post("/direct/publish", publishHandler)

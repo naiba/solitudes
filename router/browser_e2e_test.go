@@ -365,7 +365,7 @@ func TestBrowserThemeMatrix(t *testing.T) {
 				}
 				model.SyncThemeConfig(config, themes)
 				if os.Getenv("SOLITUDES_HOMETOP_FIXTURE") == "1" {
-					content, err := os.ReadFile(filepath.Join("..", "e2e", "fixtures", "lifelonglearn-hometop.html"))
+					content, err := os.ReadFile(filepath.Join("..", "e2e", "fixtures", "custom-home-introduction.html"))
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -618,7 +618,7 @@ func resetFollowingFixture(db *gorm.DB, follower model.Account) error {
 			URL: "https://social.example/@lin", State: model.FollowStateActive, FollowActivityID: actor + "#follow"},
 		&model.FollowedSource{AccountID: follower.ID, Kind: model.FollowKindFeed, Target: feed, Name: "Garden Notes", URL: "https://notes.example/",
 			State: model.FollowStateActive},
-		&model.RemotePost{ID: followingFixturePostID, ObjectID: "https://social.example/statuses/1", Kind: model.FollowKindFediverse, AuthorID: actor,
+		&model.RemotePost{ID: followingFixturePostID, QuotePolicy: `{"manual":["https://www.w3.org/ns/activitystreams#Public"]}`, ObjectID: "https://social.example/statuses/1", Kind: model.FollowKindFediverse, AuthorID: actor,
 			AuthorName: "Lin Remote", AuthorHandle: "@lin@social.example", AuthorURL: "https://social.example/@lin", URL: "https://social.example/@lin/1",
 			Content: "<p>First cherry blossoms in the park today.</p>", PublishedAt: now.Add(-2 * time.Hour)},
 		&model.RemotePost{ID: followingFixtureFeedID, ObjectID: "https://notes.example/balcony", Kind: model.FollowKindFeed, AuthorName: "Garden Notes",
@@ -643,7 +643,7 @@ func resetFollowingFixture(db *gorm.DB, follower model.Account) error {
 			AuthorID: "https://social.example/users/kai", AuthorName: "Kai Remote", AuthorHandle: "@kai@social.example", AuthorURL: "https://social.example/@kai",
 			URL: "https://social.example/@kai/message", Content: "<p>Hi! Could you share the name of that park?</p>", Visibility: model.AudienceDirect,
 			PublishedAt: now.Add(-20 * time.Minute)},
-		&model.RemotePost{ObjectID: "https://other.example/statuses/9", Kind: model.FollowKindFediverse, AuthorID: "https://other.example/users/ava",
+		&model.RemotePost{ObjectID: "https://other.example/statuses/9", QuotePolicy: `{"automatic":["https://www.w3.org/ns/activitystreams#Public"]}`, Kind: model.FollowKindFediverse, AuthorID: "https://other.example/users/ava",
 			AuthorName: "Ava Boosted", AuthorHandle: "@ava@other.example", AuthorURL: "https://other.example/@ava", URL: "https://other.example/@ava/9",
 			Summary: "Film spoilers", Sensitive: true, Content: "<p>It was all a dream.</p>", PublishedAt: now.Add(-4 * time.Hour)},
 	}

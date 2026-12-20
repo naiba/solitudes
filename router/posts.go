@@ -267,6 +267,7 @@ func encodeSubscription(f subscription, feed *feeds.Feed, authors map[string]str
 }
 
 func publicFeedItems(articles []model.Article) []*feeds.Item {
+	loadListMentionProfiles(solitudes.System.DB, articles, false)
 	items := make([]*feeds.Item, 0, len(articles))
 	for i := range articles {
 		// The feed has a shared singleflight key: never let an admin request
@@ -277,6 +278,8 @@ func publicFeedItems(articles []model.Article) []*feeds.Item {
 		if authorName == "" {
 			authorName = solitudes.System.Config().Site.SpaceName
 		}
+		body := mdRender(articles[i].GetIndexID(), articles[i].Content)
+		body = mentionLinks(articles[i].MentionProfiles, body)
 		// Never derive feed identity from mutable slugs or edit timestamps.
 		items = append(items, &feeds.Item{
 			Id: "urn:uuid:" + articles[i].ID, IsPermaLink: "false",
@@ -284,7 +287,7 @@ func publicFeedItems(articles []model.Article) []*feeds.Item {
 			Link:        &feeds.Link{Href: "https://" + solitudes.System.Config().Site.Domain + siteurl.ArticlePath(articles[i].Slug)},
 			Author:      &feeds.Author{Name: authorName},
 			Description: mdExcerpt(articles[i].Content, 200),
-			Content:     model.ResolveHTMLLinks(luteEngine.MarkdownStr(articles[i].GetIndexID(), articles[i].Content), articleReference(&articles[i]), "", ""),
+			Content:     model.ResolveHTMLLinks(body, articleReference(&articles[i]), "", ""),
 			Created:     articles[i].CreatedAt,
 			Updated:     articles[i].UpdatedAt,
 		})
@@ -336,6 +339,7 @@ func tags(writer http.ResponseWriter, httpRequest *http.Request) error {
 }
 
 func listArticleByYear(as []model.Article) [][]model.Article {
+	loadListMentionProfiles(solitudes.System.DB, as, true)
 	var listed [][]model.Article
 	var lastYear int
 	var listItem []model.Article

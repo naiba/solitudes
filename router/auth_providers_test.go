@@ -78,7 +78,7 @@ func TestLoginProviderSettingsRestrictedToAdministrators(t *testing.T) {
 	solitudes.System = (&solitudes.SysVariable{}).WithConfig(&model.Config{ConfigFilePath: path})
 	app := newTestRouter()
 	app.Use(auth, csrfGuard)
-	app.Post("/admin/auth/providers", loginRequired, requireAdmin, saveLoginProviders)
+	app.Post("/admin/auth/providers", requireAccount, requireAdmin, saveLoginProviders)
 	form := url.Values{"github_id": {"github-client"}, "github_secret": {"secret"}}
 	for _, tc := range []struct {
 		token string
