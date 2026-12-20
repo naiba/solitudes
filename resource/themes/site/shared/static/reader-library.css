@@ -1,0 +1,141 @@
+.following-tabs, .following-heading { flex-wrap: wrap; }
+.reader-library, .reader-library * { overflow-wrap: anywhere; box-sizing: border-box; }
+.reader-library > section, .reader-library > details { padding: 1rem 0; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+.reader-library summary { cursor: pointer; font-weight: 600; padding: .4rem 0; }
+.reader-library form, .profile-pin { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .6rem 0; }
+.reader-library :is(button,input:not([type=checkbox]),textarea,select), .source-group :is(button,input:not([type=checkbox]),select), .profile-pin button {
+  max-width: 100%; min-width: 0; min-height: 2.25rem; padding: .35rem .6rem;
+  color: inherit; font: inherit; font-size: .9rem; border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+  background: transparent; border-radius: .4rem;
+}
+.reader-library input:not([type=checkbox]) { flex: 1 1 10rem; }
+.reader-library button, .source-group button, .profile-pin button { cursor: pointer; }
+.reader-library button:hover, .source-group button:hover, .profile-pin button:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.reader-library time { font-variant-numeric: tabular-nums; opacity: .8; }
+.reader-library textarea { width: 100%; }
+.following-page :is(input, textarea)::placeholder {
+  color: var(--muted, var(--color-subtle)); opacity: 1;
+}
+
+/* Keep the quote editor legible in dark themes and off the action row while open. */
+.remote-post-actions details[open] { flex: 1 0 100%; min-width: 0; }
+.remote-post-actions summary { cursor: pointer; }
+.remote-post-actions details textarea {
+  display: block; width: 100%; box-sizing: border-box; margin-top: .5rem;
+  background: transparent; color: inherit; font: inherit; font-size: 1rem;
+  padding: .6rem; border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: .4rem; resize: vertical;
+}
+.profile-pin { margin: 0 .25rem; display: inline-flex; }
+.profile-pin button { font-size: .75rem; min-height: 1.75rem; }
+
+.remote-poll fieldset { min-width: 0; margin: .8rem 0; padding: .8rem; border: 1px solid color-mix(in srgb,currentColor 25%,transparent); border-radius: .6rem; }
+.remote-poll label { display: block; overflow-wrap: anywhere; padding: .25rem 0; }
+.remote-poll button { margin-top: .5rem; padding: .35rem .8rem; font: inherit; background: transparent; color: inherit; border: 1px solid currentColor; border-radius: .4rem; cursor: pointer; }
+
+/* A long group name should wrap without displacing the edit control. */
+.source-directory { border-block: 1px solid color-mix(in srgb,currentColor 20%,transparent); }
+.source-folder {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .2em .8em;
+  padding: .45em 0;
+}
+.source-folder + .source-folder { border-top: 1px solid color-mix(in srgb,currentColor 14%,transparent); }
+.source-folder > a {
+  display: flex; align-items: center; gap: .65em; min-height: 44px;
+  overflow-wrap: anywhere; text-decoration: none; font-weight: 600;
+}
+.source-folder > a span { white-space: nowrap; font-size: .85em; padding: .05em .55em; border-radius: .55em; color: inherit; background: color-mix(in srgb,currentColor 8%,transparent); }
+.source-folder summary { cursor: pointer; font-size: .88em; padding: .55em 0; }
+.source-folder details[open] { grid-column: 1 / -1; }
+.source-folder details[open] summary { width: fit-content; }
+.source-group, .source-group-actions, .source-breadcrumb, .source-pick, .following-source-title {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; overflow-wrap: anywhere;
+}
+.source-group { margin: .65rem 0 1rem; font-size: max(.8rem,16px); }
+.source-group-actions { flex-basis: 100%; }
+.source-group-actions button:last-child, .source-breadcrumb > a:last-child { margin-inline-start: auto; }
+.source-group :is(input:not([type=checkbox]),button,select) { box-sizing: border-box; min-height: 42px; font-size: inherit; }
+.source-group input[name=name], .source-group .library-select { flex: 1 1 8em; }
+.source-group label, .source-group button { white-space: nowrap; flex-shrink: 0; }
+#move-sources { display: grid; grid-template-columns: auto minmax(0,1fr) auto; }
+@media (max-width: 23rem) {
+  #move-sources { grid-template-columns: minmax(0,1fr) auto; }
+  #move-sources label { grid-column: 1 / -1; }
+}
+.source-group button:disabled { opacity: .5; cursor: default; }
+.source-group label:not([hidden]), .source-pick { display: flex; align-items: center; flex-wrap: nowrap; cursor: pointer; gap: .4em; }
+.source-group input[type=checkbox], .source-pick input { width: 1.1em; height: 1.1em; margin: 0; accent-color: var(--reader-accent); }
+.source-breadcrumb { margin: 1rem 0; }
+.following-list .source-breadcrumb h2 { margin: 0; font-size: 1.08em; }
+.source-breadcrumb a { font-size: .9em; }
+.following-source-meta { overflow-wrap: anywhere; }
+.source-group-link { font-size: .8em; opacity: .8; }
+.following-sources-page .following-add { margin-top: 1.5rem; }
+
+/* Native arrows in these selects touched the right edge. Keep an inset
+   chevron outside the text and leave the entire field clickable. */
+.library-select { position: relative; display: inline-flex; max-width: 100%; min-width: 0; }
+:is(.reader-library,.source-group) .library-select select {
+  appearance: none; width: 100%; padding-inline-end: 2.3em; cursor: pointer;
+  font-size: max(.75rem, 16px); min-height: 44px;
+}
+.library-select::after {
+  content: ""; position: absolute; pointer-events: none; inset-inline-end: .85em; top: 50%;
+  width: .4em; height: .4em; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: translateY(-70%) rotate(45deg);
+}
+@media (forced-colors: active) {
+  :is(.reader-library,.source-group) .library-select select { appearance: auto; padding-inline-end: .6em; }
+  .library-select::after { display: none; }
+}
+
+.reader-library .status-composer {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem;
+  font-size: max(.75rem, 16px); line-height: 1.5;
+}
+.status-editor, .status-composer fieldset {
+  border: 1px solid var(--field-border, var(--color-control-border)); border-radius: .45rem;
+}
+.status-tools:not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 3px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  border-radius: .45rem .45rem 0 0; border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+#compose .status-tools button[type=button] {
+  margin: 0; padding: .35em .65em; border: 0; min-height: 40px; font-size: .92em; line-height: 1.35;
+}
+#compose .status-tools button:is(:hover, [aria-expanded=true]) {
+  background: color-mix(in srgb, var(--reader-accent) 13%, transparent);
+}
+#compose .status-tools button[aria-expanded=true] { box-shadow: inset 0 -2px var(--reader-accent); }
+.status-composer .status-editor :is(input[name=cw], textarea) {
+  width: 100%; border: 0; padding: .65em .8em; font-size: inherit; border-radius: 0;
+}
+.status-composer .status-editor input[name=cw] { border-bottom: 1px solid color-mix(in srgb, currentColor 24%, transparent); }
+.status-composer textarea { display: block; resize: vertical; }
+#compose .status-editor :focus-visible { outline: 2px solid var(--reader-accent); outline-offset: -2px; }
+.status-composer fieldset { min-width: 0; margin: 0; padding: .5em .85em .85em; }
+.status-composer legend { padding-inline: .35em; font-weight: 600; }
+.reader-library .status-composer fieldset textarea { margin: .4em 0 .7em; font-size: inherit; }
+.status-poll-settings, .status-poll-duration, .status-publish {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .45em .65em;
+}
+.status-poll-settings { justify-content: space-between; }
+.status-poll-duration { max-width: 100%; }
+.status-poll-settings label { display: inline-flex; align-items: center; gap: .4em; }
+.status-poll-settings input[type=checkbox] { margin: 0; width: 1em; height: 1em; }
+.status-poll-duration input[type=number] { width: 6em; flex: 0 1 auto; min-height: 44px; font-size: inherit; }
+.status-audience { display: flex; align-items: center; flex-wrap: wrap; gap: .3em .65em; flex: 1 1 18em; }
+.status-audience small { flex-basis: 100%; font-size: .88em; opacity: .85; }
+.status-audience:has(option[value=followers]:checked) small span:last-child,
+.status-audience:has(option[value=unlisted]:checked) small span:first-child { display: none; }
+#compose .status-publish button {
+  margin-inline-start: auto; color: var(--reader-on-accent); background: var(--reader-accent);
+  border: 0; padding-inline: 1.2em; font-size: inherit; min-height: 44px; font-weight: 600;
+}
+#compose .status-publish button:hover { background: var(--reader-accent); filter: brightness(1.08); }
+@media (max-width: 38rem) {
+  #compose .status-publish button { width: 100%; margin-top: .25em; }
+  .status-poll-duration label { flex-basis: 100%; }
+  .source-group input[name=name] { flex-basis: 6em; }
+}

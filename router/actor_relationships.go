@@ -247,7 +247,7 @@ func moveSubscription(src *model.FollowedSource, target *followCandidate) error 
 		if err != nil {
 			return err
 		}
-		next.GroupName = current.GroupName
+		next.GroupID = current.GroupID
 		if err := tx.Delete(&current).Error; err != nil {
 			return err
 		}

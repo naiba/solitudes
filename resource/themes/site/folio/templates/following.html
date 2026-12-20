@@ -86,29 +86,77 @@
 <main id="main-content" class="following-page following-sources-page folio-container" data-testid="following-sources-page">
   {{template "site/following_heading" .}}
   {{if not .Data.federated}}{{template "site/following_join" .}}{{else}}
+  <section class="following-list" data-duplicate="{{.Tr.T "source_group_duplicate"}}" aria-labelledby="following-list-title">
+    {{if not .Data.selected}}
+    <h2 id="following-list-title">{{.Tr.T "source_groups"}}</h2>
+    <form class="source-group" method="post" action="/following/library">
+      <input name="name" maxlength="60" required pattern=".*\S.*" placeholder="{{.Tr.T "source_group_name"}}" aria-label="{{.Tr.T "source_group_name"}}">
+      <button name="action" value="group_create">{{.Tr.T "source_group_create"}}</button>
+    </form>
+    <div class="source-directory">
+      {{range $i,$group := .Data.source_groups}}
+      <div class="source-folder" data-count="{{.Count}}">
+        <a href="/following/sources?group={{.ID}}">{{.Name}} <span>{{.Count}}</span></a>
+        <details name="group-editor">
+          <summary>{{$.Tr.T "source_group_edit"}}</summary>
+          <form class="source-group" method="post" action="/following/library">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <input name="name" required pattern=".*\S.*" maxlength="60" value="{{.Name}}" aria-label="{{$.Tr.T "source_group_name"}}">
+            <button name="action" value="group_rename">{{$.Tr.T "save_changes"}}</button>
+            <div class="source-group-actions">
+              <button name="action" value="group_up" formnovalidate {{if not $i}}disabled{{end}}>{{$.Tr.T "source_group_up"}}</button>
+              <button name="action" value="group_down" formnovalidate {{if .Last}}disabled{{end}}>{{$.Tr.T "source_group_down"}}</button>
+              <button name="action" value="group_delete" formnovalidate onclick="return confirm({{$.Tr.T "source_group_confirm"}})">{{$.Tr.T "delete"}}</button>
+            </div>
+          </form>
+        </details>
+      </div>
+      {{end}}
+      <div class="source-folder" data-count="{{.Data.ungrouped}}"><a href="/following/sources?group=ungrouped">{{.Tr.T "source_ungrouped"}} <span>{{.Data.ungrouped}}</span></a></div>
+      <div class="source-folder" data-count="{{.Data.total}}"><a href="/following/sources?group=all">{{.Tr.T "source_all"}} <span>{{.Data.total}} / {{.Data.max_follows}}</span></a></div>
+    </div>
+    {{else}}
+    <div class="source-breadcrumb"><a href="/following/sources">{{.Tr.T "source_groups"}}</a> <span aria-hidden="true">/</span>
+      <h2 id="following-list-title">{{.Data.group_title}} <span class="following-count">{{len .Data.sources}}</span></h2>
+      <a href="/following{{if ne .Data.selected "all"}}?group_id={{.Data.selected}}{{end}}">{{.Tr.T "source_view_posts"}}</a>
+    </div>
+    {{if and .Data.sources .Data.source_groups}}
+    <form class="source-group" id="move-sources" method="post" action="/following/library">
+      <label hidden><input type="checkbox" id="source-select-all"> {{.Tr.T "source_select_all"}}</label>
+      <span class="library-select"><select required name="group" aria-label="{{.Tr.T "source_group"}}">
+        <option value="">{{.Tr.T "source_move_to"}}</option>
+        {{range .Data.source_groups}}{{if ne $.Data.selected .ID}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}
+        {{if ne .Data.selected "ungrouped"}}<option value="ungrouped">{{.Tr.T "source_ungrouped"}}</option>{{end}}
+      </select></span>
+      <button name="action" value="group">{{.Tr.T "source_move"}}</button>
+    </form>
+    {{end}}
+    {{if .Data.sources}}<ul class="following-sources" data-testid="following-sources">{{range .Data.sources}}<li id="source-{{.ID}}" data-testid="following-source">
+      <label class="source-pick">{{if $.Data.source_groups}}<input type="checkbox" name="id" value="{{.ID}}" form="move-sources" aria-label="{{or .Name .Handle .Target}}">{{end}}
+      <img class="remote-post-avatar" src="{{or (proxiedImage .Icon) (generatedAvatarURL .ID)}}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer"></label>
+      <div class="following-source-who">
+        <div class="following-source-title">
+          <a class="following-source-name" href="/following?source={{.ID}}" title="{{$.Tr.T "following_view_posts"}}">{{emojiText .Name .Emojis}}</a>
+          {{if and .GroupName (eq $.Data.selected "all")}}<span class="source-group-link">{{.GroupName}}</span>{{end}}
+        </div>
+        <span class="following-source-meta">{{if .Handle}}{{.Handle}}{{else}}{{.Target}}{{end}}</span>
+        <span class="following-source-meta">{{if eq .Kind "feed"}}{{$.Tr.T "following_kind_feed"}}{{else}}{{$.Tr.T "following_kind_fediverse"}}{{end}} · {{$.Tr.T "following_post_count" (int2str .Posts)}}{{if eq .State "pending"}} · <span class="following-state" data-testid="following-state-pending">{{$.Tr.T "following_state_pending"}}</span>{{else if eq .State "refused"}} · <span class="following-state following-state-problem" data-testid="following-state-refused">{{$.Tr.T "following_state_refused"}}</span>{{else if eq .State "failing"}} · <span class="following-state following-state-problem" data-testid="following-state-failing">{{$.Tr.T "following_state_failing"}}</span>{{end}}</span>
+      </div>
+      <div class="following-source-actions">{{if eq .Kind "fediverse"}}<a href="/following/private?to={{urlquery .Target}}#private-compose" data-testid="following-source-message">{{$.Tr.T "following_message"}}</a>{{end}}{{if .URL}}<a href="{{externalLink .URL}}" target="_blank" rel="nofollow noopener noreferrer">{{$.Tr.T "following_homepage"}}</a>{{end}}<form method="post" action="/following/sources/{{.ID}}/remove" onsubmit="return confirm({{$.Tr.T "following_unfollow_confirm"}})"><button type="submit" data-testid="following-unfollow">{{$.Tr.T "following_unfollow"}}</button></form></div>
+    </li>{{end}}</ul>{{else}}<p class="following-empty">{{.Tr.T "source_group_empty"}}</p>{{end}}
+    {{end}}
+  </section>
   <section class="following-add" aria-labelledby="following-add-title">
     <h2 id="following-add-title">{{.Tr.T "following_add_title"}}</h2>
     <form method="post" action="/following/sources" class="following-add-form" data-testid="following-add-form">
+      {{if .Data.selected}}<input type="hidden" name="group" value="{{.Data.selected}}">{{end}}
       <label for="following-target" class="sr-only">{{.Tr.T "following_target_label"}}</label>
       <div class="following-add-row"><input id="following-target" name="target" type="text" value="{{.Data.follow_target}}" required maxlength="2048" placeholder="@name@example.social" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="following-target-hint" data-testid="following-target"><button type="submit" data-testid="following-add-submit">{{.Tr.T "following_follow"}}</button></div>
       <p id="following-target-hint" class="following-hint">{{.Tr.T "following_target_hint"}}</p>
     </form>
   </section>
   <p><a href="/following/library#subscriptions">{{.Tr.T "import_subscriptions"}} · {{.Tr.T "export_subscriptions"}}</a></p>
-  <section class="following-list" aria-labelledby="following-list-title">
-    <h2 id="following-list-title">{{.Tr.T "following_list_title"}} <span class="following-count">{{len .Data.sources}} / {{.Data.max_follows}}</span></h2>
-    {{if .Data.sources}}<ul class="following-sources" data-testid="following-sources">{{range .Data.sources}}<li data-testid="following-source">
-      <img class="remote-post-avatar" src="{{or (proxiedImage .Icon) (generatedAvatarURL .ID)}}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer">
-      <div class="following-source-who">
-        <a class="following-source-name" href="/following?source={{.ID}}" title="{{$.Tr.T "following_view_posts"}}">{{emojiText .Name .Emojis}}</a>
-        {{if .GroupName}}<a href="/following?group={{.GroupName}}">{{.GroupName}}</a>{{end}}
-        <form class="source-group" method="post" action="/following/library"><input type="hidden" name="id" value="{{.ID}}"><input name="group" value="{{.GroupName}}" maxlength="60" placeholder="{{$.Tr.T "source_group"}}" aria-label="{{$.Tr.T "source_group"}}"><button name="action" value="group">{{$.Tr.T "save_changes"}}</button></form>
-        <span class="following-source-meta">{{if .Handle}}{{.Handle}}{{else}}{{.Target}}{{end}}</span>
-        <span class="following-source-meta">{{if eq .Kind "feed"}}{{$.Tr.T "following_kind_feed"}}{{else}}{{$.Tr.T "following_kind_fediverse"}}{{end}} · {{$.Tr.T "following_post_count" (int2str .Posts)}}{{if eq .State "pending"}} · <span class="following-state" data-testid="following-state-pending">{{$.Tr.T "following_state_pending"}}</span>{{else if eq .State "refused"}} · <span class="following-state following-state-problem" data-testid="following-state-refused">{{$.Tr.T "following_state_refused"}}</span>{{else if eq .State "failing"}} · <span class="following-state following-state-problem" data-testid="following-state-failing">{{$.Tr.T "following_state_failing"}}</span>{{end}}</span>
-      </div>
-      <div class="following-source-actions">{{if eq .Kind "fediverse"}}<a href="/following/private?to={{urlquery .Target}}#private-compose" data-testid="following-source-message">{{$.Tr.T "following_message"}}</a>{{end}}{{if .URL}}<a href="{{externalLink .URL}}" target="_blank" rel="nofollow noopener noreferrer">{{$.Tr.T "following_homepage"}}</a>{{end}}<form method="post" action="/following/sources/{{.ID}}/remove" onsubmit="return confirm({{$.Tr.T "following_unfollow_confirm"}})"><button type="submit" data-testid="following-unfollow">{{$.Tr.T "following_unfollow"}}</button></form></div>
-    </li>{{end}}</ul>{{else}}<p class="following-empty">{{.Tr.T "following_nothing_followed"}}</p>{{end}}
-  </section>
+  <script defer src="/static/site/shared/source-groups.js"></script>
   {{end}}
 </main>
 {{template "site/footer" .}}

@@ -45,12 +45,13 @@ const FollowedContentRetention = 30 * 24 * time.Hour
 // a fediverse account or the address of a feed.
 type FollowedSource struct {
 	Emojis    string
-	GroupName string   `gorm:"not null;default:''"`
-	ID        string   `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
-	AccountID string   `gorm:"type:uuid;not null;uniqueIndex:idx_followed_source_account_kind_target"`
-	Account   *Account `gorm:"constraint:OnDelete:CASCADE" json:"-"`
-	Kind      string   `gorm:"type:varchar(16);not null;uniqueIndex:idx_followed_source_account_kind_target"`
-	Target    string   `gorm:"not null;uniqueIndex:idx_followed_source_account_kind_target;index"`
+	GroupID   *string      `gorm:"type:uuid;index"`
+	Group     *SourceGroup `gorm:"constraint:OnDelete:SET NULL" json:"-"`
+	ID        string       `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
+	AccountID string       `gorm:"type:uuid;not null;uniqueIndex:idx_followed_source_account_kind_target"`
+	Account   *Account     `gorm:"constraint:OnDelete:CASCADE" json:"-"`
+	Kind      string       `gorm:"type:varchar(16);not null;uniqueIndex:idx_followed_source_account_kind_target"`
+	Target    string       `gorm:"not null;uniqueIndex:idx_followed_source_account_kind_target;index"`
 	// Name, Handle, URL and Icon describe the source for the reading page:
 	// display name, @user@host (fediverse only), web page and avatar.
 	Name   string

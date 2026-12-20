@@ -801,6 +801,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hyperlink); wi
 /* The reading page is a quiet list like the archive: one post to a block,
    separated by rules; the byline carries the face, the name and the date.
    Actions are small outlined controls under the post, not filled buttons. */
+.following-page { --reader-accent: var(--hyperlink); --reader-on-accent: var(--on-hyperlink); }
 .following-page, .reply-page { max-width: var(--frame); }
 .following-page > *, .reply-page > * { max-width: var(--measure); }
 .following-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .375rem 1.125rem; }
@@ -883,7 +884,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hyperlink); wi
 .discussion-entry[data-depth="2"] { margin-left: 1.125rem; }
 .discussion-entry[data-depth="3"] { margin-left: 2.25rem; }
 .discussion-entry[data-depth="4"] { margin-left: 3.375rem; }
-.discussion-entry:target { background: var(--band); }
 .discussion-byline { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .5rem; }
 .discussion-avatar { width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--band); object-fit: cover; }
 .discussion-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .375rem; min-width: 0; }
@@ -919,7 +919,17 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hyperlink); wi
 .reply-conversation-item + .reply-conversation-item { border-top: 1px solid var(--rule); }
 .reply-conversation-item .reply-author { font-size: .8125rem; }
 .reply-conversation-item .reply-content { margin-top: .45rem; font-size: .8438rem; }
-.reply-conversation-item:target { background: var(--band); }
+/* The fragment can select a top-level reply with no thread indent.
+   Give both reply views a gutter without moving the nested thread rule. */
+.discussion-entry:target, .reply-conversation-item:target {
+  background: var(--band);
+  padding-inline: .8rem;
+  border-radius: .4rem;
+}
+@media (max-width: 28rem) {
+  .discussion-byline { grid-template-columns: auto minmax(0, 1fr); row-gap: .1rem; }
+  .discussion-date { grid-column: 2; }
+}
 .reply-item-actions { display: flex; gap: .75rem; margin-top: .375rem; font-size: .7031rem; }
 .reply-cancel { margin-left: .5rem; font-size: .75rem; font-weight: 400; }
 .reply-sign-in { margin-top: 1.875rem; font-size: .8438rem; color: var(--muted); }

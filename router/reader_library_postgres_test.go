@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 
 	"gorm.io/gorm"
@@ -177,7 +178,11 @@ func TestPostgresActorMoveAtCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := model.FollowedSource{AccountID: s.reader.ID, Kind: model.FollowKindFediverse, Target: old.ID, State: model.FollowStateActive, GroupName: "news", FollowActivityID: followActivityID(s.reader.ID)}
+	news := model.SourceGroup{AccountID: s.reader.ID, Name: "news"}
+	if err := s.db.Create(&news).Error; err != nil {
+		t.Fatal(err)
+	}
+	src := model.FollowedSource{AccountID: s.reader.ID, Kind: model.FollowKindFediverse, Target: old.ID, State: model.FollowStateActive, GroupID: &news.ID, FollowActivityID: followActivityID(s.reader.ID)}
 	if err := s.db.Create(&src).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -197,13 +202,175 @@ func TestPostgresActorMoveAtCapacity(t *testing.T) {
 		}
 	}
 	var sources []model.FollowedSource
-	if err := s.db.Find(&sources, "kind='fediverse'").Error; err != nil || len(sources) != 1 || sources[0].Target != f.actor("carol") || sources[0].State != "pending" || sources[0].GroupName != "news" {
+	if err := s.db.Find(&sources, "kind='fediverse'").Error; err != nil || len(sources) != 1 || sources[0].Target != f.actor("carol") || sources[0].State != "pending" || sources[0].GroupID == nil || *sources[0].GroupID != news.ID {
 		t.Fatalf("migration %v %+v", err, sources)
 	}
 	var deliveries []model.FediverseDelivery
 	if err := s.db.Order("activity").Find(&deliveries).Error; err != nil || len(deliveries) != 2 || deliveries[0].Activity != "Follow" || deliveries[1].Activity != "Undo Follow" {
 		t.Fatalf("non-atomic migration %v %+v", err, deliveries)
 	}
+}
+
+func TestPostgresFollowingSourceGroups(t *testing.T) {
+	for _, theme := range []string{"indie", "cactus", "folio"} {
+		t.Run(theme, func(t *testing.T) {
+			s := newFollowingTestSite(t, theme)
+			sources := []model.FollowedSource{
+				{AccountID: s.author.ID, Kind: model.FollowKindFeed, Target: "https://garden.test/feed"},
+				{AccountID: s.author.ID, Kind: model.FollowKindFediverse, Target: "https://social.test/user"},
+				{AccountID: s.reader.ID, Kind: model.FollowKindFeed, Target: "https://books.test/feed"},
+			}
+			for i := range sources {
+				sources[i].State = model.FollowStateActive
+				if err := s.db.Create(&sources[i]).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			const path = "/following/sources"
+			post := func(action, id, name string, want int) {
+				t.Helper()
+				code, _, loc := s.page(t, "POST", libraryPath, "author-session", url.Values{"action": {action}, "id": {id}, "name": {name}})
+				if code != want || want == 303 && loc != path {
+					t.Fatalf("%s: got %d %q, want %d", action, code, loc, want)
+				}
+			}
+			longest := strings.Repeat("书", 60)
+			for _, invalid := range []string{"  ", "a\nb", longest + "目"} {
+				post("group_create", "", invalid, 400)
+			}
+			post("group_create", "", " Art & design ", 303)
+			post("group_create", "", "Art & design", 409)
+			post("group_create", "", longest, 303)
+			lookup := func(name string) string {
+				t.Helper()
+				var id string
+				if err := s.db.Table("source_groups").Select("id").Where("account_id=? AND name=?", s.author.ID, name).Take(&id).Error; err != nil {
+					t.Fatal(err)
+				}
+				return id
+			}
+			art, books := lookup("Art & design"), lookup(longest)
+			page := func(query string) string {
+				t.Helper()
+				code, body, _ := s.page(t, "GET", path+query, "author-session", nil)
+				if code != 200 {
+					t.Fatalf("sources %s: %d", query, code)
+				}
+				return body
+			}
+			index := page("")
+			if strings.Contains(index, "garden.test") || !strings.Contains(index, "Art &amp; design") || !strings.Contains(index, `data-count="0"`) || !strings.Contains(index, `data-count="2"`) {
+				t.Error("group index should show counts and empty groups before sources")
+			}
+			if _, all, ok := strings.Cut(index, `href="/following/sources?group=all"`); !ok || !strings.Contains(strings.SplitN(all, "</a>", 2)[0], "2 / 300") {
+				t.Error("the follow quota belongs to all sources, not to groups")
+			}
+			post("group_up", books, "", 303)
+			if body := page(""); !strings.Contains(body, books) || strings.Index(body, books) >= strings.Index(body, art) {
+				t.Error("group order unchanged")
+			}
+			move := func(ids []string, target string, want int) {
+				t.Helper()
+				code, _, location := s.page(t, "POST", libraryPath, "author-session", url.Values{"action": {"group"}, "id": ids, "group": {target}})
+				if code != want || want == 303 && location != path+"?group="+target {
+					t.Fatalf("move %q: %d %s", ids, code, location)
+				}
+			}
+			move(nil, art, 400)
+			move([]string{sources[0].ID, sources[2].ID}, art, 404)
+			if strings.Contains(page("?group="+art), "garden.test") {
+				t.Fatal("cross-account batch partially moved")
+			}
+			move([]string{sources[0].ID, sources[1].ID}, art, 303)
+			post("group_rename", art, longest, 409)
+			post("group_rename", art, "Studio", 303)
+			if body := page("?group=" + art); !strings.Contains(body, "Studio") || !strings.Contains(body, "garden.test") || !strings.Contains(body, "social.test") || strings.Contains(body, "books.test") {
+				t.Error("wrong group detail after rename")
+			}
+			if code, _, _ := s.page(t, "GET", path+"?group="+art, "reader-session", nil); code != 404 {
+				t.Errorf("foreign group readable: %d", code)
+			}
+			for _, action := range []string{"group_rename", "group_delete", "group"} {
+				id := art
+				if action == "group" {
+					id = sources[2].ID
+				}
+				if code, _, _ := s.page(t, "POST", libraryPath, "reader-session", url.Values{"action": {action}, "name": {"Other"}, "id": {id}, "group": {art}}); code != 404 {
+					t.Errorf("foreign %s returned %d", action, code)
+				}
+			}
+			post("group_delete", art, "", 303)
+			move([]string{sources[0].ID}, art, 404)
+			if body := page("?group=ungrouped"); !strings.Contains(body, "garden.test") || !strings.Contains(body, "social.test") || strings.Contains(body, "Studio") {
+				t.Fatal("deleting a group lost its subscriptions")
+			}
+		})
+	}
+}
+
+func TestPostgresSubscriptionGroupChanges(t *testing.T) {
+	s := newFollowingTestSite(t, "indie")
+	remote := newFollowableServer(t)
+	var workers sync.WaitGroup
+	results := make(chan int, 2)
+	for range 2 {
+		workers.Go(func() {
+			code, _, _ := s.page(t, "POST", libraryPath, "reader-session", url.Values{"action": {"group_create"}, "name": {"News"}})
+			results <- code
+		})
+	}
+	workers.Wait()
+	if a, b := <-results, <-results; !(a == 303 && b == 409 || a == 409 && b == 303) {
+		t.Fatalf("concurrent group creation: %d, %d", a, b)
+	}
+	var group model.SourceGroup
+	if err := s.db.Take(&group, "account_id=? AND name=?", s.reader.ID, "News").Error; err != nil {
+		t.Fatal(err)
+	}
+	followActor := func(name string) (int, string) {
+		t.Helper()
+		code, _, loc := s.page(t, "POST", sourcesPath, "reader-session", url.Values{"group": {group.ID}, "target": {"@" + name + "@" + remote.host()}})
+		return code, loc
+	}
+	if code, loc := followActor("bob"); code != 303 || loc != noticePath(sourcesPath+"?group="+group.ID, "follow_requested") {
+		t.Fatalf("follow in group: %d %q", code, loc)
+	}
+	followFeed := func(target string) error {
+		_, err := followResolvedCandidate(&s.reader, &followCandidate{Kind: model.FollowKindFeed, Target: target}, sourceDestination{id: group.ID})
+		return err
+	}
+	if err := followFeed("https://news.test/feed"); err != nil {
+		t.Fatal(err)
+	}
+	count := func(table any, where string, want int64) {
+		t.Helper()
+		var got int64
+		if err := s.db.Model(table).Where(where).Count(&got).Error; err != nil || got != want {
+			t.Fatalf("%T %s: got %d, want %d: %v", table, where, got, want, err)
+		}
+	}
+	count(&model.FollowedSource{}, "group_id IS NOT NULL", 2)
+	// Discovery started in News. Deleting and recreating a group with the
+	// same name before the save must never reassign or charge either follow.
+	if code, _, _ := s.page(t, "POST", libraryPath, "reader-session", url.Values{"action": {"group_delete"}, "id": {group.ID}}); code != 303 {
+		t.Fatal(code)
+	}
+	if code, _, _ := s.page(t, "POST", libraryPath, "reader-session", url.Values{"action": {"group_create"}, "name": {"News"}}); code != 303 {
+		t.Fatal(code)
+	}
+	var failure *httpError
+	if err := followFeed("https://later.test/feed"); !errors.As(err, &failure) || failure.Code != 404 {
+		t.Errorf("feed with deleted group: %v", err)
+	}
+	if code, loc := followActor("carol"); code != 404 || loc != "" {
+		t.Errorf("actor with deleted group: %d %q", code, loc)
+	}
+	count(&model.SourceGroup{}, "name='News'", 1)
+	count(&model.FollowedSource{}, "group_id IS NULL", 2)
+	count(&model.FollowedSource{}, "group_id IS NOT NULL", 0)
+	count(&model.FeedSource{}, "url='https://later.test/feed'", 0)
+	count(&model.OutgoingCharge{}, "", 2)
+	count(&model.FediverseDelivery{}, "activity='Follow'", 1)
 }
 
 func TestPostgresReaderLibraryThemes(t *testing.T) {

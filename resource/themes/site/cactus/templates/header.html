@@ -63,13 +63,13 @@
     {{else}}<meta name="twitter:image" content="https://{{.Conf.Site.Domain}}/logo.png">{{end}}
     <link rel="stylesheet" href="/static/site/cactus/css/reading.css?v=classic-layout">
     <link rel="stylesheet" href="/static/site/cactus/css/layout.css?v=classic-layout">
-    <link rel="stylesheet" href="/static/site/cactus/css/community.css?v=topic-polls">
+    <link rel="stylesheet" href="/static/site/cactus/css/community.css?v=reply-insets">
     <link rel="stylesheet" href="/static/site/cactus/css/signature.css?v=classic-layout">
     {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/cactus/css/compare.css?v=2.3.0">{{end}}
     {{/* Other sites discover where to send replies (W3C Webmention). The
          article handler also sends this as an HTTP Link header. */}}
     {{if .Data.webmention_endpoint}}<link rel="webmention" href="{{.Data.webmention_endpoint}}">{{end}}
-    {{if or .Data.profile .Data.federated}}<link rel="stylesheet" href="/static/site/cactus/css/library.css?v=poll-duration">{{end}}
+    {{if or .Data.profile .Data.federated}}<link rel="stylesheet" href="/static/site/shared/reader-library.css">{{end}}
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
     <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
 </head>

@@ -680,7 +680,7 @@ func TestPostgresFollowingAFeedRepliesWithAWebmention(t *testing.T) {
 	if source.State != model.FollowStateFailing || source.LastError == "" {
 		t.Fatalf("failing feed shown as %+v", source)
 	}
-	_, body, _ = site.page(t, http.MethodGet, "/following/sources", "reader-session", nil)
+	_, body, _ = site.page(t, http.MethodGet, "/following/sources?group=all", "reader-session", nil)
 	if !strings.Contains(body, `data-testid="following-state-failing"`) {
 		t.Fatalf("the sources page does not say the feed fails: %s", body)
 	}

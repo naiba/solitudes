@@ -204,19 +204,8 @@ func updateLibrary(w http.ResponseWriter, r *http.Request) error {
 		}
 	case "approval", "alias", "move":
 		err = changeActorSettings(r, a, action, id)
-	case "group":
-		name := strings.TrimSpace(formValue(r, "group"))
-		if uuid.Validate(id) != nil || !validLibraryText(name, 60) {
-			return newHTTPError(400)
-		}
-		q := db.Model(&model.FollowedSource{}).Where("account_id=? AND id=?", a.ID, id).Update("group_name", name)
-		if q.Error != nil {
-			return q.Error
-		}
-		if q.RowsAffected == 0 {
-			return newHTTPError(404)
-		}
-		destination = "/following/sources"
+	case "group", "group_create", "group_rename", "group_up", "group_down", "group_delete":
+		destination, err = changeSourceGroups(db, r, a.ID, action, id)
 	case "save", "unsave", "mute", "unmute", "block", "unblock", "tag", "untag":
 		err = updateReaderList(db, a, action, id)
 	default:

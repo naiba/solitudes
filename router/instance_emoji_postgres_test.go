@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -68,7 +69,7 @@ func TestPostgresInstanceEmojiPublication(t *testing.T) {
 	if counts["Blobfox"] != 24 || counts["Blobhaj"] != 24 {
 		t.Errorf("expected both starter packs, got %v", counts)
 	}
-	if page := get("/admin/emojis", "author-session"); page.Code != 200 || !strings.Contains(page.Body.String(), "blobhaj_heart") {
+	if page := get("/admin/emojis", "author-session"); page.Code != 200 || !strings.Contains(page.Body.String(), "Blobhaj") || strings.Contains(page.Body.String(), `class="wf-card emoji-entry"`) {
 		t.Errorf("admin library: %d", page.Code)
 	}
 	for pack, credit := range map[string]string{"blobfox": "Volpeon", "blobhaj": "Heatherhorns"} {
@@ -146,7 +147,33 @@ func TestPostgresInstanceEmojiManagement(t *testing.T) {
 			t.Fatalf("%v got %d, want %d, body %.200s", form, w.Code, want, w.Body.String())
 		}
 	}
-	create := url.Values{"action": {"create"}, "code": {"cat"}, "category": {"Cats"}}
+	fox, ok := solitudes.System.Emojis.Lookup()("blobfox")
+	if !ok {
+		t.Fatal("missing built-in")
+	}
+	if w := call("POST", path, admin, url.Values{"action": {"delete"}, "id": {fox.ID}}, nil, publicBaseURL()); w.Code != 403 || get(emojiPath(fox.ID), "").Code != 200 {
+		t.Fatalf("built-in deletion must be refused without removing artwork, got %d", w.Code)
+	}
+	groupRequest := func(action, id, name string) url.Values {
+		return url.Values{"action": {action}, "id": {id}, "name": {name}}
+	}
+	for _, name := range []string{"", "  ", "a\nb", strings.Repeat("界", 49)} {
+		post(groupRequest("group_create", "", name), nil, 400)
+	}
+	for _, name := range []string{"Cats", "Pet"} {
+		post(groupRequest("group_create", "", name), nil, 303)
+	}
+	post(groupRequest("group_create", "", " Cats "), nil, 409)
+	category := func(name string) string {
+		t.Helper()
+		var row model.EmojiCategory
+		if err := s.db.Take(&row, "name=?", name).Error; err != nil {
+			t.Fatal(err)
+		}
+		return row.ID
+	}
+	cats, pet := category("Cats"), category("Pet")
+	create := url.Values{"action": {"create"}, "code": {"cat"}, "category": {cats}}
 	if get(path, editor).Code != 403 || call("POST", path, editor, create, picture, publicBaseURL()).Code != 403 || call("POST", path, admin, create, picture, "https://foreign.example").Code != 403 {
 		t.Fatal("editor or cross-origin request reached emoji management")
 	}
@@ -177,6 +204,30 @@ func TestPostgresInstanceEmojiManagement(t *testing.T) {
 		return e
 	}
 	active := lookup("cat")
+	assertCategories := func(want ...string) {
+		t.Helper()
+		page := get(path, admin)
+		doc, err := goquery.NewDocumentFromReader(page.Body)
+		if page.Code != http.StatusOK || err != nil {
+			t.Fatalf("emoji management page: %d, %v", page.Code, err)
+		}
+		names := doc.Find(".emoji-folder[data-name]").Map(func(_ int, folder *goquery.Selection) string { return folder.AttrOr("data-name", "") })
+		if !slices.Equal(names, want) || doc.Find(".emoji-entry,.emoji-create").Length() != 0 {
+			t.Errorf("category index %q, want %q without item editors", names, want)
+		}
+	}
+	assertCategories("Blobfox", "Blobhaj", "Cats", "Pet")
+	if page := get(path+"?category="+cats, admin); page.Code != 200 || !strings.Contains(page.Body.String(), `data-code="cat"`) || strings.Contains(page.Body.String(), `data-code="blobfox"`) {
+		t.Error("category must contain only its members")
+	}
+	for _, ids := range [][]string{nil, {active.ID, active.ID}, {active.ID, "invalid"}} {
+		post(url.Values{"action": {"disable"}, "id": ids}, nil, 400)
+	}
+	post(url.Values{"action": {"delete"}, "id": {active.ID, fox.ID}}, nil, 403)
+	if lookup("cat").ID != active.ID || lookup("blobfox").ID != fox.ID {
+		t.Fatal("mixed delete was not atomic")
+	}
+
 	// A custom name can also be a built-in Markdown alias. It must reach
 	// the picker, rendered article and outgoing tags under the same name.
 	article := s.post
@@ -196,13 +247,14 @@ func TestPostgresInstanceEmojiManagement(t *testing.T) {
 		t.Fatalf("wrong public image %d, %v", w.Code, w.Header())
 	}
 	edit := func(id, action string) url.Values {
-		return url.Values{"id": {id}, "action": {action}, "category": {"Pet"}}
+		return url.Values{"id": {id}, "action": {action}, "category": {pet}}
 	}
 	post(edit(active.ID, "category"), nil, 303)
 	if lookup("cat").Category != "Pet" {
 		t.Fatal("category not refreshed")
 	}
 	post(edit(active.ID, "disable"), nil, 303)
+	assertCategories("Blobfox", "Blobhaj", "Cats", "Pet")
 	post(create, picture, 409)
 	original := lookup("blobfox")
 	assertCommentEditor := func(picker bool) {
@@ -224,7 +276,8 @@ func TestPostgresInstanceEmojiManagement(t *testing.T) {
 		}
 	}
 	assertCommentEditor(true)
-	post(edit(original.ID, "delete"), nil, 303)
+	post(edit(original.ID, "delete"), nil, 403)
+	post(edit(original.ID, "disable"), nil, 303)
 	if err := solitudes.System.Emojis.Initialize(s.db); err != nil {
 		t.Fatal(err)
 	}
@@ -254,14 +307,16 @@ func TestPostgresInstanceEmojiManagement(t *testing.T) {
 		t.Fatal("enable replaced image")
 	}
 	post(edit(active.ID, "delete"), nil, 303)
+	assertCategories("Blobfox", "Blobhaj", "Cats", "Pet")
 	assertLiteralAlias()
 	post(create, picture, 303)
 	post(edit(active.ID, "disable"), nil, 404)
 	if get(imagePath, "").Code != 404 || lookup("cat").ID == active.ID {
 		t.Fatal("old URL or stale form reused")
 	}
+	replacementID := lookup("cat").ID
 	var auditCount int64
-	if err := s.db.Model(&model.AuditEvent{}).Where("action LIKE 'emoji.%' AND outcome='success'").Count(&auditCount).Error; err != nil || auditCount != 7 {
+	if err := s.db.Model(&model.AuditEvent{}).Where("action LIKE 'emoji.%' AND outcome='success'").Count(&auditCount).Error; err != nil || auditCount != 9 {
 		t.Fatalf("audit: %d %v", auditCount, err)
 	}
 	rollback := errors.New("rollback catalog")
@@ -341,6 +396,33 @@ func TestPostgresInstanceEmojiManagement(t *testing.T) {
 		t.Fatalf("empty catalog %s", body)
 	}
 	assertCommentEditor(false)
+	// Uncategorized uploads and disabled packs must not create duplicate or blank options.
+	assertCategories("Blobfox", "Blobhaj", "Cats", "Pet")
+	post(groupRequest("group_up", category("Blobfox"), ""), nil, 400)
+	post(groupRequest("group_down", pet, ""), nil, 400)
+	post(groupRequest("group_rename", cats, "Pet"), nil, 409)
+	post(groupRequest("group_rename", cats, strings.Repeat("界", 48)), nil, 303)
+	post(groupRequest("group_up", cats, ""), nil, 303)
+	post(groupRequest("group_rename", category("Blobfox"), "Foxes"), nil, 303)
+	post(groupRequest("group_delete", category("Foxes"), ""), nil, 303)
+	post(edit(original.ID, "delete"), nil, 403)
+	post(url.Values{"action": {"enable"}, "id": {original.ID, replacementID}}, nil, 303)
+	if err := solitudes.System.Emojis.Initialize(s.db); err != nil {
+		t.Fatal(err)
+	}
+	assertCategories(strings.Repeat("界", 48), "Blobhaj", "Pet")
+	if got := lookup("blobfox"); got.ID != original.ID || got.Category != "" || !got.BuiltIn {
+		t.Fatalf("built-in lost after deleting category: %+v", got)
+	}
+	if err := json.Unmarshal(get("/api/v1/custom_emojis", "").Body.Bytes(), &catalog); err != nil || len(catalog) != 2 || catalog[0].Shortcode != "cat" || catalog[1].Shortcode != "blobfox" {
+		t.Fatalf("picker order and membership after restart: %v %v", catalog, err)
+	}
+	post(url.Values{"action": {"category"}, "category": {pet}, "id": {original.ID, lookup("cat").ID}}, nil, 303)
+	if lookup("cat").Category != "Pet" || lookup("blobfox").Category != "Pet" {
+		t.Fatal("batch move failed")
+	}
+	post(groupRequest("group_delete", pet, ""), nil, 303)
+	post(url.Values{"action": {"category"}, "category": {pet}, "id": {original.ID}}, nil, 404)
 }
 
 func TestPostgresInstanceEmojiOwnership(t *testing.T) {

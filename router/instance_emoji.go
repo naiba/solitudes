@@ -97,7 +97,47 @@ func serveEmoji(w http.ResponseWriter, r *http.Request, admin bool) error {
 }
 
 func manageEmojis(w http.ResponseWriter, r *http.Request) error {
-	return renderPage(w, r, 200, "admin/emojis", injectSiteData(w, r, viewData{"title": translatedOr(r, "manage_emojis", "Custom emoji"), "emojis": solitudes.System.Emojis.Entries()}))
+	categories, entries := solitudes.System.Emojis.Catalog()
+	selected := queryValue(r, "category")
+	search := strings.TrimSpace(queryValue(r, "q"))
+	if search != "" && selected == "" {
+		selected = "all"
+	}
+	groups := make([]libraryGroup, len(categories))
+	index := map[string]int{}
+	title := ""
+	for i, c := range categories {
+		index[c.ID] = i
+		groups[i] = libraryGroup{ID: c.ID, Name: c.Name, Last: i == len(categories)-1}
+		if c.ID == selected {
+			title = c.Name
+		}
+	}
+	if selected != "" && selected != "all" && selected != "ungrouped" && title == "" {
+		return newHTTPError(404)
+	}
+	var visible []model.InstanceEmoji
+	ungrouped := 0
+	term := strings.ToLower(search)
+	for _, e := range entries {
+		id := "ungrouped"
+		if e.CategoryID != nil {
+			id = *e.CategoryID
+			groups[index[id]].Count++
+		} else {
+			ungrouped++
+		}
+		if selected != "all" && selected != id {
+			continue
+		}
+		if term == "" || strings.Contains(strings.ToLower(":"+e.Code+":"), term) || strings.Contains(strings.ToLower(e.Category), term) {
+			visible = append(visible, e)
+		}
+	}
+	return renderPage(w, r, 200, "admin/emojis", injectSiteData(w, r, viewData{
+		"title": translatedOr(r, "manage_emojis", "Custom emoji"), "emojis": visible, "categories": groups, "ungrouped": ungrouped, "total": len(entries),
+		"selected": selected, "category_name": title, "search": search,
+	}))
 }
 
 // An instance root selects its Mastodon catalog. A direct image URL also
@@ -200,13 +240,24 @@ func prepareEmoji(e *model.InstanceEmoji, data []byte) error {
 
 func saveEmoji(w http.ResponseWriter, r *http.Request) error {
 	action := formValue(r, "action")
-	e := model.InstanceEmoji{ID: formValue(r, "id"), Code: strings.TrimSpace(formValue(r, "code")), Category: strings.TrimSpace(formValue(r, "category"))}
-	if !validLibraryText(e.Category, 48) {
-		return newHTTPError(400)
+	var e model.InstanceEmoji
+	var ids []string
+	var err error
+	groupAction := strings.HasPrefix(action, "group_")
+	if action == "create" || action == "category" {
+		category := formValue(r, "category")
+		if category != "" && category != "ungrouped" {
+			if uuid.Validate(category) != nil {
+				return newHTTPError(400)
+			}
+			e.CategoryID = &category
+		} else if action == "category" && category == "" {
+			return newHTTPError(400)
+		}
 	}
-	changes := map[string]any{}
 	switch action {
 	case "create":
+		e.Code = strings.TrimSpace(formValue(r, "code"))
 		if !emojiCode.MatchString(e.Code) {
 			return newHTTPError(400)
 		}
@@ -218,32 +269,44 @@ func saveEmoji(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		e.ID = uuid.NewString()
-	case "category":
-		changes["category"] = e.Category
-	case "enable", "disable":
-		changes["disabled"] = action == "disable"
-	case "delete":
-		changes = map[string]any{"image": nil, "still": nil, "disabled": true, "category": ""}
+		ids = []string{e.ID}
+	case "group_create":
+		ids = []string{uuid.NewString()}
+	case "category", "enable", "disable", "delete", "group_rename", "group_up", "group_down", "group_delete":
+		ids, err = selectionIDs(r)
+		if err != nil {
+			return err
+		}
+		if groupAction && len(ids) != 1 {
+			return newHTTPError(400)
+		}
 	default:
 		return newHTTPError(400)
 	}
-	if uuid.Validate(e.ID) != nil {
-		return newHTTPError(400)
-	}
-	record := moderateInSteps(w, r, "emoji."+action, e.ID, "")
-	err := solitudes.System.Emojis.Update(solitudes.System.DB.WithContext(r.Context()), func(tx *gorm.DB) error {
-		if err := record.writeIn(tx); err != nil {
+	err = solitudes.System.Emojis.Update(solitudes.System.DB.WithContext(r.Context()), func(tx *gorm.DB) error {
+		// Recheck privileges after fetching remote artwork. Record each target
+		// in the same transaction as its change, including batch operations.
+		if _, err := batchOperator(tx, currentAccount(w, r).ID, false, true); err != nil {
 			return err
 		}
-		if action == "create" {
-			// Only a tombstone can be replaced. Concurrent uploads or a
-			// disabled shortcode must not overwrite existing artwork.
+		if e.CategoryID != nil {
+			if err := tx.Take(&model.EmojiCategory{}, "id=?", *e.CategoryID).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+				return newHTTPError(404)
+			} else if err != nil {
+				return err
+			}
+		}
+		switch {
+		case groupAction:
+			if err := editLibraryGroup(tx, "", action, ids[0], formValue(r, "name")); err != nil {
+				return err
+			}
+		case action == "create":
+			// A disabled shortcode still belongs to its original artwork.
 			result := tx.Clauses(clause.OnConflict{
 				Columns:   []clause.Column{{Name: "code"}},
-				DoUpdates: clause.AssignmentColumns([]string{"id", "image", "still", "category", "media_type", "disabled"}),
-				Where: clause.Where{Exprs: []clause.Expression{
-					clause.Eq{Column: clause.Column{Table: clause.CurrentTable, Name: "image"}, Value: nil},
-				}},
+				DoUpdates: clause.AssignmentColumns([]string{"id", "image", "still", "category_id", "media_type", "disabled"}),
+				Where:     clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "instance_emojis.image IS NULL AND NOT instance_emojis.built_in"}}},
 			}).Create(&e)
 			if result.Error != nil {
 				return result.Error
@@ -251,19 +314,56 @@ func saveEmoji(w http.ResponseWriter, r *http.Request) error {
 			if result.RowsAffected == 0 {
 				return newHTTPError(409)
 			}
-			return nil
+		default:
+			if err := updateSelectedEmojis(tx, action, ids, e.CategoryID); err != nil {
+				return err
+			}
 		}
-		result := tx.Model(&model.InstanceEmoji{}).Where("id=? AND image IS NOT NULL", e.ID).Updates(changes)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return newHTTPError(404)
+		for _, id := range ids {
+			if err := auditModeration(w, r, "emoji."+action, id, "").writeIn(tx); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	return redirectResponse(w, r, "/admin/emojis", 303)
+	path := "/admin/emojis"
+	if selected := queryValue(r, "category"); selected == "ungrouped" || selected == "all" || uuid.Validate(selected) == nil {
+		path += "?category=" + selected
+		if q := queryValue(r, "q"); q != "" {
+			path += "&q=" + url.QueryEscape(q)
+		}
+	}
+	return redirectResponse(w, r, path, 303)
+}
+
+func updateSelectedEmojis(tx *gorm.DB, action string, ids []string, category *string) error {
+	var rows []model.InstanceEmoji
+	// A mixed selection is one decision. Reject it before clearing any
+	// images, even if the built-in pack has been renamed or removed.
+	if err := tx.Clauses(lockForUpdate).Select("id,built_in").Where("id IN ? AND image IS NOT NULL", ids).Order("id").Find(&rows).Error; err != nil {
+		return err
+	}
+	if len(rows) != len(ids) {
+		return newHTTPError(404)
+	}
+	changes := map[string]any{}
+	switch action {
+	case "delete":
+		for _, row := range rows {
+			if row.BuiltIn {
+				return newHTTPError(403)
+			}
+		}
+		changes = map[string]any{"image": nil, "still": nil, "disabled": true, "category_id": nil}
+	case "category":
+		changes["category_id"] = category
+	case "disable", "enable":
+		changes["disabled"] = action == "disable"
+	default:
+		return newHTTPError(400)
+	}
+	return tx.Model(&model.InstanceEmoji{}).Where("id IN ?", ids).Updates(changes).Error
 }

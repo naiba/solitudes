@@ -90,7 +90,7 @@
                     <input{{if .Data.article.IsBook}} checked{{end}} id="cbBook" type="checkbox" class="rounded border-gray-300">
                     <span class="text-sm text-gray-700">{{.Tr.T "its_a_book"}}</span>
                 </label>
-                <label class="flex items-center gap-2" for="articleVisibility">
+                <label class="flex flex-wrap max-w-full items-center gap-2" for="articleVisibility">
                     <span class="text-sm text-gray-700">{{.Tr.T "article_visibility"}}</span>
                     <select id="articleVisibility" data-testid="publish-visibility" class="rounded border-gray-300">
                         <option value="public" {{if .Data.article.Public}}selected{{end}}>{{.Tr.T "visibility_public"}}</option>

@@ -168,7 +168,7 @@ func TestPostgresTheFollowsPageCountsOnlyReadablePosts(t *testing.T) {
 			}
 		}
 	}
-	status, body, _ := site.page(t, http.MethodGet, "/following/sources", "reader-session", nil)
+	status, body, _ := site.page(t, http.MethodGet, "/following/sources?group=all", "reader-session", nil)
 	if status != http.StatusOK || !strings.Contains(body, "1 posts") {
 		t.Fatalf("Morgan's follows page %d: %s", status, body)
 	}

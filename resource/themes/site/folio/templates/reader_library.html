@@ -5,32 +5,55 @@
   {{template "site/following_heading" .}}
   <details id="compose">
     <summary>{{.Tr.T "status_compose"}}</summary>
-    <form method="post" action="/following/library">
-      <select name="audience" aria-label="{{.Tr.T "status_compose"}}">
-        <option value="followers">{{.Tr.T "status_followers"}}</option>
-        <option value="unlisted">{{.Tr.T "status_unlisted"}}</option>
-      </select>
-      <input name="cw" maxlength="300" aria-label="{{.Tr.T "status_warning"}}" placeholder="{{.Tr.T "status_warning"}}">
-      <textarea name="body" rows="5" maxlength="5000" required aria-label="{{.Tr.T "status_body"}}" placeholder="{{.Tr.T "status_body"}}"></textarea>
-      <textarea name="choices" rows="2" aria-label="{{.Tr.T "status_choices"}}" placeholder="{{.Tr.T "status_choices"}}"></textarea>
-      <label><input type="checkbox" name="multiple" value="1"> {{.Tr.T "poll_multiple"}}</label>
-      <div class="status-poll-duration">
-        <label for="statusPollUnit">{{.Tr.T "status_poll_duration"}}</label>
-        <input type="number" name="poll_duration" min="1" max="730" value="24" aria-label="{{.Tr.T "status_poll_duration"}}">
-        <select name="poll_unit" id="statusPollUnit" onchange="
-          const amount = this.form.elements.poll_duration;
-          const {min, max} = this.selectedOptions[0].dataset;
-          amount.hidden = amount.disabled = !min;
-          if (min) { amount.min = min; amount.max = max; }">
-          <option value="minutes" data-min="5" data-max="43829">{{.Tr.T "status_poll_minutes"}}</option>
-          <option value="hours" data-min="1" data-max="730" selected>{{.Tr.T "status_poll_hours"}}</option>
-          <option value="days" data-min="1" data-max="30">{{.Tr.T "status_poll_days"}}</option>
-          <option value="month">{{.Tr.T "status_poll_month"}}</option>
-          <option value="unlimited">{{.Tr.T "poll_unlimited"}}</option>
-        </select>
+    <form class="status-composer" method="post" action="/following/library" data-submit-once>
+      <div class="status-editor">
+        <div class="status-tools" hidden>
+          {{if hasPickerEmojis}}<button type="button" class="emoji-trigger" aria-haspopup="dialog">{{.Tr.T "emoji_picker"}}</button>{{end}}
+          <button type="button" aria-controls="statusWarning">{{.Tr.T "status_add_warning"}}</button>
+          <button type="button" aria-controls="statusPoll">{{.Tr.T "status_add_poll"}}</button>
+        </div>
+        <input id="statusWarning" name="cw" maxlength="300" aria-label="{{.Tr.T "status_warning"}}" placeholder="{{.Tr.T "status_warning"}}">
+        <textarea name="body" rows="4" maxlength="5000" required aria-label="{{.Tr.T "status_body"}}" placeholder="{{.Tr.T "status_body"}}"></textarea>
       </div>
-      <button name="action" value="publish_status">{{.Tr.T "status_publish"}}</button>
+      <fieldset id="statusPoll">
+        <legend>{{.Tr.T "status_poll"}}</legend>
+        <label for="statusChoices">{{.Tr.T "status_choices"}}</label>
+        <textarea name="choices" id="statusChoices" rows="3"></textarea>
+        <div class="status-poll-settings">
+          <label><input type="checkbox" name="multiple" value="1"> {{.Tr.T "poll_multiple"}}</label>
+          <div class="status-poll-duration">
+            <label for="statusPollUnit">{{.Tr.T "status_poll_duration"}}</label>
+            <input type="number" name="poll_duration" min="1" max="730" value="24" aria-label="{{.Tr.T "status_poll_duration"}}">
+            <span class="library-select">
+              <select name="poll_unit" id="statusPollUnit">
+                <option value="minutes" data-min="5" data-max="43829">{{.Tr.T "status_poll_minutes"}}</option>
+                <option value="hours" data-min="1" data-max="730" selected>{{.Tr.T "status_poll_hours"}}</option>
+                <option value="days" data-min="1" data-max="30">{{.Tr.T "status_poll_days"}}</option>
+                <option value="month">{{.Tr.T "status_poll_month"}}</option>
+                <option value="unlimited">{{.Tr.T "poll_unlimited"}}</option>
+              </select>
+            </span>
+          </div>
+        </div>
+      </fieldset>
+      <div class="status-publish">
+        <div class="status-audience">
+          <label for="statusAudience">{{.Tr.T "status_audience"}}</label>
+          <span class="library-select">
+            <select name="audience" id="statusAudience" aria-describedby="statusAudienceHint">
+              <option value="followers">{{.Tr.T "status_only_followers"}}</option>
+              <option value="unlisted">{{.Tr.T "status_link_access"}}</option>
+            </select>
+          </span>
+          <small id="statusAudienceHint">
+            <span>{{.Tr.T "status_followers"}}</span>
+            <span>{{.Tr.T "status_unlisted"}}</span>
+          </small>
+        </div>
+        <button name="action" value="publish_status">{{.Tr.T "status_publish"}}</button>
+      </div>
     </form>
+    <script src="/static/site/shared/status-composer.js"></script>
   </details>
   {{if or .Data.statuses .Data.status_navigation.Previous}}
   <details id="statuses"{{if gt .Data.status_navigation.Page 1}} open{{end}}><summary>{{.Tr.T "status_recent"}}</summary>
@@ -54,12 +77,14 @@
   <details id="quotes"{{if .Data.quotes}} open{{end}}>
     <summary>{{.Tr.T "quote_permissions"}}</summary>
     <form method="post" action="/following/library">
-      <select name="id" aria-label="{{.Tr.T "quote_permissions"}}">
-        <option value="public"{{if eq .Account.QuotePolicy "public"}} selected{{end}}>{{.Tr.T "quotes_public"}}</option>
-        <option value="followers"{{if eq .Account.QuotePolicy "followers"}} selected{{end}}>{{.Tr.T "quotes_followers"}}</option>
-        <option value="manual"{{if eq .Account.QuotePolicy "manual"}} selected{{end}}>{{.Tr.T "quotes_manual"}}</option>
-        <option value="none"{{if eq .Account.QuotePolicy "none"}} selected{{end}}>{{.Tr.T "quotes_none"}}</option>
-      </select>
+      <span class="library-select">
+        <select name="id" aria-label="{{.Tr.T "quote_permissions"}}">
+          <option value="public"{{if eq .Account.QuotePolicy "public"}} selected{{end}}>{{.Tr.T "quotes_public"}}</option>
+          <option value="followers"{{if eq .Account.QuotePolicy "followers"}} selected{{end}}>{{.Tr.T "quotes_followers"}}</option>
+          <option value="manual"{{if eq .Account.QuotePolicy "manual"}} selected{{end}}>{{.Tr.T "quotes_manual"}}</option>
+          <option value="none"{{if eq .Account.QuotePolicy "none"}} selected{{end}}>{{.Tr.T "quotes_none"}}</option>
+        </select>
+      </span>
       <button name="action" value="quote_policy">{{.Tr.T "save_changes"}}</button>
     </form>
     {{range .Data.quotes}}

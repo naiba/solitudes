@@ -401,6 +401,7 @@
 /* Following and reply pages: a dated list in the manner of the archive.
    Each post is a block under a dotted rule; actions are small text controls
    in the accent colour, like the rest of Cactus. */
+.following-page { --reader-accent: var(--color-accent-text); --reader-on-accent: var(--color-bg); }
 .following-page, .reply-page {
   --community-border: color-mix(in srgb, var(--color-text) 16%, transparent);
   --community-muted: color-mix(in srgb, var(--color-text) 72%, var(--color-bg));
@@ -480,7 +481,6 @@
 .discussion-entry[data-depth="2"] { margin-left:1rem; }
 .discussion-entry[data-depth="3"] { margin-left:2rem; }
 .discussion-entry[data-depth="4"] { margin-left:3rem; }
-.discussion-entry:target { background:color-mix(in srgb, var(--color-accent) 8%, transparent); }
 .discussion-byline { display:grid; grid-template-columns:auto minmax(0, 1fr) auto; align-items:center; gap:.5rem; font-size:.85rem; }
 .discussion-avatar { width:1.75rem; height:1.75rem; border-radius:50%; object-fit:cover; }
 .discussion-who { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 .35rem; min-width:0; }
@@ -508,7 +508,17 @@
 .reply-delete { margin-top:.5rem; }
 .reply-conversation ol { margin:0; padding:0; list-style:none; }
 .reply-conversation-item { padding:.8rem 0; border-bottom:1px dotted var(--community-border); scroll-margin-top:1rem; }
-.reply-conversation-item:target { background:color-mix(in srgb, var(--color-accent) 8%, transparent); }
+/* The fragment can select a top-level reply with no thread indent.
+   Give both reply views a gutter without moving the nested thread rule. */
+.discussion-entry:target, .reply-conversation-item:target {
+  background:color-mix(in srgb, var(--color-accent) 8%, transparent);
+  padding-inline: .8rem;
+  border-radius: .4rem;
+}
+@media (max-width: 28rem) {
+  .discussion-byline { grid-template-columns: auto minmax(0, 1fr); row-gap: .1rem; }
+  .discussion-date { grid-column: 2; }
+}
 .reply-conversation-item .reply-content { margin-top:.4rem; font-size:.9rem; }
 .reply-item-actions { display:flex; gap:1rem; margin:.3rem 0 0; font-size:.85rem; }
 .reply-cancel { margin-left:.5rem; font-size:.85rem; font-weight:400; }

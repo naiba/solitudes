@@ -293,7 +293,7 @@ func TestPostgresAccountsOfOtherServersCanBeWrittenTo(t *testing.T) {
 	site, remote := newGroupMessageSite(t)
 	followBob(t, site, remote)
 	link := "/following/private?to=" + url.QueryEscape(remote.actor("bob"))
-	_, body, _ := site.page(t, http.MethodGet, "/following/sources", "reader-session", nil)
+	_, body, _ := site.page(t, http.MethodGet, "/following/sources?group=all", "reader-session", nil)
 	if !strings.Contains(body, "data-testid=\"following-source-message\"") || !strings.Contains(body, strings.ReplaceAll(link, "&", "&amp;")) {
 		t.Fatalf("the following list has no message link: %s", body)
 	}

@@ -213,9 +213,29 @@ func followingTimeline(writer http.ResponseWriter, httpRequest *http.Request) er
 	if sourceID != "" && selected == nil {
 		return newHTTPError(http.StatusNotFound)
 	}
-	group := queryValue(httpRequest, "group")
-	data["group"] = group
-	entries, total, err := loadTimeline(solitudes.System.DB, account.ID, sourceID, page, group)
+	groupID := queryValue(httpRequest, "group_id")
+	if groupID == "ungrouped" {
+		data["group"] = followingTr(httpRequest).T("source_ungrouped")
+	} else if name := queryValue(httpRequest, "group"); groupID != "" || name != "" {
+		q := solitudes.System.DB.Where("account_id=?", account.ID)
+		if groupID != "" {
+			if uuid.Validate(groupID) != nil {
+				return newHTTPError(404)
+			}
+			q = q.Where("id=?", groupID)
+		} else {
+			q = q.Where("name=?", name)
+		}
+		var group model.SourceGroup
+		if err := q.Take(&group).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+			return newHTTPError(404)
+		} else if err != nil {
+			return err
+		}
+		groupID = group.ID
+		data["group"] = group.Name
+	}
+	entries, total, err := loadTimeline(solitudes.System.DB, account.ID, sourceID, page, groupID)
 	if err != nil {
 		return err
 	}
@@ -246,8 +266,12 @@ func loadTimeline(db *gorm.DB, accountID, sourceID string, page int, groups ...s
 	follows := "f.account_id = ?"
 	arguments := []any{accountID}
 	if len(groups) > 0 && groups[0] != "" {
-		follows += " AND f.group_name=?"
-		arguments = append(arguments, groups[0])
+		if groups[0] == "ungrouped" {
+			follows += " AND f.group_id IS NULL"
+		} else {
+			follows += " AND f.group_id=?"
+			arguments = append(arguments, groups[0])
+		}
 	}
 	if sourceID != "" {
 		follows += " AND f.id = ?"
@@ -324,7 +348,8 @@ func replyCounts(db *gorm.DB, accountID string, postIDs []string) (map[string]in
 
 type followedSourceView struct {
 	model.FollowedSource
-	Posts int64
+	GroupName string
+	Posts     int64
 }
 
 // Source counts and their filtered lists share the timeline's grants,
@@ -349,15 +374,52 @@ func renderFollowingSources(writer http.ResponseWriter, httpRequest *http.Reques
 	data := viewData{"tab": "sources", "federated": isFederated(account), "notice": followingNotice(httpRequest),
 		"max_follows": model.MaxFollowsPerAccount, "follow_target": target}
 	if isFederated(account) {
-		var sources []followedSourceView
-		// A source's count holds only the posts the member may read: it
-		// counted the followers-only posts that reached other members too.
-		if err := solitudes.System.DB.Table("followed_sources AS f").
-			Select("f.*, (SELECT count(DISTINCT o.post_id) FROM remote_post_origins o JOIN remote_posts p ON p.id = o.post_id WHERE o.source = f.target AND "+visibleSourcePost("p")+") AS posts").
-			Where("f.account_id = ?", account.ID).Order("f.created_at DESC, f.id").Scan(&sources).Error; err != nil {
+		db := solitudes.System.DB.WithContext(httpRequest.Context())
+		var groups []libraryGroup
+		if err := db.Table("source_groups g").Select("g.id,g.name,count(f.id) AS count").
+			Joins("LEFT JOIN followed_sources f ON f.group_id=g.id AND f.account_id=g.account_id").Where("g.account_id=?", account.ID).
+			Group("g.id").Order("g.position,g.name").Scan(&groups).Error; err != nil {
 			return err
 		}
-		data["sources"] = sources
+		if len(groups) > 0 {
+			groups[len(groups)-1].Last = true
+		}
+		var ungrouped int64
+		if err := db.Model(&model.FollowedSource{}).Where("account_id=? AND group_id IS NULL", account.ID).Count(&ungrouped).Error; err != nil {
+			return err
+		}
+		total := int(ungrouped)
+		selected := queryValue(httpRequest, "group")
+		for _, g := range groups {
+			total += g.Count
+			if selected == g.ID {
+				data["group_title"] = g.Name
+			}
+		}
+		data["source_groups"], data["ungrouped"], data["total"], data["selected"] = groups, ungrouped, total, selected
+		// Counting visible posts involves the recipient grants. Only do it
+		// for members of the open group, never for the entire index.
+		if selected != "" {
+			q := db.Table("followed_sources AS f").Where("f.account_id=?", account.ID)
+			switch selected {
+			case "all":
+				data["group_title"] = followingTr(httpRequest).T("source_all")
+			case "ungrouped":
+				data["group_title"] = followingTr(httpRequest).T("source_ungrouped")
+				q = q.Where("f.group_id IS NULL")
+			default:
+				if data["group_title"] == nil {
+					return newHTTPError(404)
+				}
+				q = q.Where("f.group_id=?", selected)
+			}
+			var sources []followedSourceView
+			if err := q.Select("f.*,g.name AS group_name, (SELECT count(DISTINCT o.post_id) FROM remote_post_origins o JOIN remote_posts p ON p.id = o.post_id WHERE o.source = f.target AND " + visibleSourcePost("p") + ") AS posts").
+				Joins("LEFT JOIN source_groups g ON f.group_id=g.id AND f.account_id=g.account_id").Order("f.created_at DESC,f.id").Scan(&sources).Error; err != nil {
+				return err
+			}
+			data["sources"] = sources
+		}
 	}
 	return followingRender(writer, httpRequest, "site/following_sources", followingTr(httpRequest).T("following_sources_title"), data)
 }
@@ -523,14 +585,26 @@ func followSourceHandler(writer http.ResponseWriter, httpRequest *http.Request) 
 	if err != nil {
 		return err
 	}
-	notice, err := followSource(httpRequest.Context(), account, formValue(httpRequest, "target"))
+	selected := formValue(httpRequest, "group")
+	path := sourcesPath
+	var destination sourceDestination
+	if selected != "" {
+		if selected != "ungrouped" && selected != "all" {
+			if uuid.Validate(selected) != nil {
+				return newHTTPError(400)
+			}
+			destination.id = selected
+		}
+		path += "?group=" + selected
+	}
+	notice, err := followSource(httpRequest.Context(), account, formValue(httpRequest, "target"), destination)
 	if key, ok := noticeFor(err); ok {
-		return redirectWithNotice(writer, httpRequest, "/following/sources", key)
+		return redirectWithNotice(writer, httpRequest, path, key)
 	}
 	if err != nil {
 		return err
 	}
-	return redirectWithNotice(writer, httpRequest, "/following/sources", notice)
+	return redirectWithNotice(writer, httpRequest, path, notice)
 }
 
 // Resolution runs outside the account lock. Recheck the total after
@@ -549,7 +623,7 @@ func reserveFollow(tx *gorm.DB, account *model.Account) error {
 	return nil
 }
 
-func followSource(parent context.Context, account *model.Account, input string, group ...string) (string, error) {
+func followSource(parent context.Context, account *model.Account, input string, group ...sourceDestination) (string, error) {
 	db := solitudes.System.DB
 	// reserveFollow checks capacity only on insert. Renewing a rejected
 	// follow uses its existing slot and still consumes outgoing quota.
@@ -611,7 +685,7 @@ func confirmFollow(tx *gorm.DB, actor *model.RemoteActor, request *preparedDeliv
 // followResolvedCandidate follows what followSource resolved;
 // errChangedMeanwhile when the follow it found changed before it was
 // saved.
-func followResolvedCandidate(account *model.Account, candidate *followCandidate, group ...string) (string, error) {
+func followResolvedCandidate(account *model.Account, candidate *followCandidate, group ...sourceDestination) (string, error) {
 	db := solitudes.System.DB
 	if candidate.Kind == model.FollowKindFediverse && slices.Contains(account.BlockedActors, candidate.Target) {
 		return "", &followError{"following_error_blocked"}
@@ -676,8 +750,11 @@ func followResolvedCandidate(account *model.Account, candidate *followCandidate,
 	now := time.Now()
 	source := model.FollowedSource{AccountID: account.ID, Kind: candidate.Kind, Target: candidate.Target, Name: candidate.Name, Emojis: candidate.Emojis,
 		Handle: candidate.Handle, URL: candidate.URL, Icon: candidate.Icon, State: model.FollowStateActive}
-	if len(group) > 0 {
-		source.GroupName = group[0]
+	assignGroup := func(tx *gorm.DB) error {
+		if len(group) == 0 {
+			return nil
+		}
+		return group[0].assign(tx, &source)
 	}
 	if candidate.Kind == model.FollowKindFediverse {
 		actor, err := remoteActorFromCache(candidate.Target)
@@ -702,12 +779,21 @@ func followResolvedCandidate(account *model.Account, candidate *followCandidate,
 			if err := reserveFollow(tx, account); err != nil {
 				return err
 			}
+			if err := assignGroup(tx); err != nil {
+				return err
+			}
 			result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&source)
 			if result.Error == nil && result.RowsAffected == 0 {
 				return errAlreadyDone
 			}
 			return result.Error
 		}); err != nil && !errors.Is(err, errAlreadyDone) {
+			// A group removed during discovery cannot receive a redirect.
+			// Preserve the same form error as for a feed subscription.
+			var formError *httpError
+			if errors.As(err, &formError) {
+				return "", formError
+			}
 			// A concurrent follow can fill the last slot after the form check.
 			if _, known := noticeFor(err); known {
 				return "", err
@@ -752,6 +838,9 @@ func followResolvedCandidate(account *model.Account, candidate *followCandidate,
 		// Until maintenance, a previous subscription can still have reading
 		// grants. A new first import may restore only entries it actually sees.
 		if err := tx.Exec(`DELETE FROM remote_post_origins o USING remote_posts p WHERE p.id=o.post_id AND o.source=? AND `+model.OriginKindSQL("p")+`='feed' AND NOT EXISTS(SELECT 1 FROM followed_sources WHERE kind='feed' AND target=?)`, candidate.Target, candidate.Target).Error; err != nil {
+			return err
+		}
+		if err := assignGroup(tx); err != nil {
 			return err
 		}
 		// Roll back the charge if a concurrent request already subscribed.

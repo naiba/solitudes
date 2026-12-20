@@ -185,7 +185,7 @@ func TestPostgresFollowedActorRefresh(t *testing.T) {
 	if err := s.db.Take(&actor, "id=?", bob).Error; err != nil {
 		t.Fatal(err)
 	}
-	code, html, _ := s.page(t, "GET", "/following/sources", "author-session", nil)
+	code, html, _ := s.page(t, "GET", "/following/sources?group=all", "author-session", nil)
 	if code != 200 || actor.Name != "Bob Remote" || strings.Contains(html, src.Name) || !strings.Contains(html, actor.Name) {
 		t.Error(code, actor.Name, strings.Contains(html, src.Name))
 	}

@@ -57,6 +57,8 @@
     {"locale": "zh", "key": "outgoing_webmentions", "trans": "发出的"},
     {"locale": "zh", "key": "following_title", "trans": "关注"},
     {"locale": "zh", "key": "following_private_title", "trans": "私信"},
+    {"locale": "zh", "key": "source_ungrouped", "trans": "未分组"},
+    {"locale": "zh", "key": "source_all", "trans": "全部来源"},
     {"locale": "zh", "key": "following_sources_title", "trans": "关注列表"},
     {"locale": "zh", "key": "following_post_title", "trans": "关注的内容"},
     {"locale": "zh", "key": "reply_page_title", "trans": "{0} 的回复"}

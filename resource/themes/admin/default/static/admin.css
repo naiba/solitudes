@@ -114,7 +114,22 @@
 .admin-button.compact { min-height: 32px; font-size: 12px; padding: 5px 10px; }
 .admin-button.danger { background: transparent; border-color: var(--border-color); color: var(--danger-strong); }
 .admin-button.danger:hover { background: var(--danger-light); border-color: var(--danger-strong); color: var(--danger-strong); }
-.admin-shell :is(input, select, textarea):not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.editor-title-input):not(.vditor-textarea) { border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-primary); color: var(--text-primary); padding: 8px 11px; min-width: 0; max-width: 100%; font-size: 13px; }
+.admin-shell :is(input, textarea):not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.editor-title-input):not(.vditor-textarea),
+.admin-shell select { border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-primary); color: var(--text-primary); padding: 8px 11px; min-width: 0; max-width: 100%; font-size: 13px; }
+/* The native arrow sits against the edge even with padding. Reserve space
+   for an inset chevron without covering the clickable part of the select. */
+@media (forced-colors: none) {
+  .admin-shell select:not([multiple]):is(:not([size]), [size="1"]) {
+    appearance: none;
+    cursor: pointer;
+    padding-inline-end: 34px;
+    background-image: linear-gradient(45deg, transparent 36%, currentColor 38% 62%, transparent 64%),
+                      linear-gradient(-45deg, transparent 36%, currentColor 38% 62%, transparent 64%);
+    background-position: right 16px center, right 11px center;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+  }
+}
 .admin-shell :is(input, select, textarea):focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .admin-shell input[type=checkbox] { accent-color: var(--accent-primary); width: 16px; height: 16px; }
 .admin-shell input[type=file] { width: 100%; }
@@ -235,6 +250,9 @@
 }
 @media (max-width: 700px) {
   .admin-container, .identity-admin { padding: 24px 16px; }
+  /* Nested card padding leaves too little room for the longer audience
+     and poll options on phones, even when their labels wrap. */
+  .editor-container { padding: 1rem; }
   .admin-topbar { padding: 0 12px; gap: 8px; }
   .admin-breadcrumb > span:not(:last-child) { display: none; }
   .admin-topbar-actions { gap: 4px; }
@@ -267,7 +285,7 @@
 .access-dialog::backdrop { background:#0008; }
 .access-dialog form { display:grid; gap:12px; }
 .access-dialog h2 { font-size:1.15rem; font-weight:600; }
-.access-dialog select,.access-dialog textarea { width:100%; padding:8px; border:1px solid #8886; border-radius:6px; color:inherit; background:transparent; }
+.access-dialog select,.access-dialog textarea { width:100%; }
 .access-dialog p { font-size:.85rem; opacity:.75; }
 .access-dialog-actions { display:flex; justify-content:flex-end; gap:8px; }
 .theme-picker-help { margin:0 0 16px; color:var(--text-secondary); font-size:13px; }

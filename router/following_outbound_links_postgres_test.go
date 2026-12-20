@@ -33,7 +33,7 @@ func followingPagesLeaveThroughTheRedirectPage(t *testing.T, theme string) {
 	if err := site.db.Take(&post, "object_id = ?", note["id"]).Error; err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/following", "/following/sources", "/following/posts/" + post.ID} {
+	for _, path := range []string{"/following", "/following/sources?group=all", "/following/posts/" + post.ID} {
 		status, body, _ := site.page(t, http.MethodGet, path, "reader-session", nil)
 		if status != http.StatusOK {
 			t.Fatalf("%s: %d", path, status)

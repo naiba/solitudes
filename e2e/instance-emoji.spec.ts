@@ -33,6 +33,152 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+// The admin theme is shared across the three sites. Exercise it once.
+if (theme === 'indie') {
+  test('admin category index, picker order and cross-category search', async ({ page }) => {
+    await login(page, 'author');
+    await page.setViewportSize({width: 320, height: 740});
+    await page.goto('/admin/emojis');
+    const folders = page.locator('.emoji-folder[data-name]');
+    const fox = page.locator('.emoji-folder[data-name=Blobfox]');
+    const input = fox.locator('input[name=name]');
+    await expect(folders).toHaveCount(2);
+    await expect(fox).toHaveAttribute('data-count', '24');
+    await expect(page.locator('.emoji-entry,.emoji-create')).toHaveCount(0);
+    await fox.locator('summary').press('Enter');
+    const category = 'A:B&"' + '界'.repeat(43);
+    await input.fill(category);
+    // A rejected edit leaves the draft intact, with all mutations locked in flight.
+    const pending = Promise.withResolvers<void>();
+    await page.route('**/admin/emojis', async route => {
+      await pending.promise;
+      await route.fulfill({status: 400});
+    }, {times: 1});
+    const rejected = page.waitForEvent('dialog').then(async dialog => {
+      await dialog.accept();
+      return dialog.message();
+    });
+    await input.press('Enter');
+    await expect(page.locator('.emoji-new button')).toBeDisabled();
+    pending.resolve();
+    expect(await rejected).toContain('48');
+    await expect(input).toHaveValue(category);
+    await expect(fox.locator('[value=group_rename]')).toBeEnabled();
+    await input.press('Enter');
+    await expect(folders.first()).toHaveAttribute('data-name', category);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await folders.first().locator('summary').click();
+    await folders.first().locator('[value=group_down]').click();
+    await expect(folders.last()).toHaveAttribute('data-name', category);
+    await page.locator('#emoji-search').fill(':blobfoxwave:');
+    await page.locator('#emoji-search').press('Enter');
+    const entry = page.locator('.emoji-entry[data-code=blobfoxwave]');
+    await expect(page.locator('.emoji-entry')).toHaveCount(1);
+    await expect(entry).toHaveAttribute('data-category', category);
+    await entry.click();
+    await expect(page.locator('[value=delete]')).toBeDisabled();
+    await page.locator('[value=disable]').click();
+    await expect(entry.locator('.emoji-off')).toBeVisible();
+    await expect(page.locator('#emoji-search')).toHaveValue(':blobfoxwave:');
+    await entry.click();
+    await page.locator('[value=enable]').click();
+    await expect(entry.locator('.emoji-off')).toHaveCount(0);
+    await login(page, 'reader');
+    await page.goto('/field-notes-indie-desktop-light');
+    await page.locator('.emoji-trigger').click();
+    const picker = page.locator('dialog.emoji-picker');
+    await expect(picker.locator('.emoji-options strong')).toHaveText(['Blobhaj',category]);
+    await picker.getByRole('searchbox').fill('A:B');
+    await expect(picker.locator('img')).toHaveCount(24);
+    await picker.getByRole('searchbox').fill(':blobfoxwave:');
+    await expect(picker.locator('img')).toHaveCount(1);
+    await picker.getByRole('button', {name: ':blobfoxwave:'}).click();
+    await expect(page.locator('#id_content')).toHaveValue(':blobfoxwave:');
+    await login(page, 'author');
+    await page.goto('/admin/emojis');
+    await folders.last().locator('summary').click();
+    await folders.last().locator('input[name=name]').fill('Blobfox');
+    await folders.last().locator('[value=group_rename]').click();
+    await fox.locator('summary').click();
+    await fox.locator('[value=group_up]').click();
+    await expect(folders.first()).toHaveAttribute('data-name', 'Blobfox');
+  });
+
+  test('admin category creation, uploads, batch edits and mixed deletion protection', async ({ page }) => {
+    await login(page, 'author');
+    await page.goto('/admin/emojis');
+    await page.locator('.emoji-new input').fill('Animals');
+    await page.locator('.emoji-new button').click();
+    const folder = page.locator('.emoji-folder[data-name=Animals]');
+    await expect(folder).toHaveAttribute('data-count', '0');
+    await folder.locator('a').click();
+    await expect(page.locator('#emoji-empty')).toBeVisible();
+    const create = page.locator('.emoji-create');
+    const entries = page.locator('.emoji-entry');
+    const selectAll = page.locator('#emoji-select-all');
+    for (const code of ['library_fox','library_cat']) {
+      await create.locator('[name=code]').fill(code);
+      await create.locator('[name=image]').setInputFiles(path.resolve('../internal/model/blobfox/blobfox.png'));
+      await create.locator('[value=create]').click();
+      await expect(page.locator('.emoji-entry[data-code=' + code + ']')).toHaveAttribute('data-category','Animals');
+    }
+    await selectAll.check();
+    await page.locator('[value=disable]').click();
+    await expect(entries.locator('.emoji-off')).toHaveCount(2);
+    await selectAll.check();
+    await page.locator('[value=enable]').click();
+    await expect(entries.locator('.emoji-off')).toHaveCount(0);
+    await selectAll.check();
+    await page.locator('select[name=category]').selectOption({label:'Blobfox'});
+    await page.locator('[value=category]').click();
+    await expect(entries).toHaveCount(0);
+    await page.goto('/admin/emojis');
+    await folder.locator('summary').click();
+    page.once('dialog', dialog => dialog.accept());
+    await folder.locator('[value=group_delete]').click();
+    await expect(folder).toHaveCount(0);
+    await page.locator('.emoji-folder[data-name=Blobfox] a').click();
+    await expect(entries).toHaveCount(26);
+    await selectAll.check();
+    const remove = page.locator('[value=delete]');
+    await expect(remove).toBeDisabled();
+    await selectAll.uncheck();
+    for (const item of await page.locator('.emoji-entry[data-code^=library_] input').all()) await item.check();
+    await expect(remove).toBeEnabled();
+    page.once('dialog', dialog => dialog.dismiss());
+    await remove.click();
+    await expect(entries).toHaveCount(26);
+    page.once('dialog', dialog => dialog.accept());
+    await remove.click();
+    await expect(entries).toHaveCount(24);
+    await page.reload();
+    await expect(entries).toHaveCount(24);
+  });
+
+  test('admin select arrows leave room for labels and keep native keyboard control', async ({ page }) => {
+    await login(page, 'author');
+    await page.setViewportSize({width: 390, height: 844});
+    for (const [url, count] of [['/admin/users', 2], ['/admin/audit', 2], ['/admin/oidc/clients', 1],
+      ['/admin/publish', 6], ['/admin', 2], ['/admin/emojis?category=all', 1]] as const) {
+      expect((await page.goto(url))?.status()).toBe(200);
+      const selects = page.locator('main select');
+      expect(await selects.count(), url).toBeGreaterThanOrEqual(count);
+      for (const select of await selects.all()) {
+        const space = await select.evaluate(el => parseFloat(getComputedStyle(el).paddingInlineEnd));
+        expect(space, url).toBeGreaterThanOrEqual(30);
+      }
+      if (url === '/admin/users') {
+        const role = page.locator('.identity-filters select');
+        await role.press('ArrowDown');
+        await expect(role).toHaveValue('admin');
+        await page.emulateMedia({forcedColors: 'active'});
+        await expect(role).toHaveCSS('appearance', 'auto');
+        await page.emulateMedia({forcedColors: 'none'});
+      }
+    }
+  });
+}
+
 for (const profile of profiles) for (const color of colors) {
   test(`${theme} ${profile} ${color} emoji library and composers`, async ({ page }) => {
     test.setTimeout(90000);
@@ -76,10 +222,10 @@ for (const profile of profiles) for (const color of colors) {
     await login(page, 'author');
     if (theme === 'indie') {
       await visit('/admin/emojis');
-      await expect(page.locator('.emoji-entry')).toHaveCount(48);
-      await expect(page.locator('.emoji-entry img').first()).toHaveJSProperty('naturalWidth', 128);
+      await expect(page.locator('.emoji-folder[data-name]')).toHaveCount(2);
       await capture('management');
-      await page.locator('#emoji-search').fill('Blobhaj');
+      await page.locator('.emoji-folder[data-name=Blobhaj] a').click();
+      await expect(page.locator('.emoji-entry img').first()).toHaveJSProperty('naturalWidth', 128);
       await expect(page.locator('.emoji-entry:visible')).toHaveCount(24);
       await page.locator('.emoji-entry:visible').first().scrollIntoViewIfNeeded();
       await capture('management-list');

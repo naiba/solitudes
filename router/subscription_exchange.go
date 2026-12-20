@@ -33,8 +33,11 @@ func exportSources(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var sources []model.FollowedSource
-	if err := solitudes.System.DB.Where("account_id=?", a.ID).Order("group_name,name,id").Find(&sources).Error; err != nil {
+	var sources []struct {
+		model.FollowedSource
+		GroupName string
+	}
+	if err := solitudes.System.DB.Table("followed_sources AS f").Select("f.*,g.name AS group_name").Joins("LEFT JOIN source_groups g ON f.group_id=g.id AND f.account_id=g.account_id").Where("f.account_id=?", a.ID).Order("g.position,f.name,f.id").Scan(&sources).Error; err != nil {
 		return err
 	}
 	format := queryValue(r, "format")
@@ -221,7 +224,7 @@ func importSources(w http.ResponseWriter, r *http.Request) error {
 			failed = append(failed, row.target)
 			continue
 		}
-		_, err := followSource(ctx, a, row.target, row.group)
+		_, err := followSource(ctx, a, row.target, sourceDestination{importName: strings.TrimSpace(row.group)})
 		if err != nil {
 			failed = append(failed, row.target)
 		}

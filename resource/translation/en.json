@@ -57,6 +57,8 @@
     {"locale": "en", "key": "outgoing_webmentions", "trans": "Sent"},
     {"locale": "en", "key": "following_title", "trans": "Following"},
     {"locale": "en", "key": "following_private_title", "trans": "Messages"},
+    {"locale": "en", "key": "source_ungrouped", "trans": "Ungrouped"},
+    {"locale": "en", "key": "source_all", "trans": "All sources"},
     {"locale": "en", "key": "following_sources_title", "trans": "Following list"},
     {"locale": "en", "key": "following_post_title", "trans": "Followed post"},
     {"locale": "en", "key": "reply_page_title", "trans": "Reply by {0}"}

@@ -331,7 +331,7 @@ func TestPostgresFeedAvatarAndChildReplyLink(t *testing.T) {
 	if err := s.db.Create(&model.FollowedSource{AccountID: s.reader.ID, Kind: model.FollowKindFeed, Target: feed, Name: "Test blog", State: model.FollowStateActive}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if status, body, _ := s.page(t, "GET", "/following/sources", "reader-session", nil); status != 200 || strings.Contains(body, "seed=https%3A%2F%2Fblog.example%2Fsecret-address") {
+	if status, body, _ := s.page(t, "GET", "/following/sources?group=all", "reader-session", nil); status != 200 || strings.Contains(body, "seed=https%3A%2F%2Fblog.example%2Fsecret-address") {
 		t.Error("avatar disclosed subscription", status)
 	}
 	root := model.RemotePost{ObjectID: "https://blog.example/root", PublishedAt: time.Now()}

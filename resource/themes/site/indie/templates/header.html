@@ -24,7 +24,7 @@
     {{/* One serif face for everything, served by the theme itself. It covers
          Latin text; Chinese falls through to the system serif. */}}
     <link rel="preload" as="font" type="font/woff2" href="/static/site/indie/fonts/newsreader-latin.woff2" crossorigin>
-    <link rel="stylesheet" href="/static/site/indie/css/indie.css?v=article-facts">
+    <link rel="stylesheet" href="/static/site/indie/css/indie.css?v=reply-insets">
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="preconnect" href="https://unpkg.com">
     <link rel="dns-prefetch" href="https://gravatar.loli.net">
@@ -66,7 +66,7 @@
     {{/* Other sites discover where to send replies (W3C Webmention). The
          article handler also sends this as an HTTP Link header. */}}
     {{if .Data.webmention_endpoint}}<link rel="webmention" href="{{.Data.webmention_endpoint}}">{{end}}
-    {{if or .Data.profile .Data.federated}}<link rel="stylesheet" href="/static/site/indie/css/library.css?v=poll-duration">{{end}}
+    {{if or .Data.profile .Data.federated}}<link rel="stylesheet" href="/static/site/shared/reader-library.css">{{end}}
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
     <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
 </head>

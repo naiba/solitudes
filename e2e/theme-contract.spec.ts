@@ -6289,6 +6289,21 @@ const followerEmail = process.env.E2E_FOLLOWER_EMAIL;
 const followingPostID = '00000000-0000-4000-9000-00000000e2e1';
 const followingReplyID = '00000000-0000-4000-a000-00000000e2e1';
 
+async function expectReplyHighlight(entry: Locator) {
+  await expect(entry).toHaveCount(1);
+  const highlighted = await entry.evaluate(el => {
+    const style = getComputedStyle(el);
+    return {
+      target: el.matches(':target'),
+      background: style.backgroundColor,
+      inset: Math.min(parseFloat(style.paddingLeft), parseFloat(style.paddingRight)),
+    };
+  });
+  expect(highlighted.target).toBe(true);
+  expect(highlighted.background).not.toBe('rgba(0, 0, 0, 0)');
+  expect(highlighted.inset).toBeGreaterThanOrEqual(10);
+}
+
 // Following other sites: the reading page, the list of follows, a post with
 // its reply form and the public reply page, as a member who joined the
 // fediverse. Fixture: router/browser_e2e_test.go resetFollowingFixture.
@@ -6374,6 +6389,7 @@ test('members follow other sites, reply, like and boost from the reading page', 
   await expect(entries).toHaveCount(5);
   await expect(entries.nth(2)).toContainText('Which bridge?');
   await expect(entries.nth(2)).toHaveAttribute('data-depth', '2');
+  await expectReplyHighlight(entries.nth(2));
   await expect(page.locator('#following-reply-title')).toContainText('Lin Remote');
 
   // Reply to the post itself; the reply also has a public page of its own.
@@ -6381,6 +6397,7 @@ test('members follow other sites, reply, like and boost from the reading page', 
   await page.getByTestId('following-reply-submit').click();
   const mine = entries.filter({ hasText: 'Where is this park?' });
   await expect(mine).toHaveAttribute('data-depth', '1');
+  await expectReplyHighlight(mine);
   await mine.locator('.discussion-date').click();
   await expect(page).toHaveURL(/\/replies\/[0-9a-f-]{36}$/);
   await expect(page.getByTestId('reply-content').locator('strong')).toHaveText('pretty');
@@ -6389,11 +6406,40 @@ test('members follow other sites, reply, like and boost from the reading page', 
 
   // The list of follows; an address that leads nowhere says so.
   await page.goto('/following/sources', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('following-source')).toHaveCount(2);
+  await expect(page.getByTestId('following-source')).toHaveCount(0);
+  const ungrouped = page.locator('a[href="/following/sources?group=ungrouped"]');
+  await expect(ungrouped).toContainText('2');
   await page.getByTestId('following-target').fill('nothing-here.invalid');
   await page.getByTestId('following-add-submit').click();
   await expect(page.getByTestId('following-notice')).toBeVisible();
+  const name = 'Garden & tea + #1';
+  await page.locator('.source-group input[name=name]').first().fill(name);
+  await page.locator('[value=group_create]').click();
+  const folder = page.locator('.source-folder').filter({hasText:name});
+  await expect(folder).toHaveAttribute('data-count','0');
+  await ungrouped.click();
   await expect(page.getByTestId('following-source')).toHaveCount(2);
+  const garden = page.getByTestId('following-source').filter({ hasText: 'Garden Notes' });
+  const move = page.locator('#move-sources button');
+  await expect(move).toBeDisabled();
+  await garden.getByRole('checkbox').check();
+  await page.locator('#move-sources select').selectOption({label:name});
+  await move.click();
+  await expect(page.locator('.source-breadcrumb')).toContainText(name);
+  await expect(page.getByTestId('following-source')).toHaveCount(1);
+  await expect(garden).toBeVisible();
+  await page.locator('.source-breadcrumb a[href*="group_id="]').click();
+  await expect(posts).toHaveCount(1);
+  await expect(posts.first()).toContainText('balcony gardening');
+  await page.goto('/following/sources');
+  await expect(folder).toHaveAttribute('data-count','1');
+  await folder.locator('summary').click();
+  page.once('dialog', dialog => dialog.accept());
+  await folder.locator('button[value=group_delete]').click();
+  await expect(folder).toHaveCount(0);
+  await ungrouped.click();
+  await expect(page.getByTestId('following-source')).toHaveCount(2);
+  await expect(garden).toBeVisible();
 
   // The pages of the section share one width, and none scrolls sideways on a phone.
   const widths: number[] = [];
@@ -6414,7 +6460,10 @@ test('members follow other sites, reply, like and boost from the reading page', 
   await page.context().clearCookies();
   await page.goto('/replies/' + followingReplyID, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('reply-entry')).toContainText('spring');
-  await expect(page.getByTestId('reply-conversation-item')).toContainText('Thank you!');
+  const answer = page.getByTestId('reply-conversation-item');
+  await expect(answer).toContainText('Thank you!');
+  await page.goto('/replies/' + followingReplyID + '#' + await answer.getAttribute('id'));
+  await expectReplyHighlight(answer);
   await expect(page.getByTestId('reply-form')).toHaveCount(0);
   // Replies go out from fediverse accounts, which only authors have.
   await expect(page.getByTestId('reply-authors-only')).toBeVisible();

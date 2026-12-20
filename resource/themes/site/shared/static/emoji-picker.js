@@ -25,18 +25,19 @@
     let catalog, insert, request;
     function render() {
         if (!catalog) return;
-        const term = search.value.trim().toLowerCase().replaceAll(':', '');
+        const term = search.value.trim().toLowerCase();
         list.replaceChildren();
         let category;
         for (const entry of catalog) {
-            if (!entry.visible_in_picker || ![entry.shortcode, entry.category].some(s => s.toLowerCase().includes(term))) continue;
+            // Keep colons in category names and match a pasted :shortcode: exactly.
+            const code = ':' + entry.shortcode + ':';
+            if (!entry.visible_in_picker || ![code, entry.category].some(s => s.toLowerCase().includes(term))) continue;
             if (category !== entry.category) {
                 category = entry.category;
                 const heading = document.createElement('strong');
                 heading.textContent = category || labels.other;
                 list.append(heading);
             }
-            const code = ':' + entry.shortcode + ':';
             const button = document.createElement('button');
             button.type = 'button';
             button.title = code;
@@ -78,10 +79,9 @@
         }
     }
     fields.forEach(field => {
-        // Comments, replies and messages share the toolbar above the field.
-        // The short post composer has its own standalone button.
-        const tools = field.parentElement.querySelector('.comment-markdown-tools');
-        // The comment toolbar omits its button for an empty catalog.
+        // Both toolbars omit their button for an empty catalog. Only the
+        // inline quote form still needs a standalone button.
+        const tools = field.parentElement.querySelector('.comment-markdown-tools, .status-tools');
         const trigger = tools ? tools.querySelector('.emoji-trigger') : document.createElement('button');
         if (!trigger) return;
         if (!tools) {

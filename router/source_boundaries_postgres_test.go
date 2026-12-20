@@ -769,7 +769,7 @@ func TestPostgresRefusedSourceCount(t *testing.T) {
 		if status != 200 || strings.Contains(body, p.ID) != (n == 1) {
 			t.Errorf("admin filter %s: %d", state, status)
 		}
-		code, page, _ := s.page(t, "GET", "/following/sources", "reader-session", nil)
+		code, page, _ := s.page(t, "GET", "/following/sources?group=all", "reader-session", nil)
 		if code != 200 || !strings.Contains(page, fmt.Sprintf("· %d posts", n)) && !strings.Contains(page, fmt.Sprintf("· %d 条内容", n)) {
 			t.Errorf("%s source count differs from timeline %d: %d", state, n, code)
 		}

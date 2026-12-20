@@ -332,15 +332,76 @@ test('edits during a save survive a conflict and a successful close cannot be su
   await expect(close).toBeDisabled();
 });
 
+test('a plain status excludes a cancelled poll and retains the selected audience and warning', async ({ page }) => {
+  await page.goto('/following/library');
+  await page.locator('#compose > summary').click();
+  const editor = page.locator('#compose');
+  const audience = editor.locator('[name=audience]');
+  const warning = editor.locator('[name=cw]');
+  const poll = editor.locator('[aria-controls=statusPoll]');
+  const choices = editor.locator('[name=choices]');
+  await expect(audience).toHaveValue('followers');
+  await expect(warning).toBeHidden();
+  await expect(choices).toBeHidden();
+  await expect(choices).toBeDisabled();
+  await audience.selectOption('unlisted');
+  await expect(editor.locator('#statusAudienceHint span:visible')).toHaveText(/anyone with the link/);
+  await editor.locator('[aria-controls=statusWarning]').click();
+  await warning.fill('Spoilers');
+  await editor.locator('[name=body]').fill('The last scene');
+  await poll.click();
+  await choices.fill('Yes\nNo');
+  await editor.locator('[name=multiple]').check();
+  await editor.locator('[name=poll_duration]').fill('0');
+  await poll.click();
+  await expect(choices).toBeDisabled();
+  await poll.click();
+  await expect(choices).toHaveValue('Yes\nNo');
+  await poll.click();
+  const save = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/following/library'));
+  await editor.locator('button[value=publish_status]').click();
+  const form = new URLSearchParams((await save).postData()!);
+  expect(Object.fromEntries(form)).toEqual({
+    action: 'publish_status', audience: 'unlisted', cw: 'Spoilers', body: 'The last scene',
+  });
+  await page.locator('#statuses > summary').click();
+  await page.locator('#statuses details > summary').filter({ hasText: 'Spoilers' }).click();
+  await expect(page.locator('#statuses')).toContainText('The last scene');
+});
+
+test('library selectors reserve space for the arrow on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto('/following/library');
+  await page.locator('#compose > summary').click();
+  await page.locator('[aria-controls=statusPoll]').click();
+  await page.locator('#quotes > summary').click();
+  for (const selector of ['#statusAudience', '#statusPollUnit', '#quotes select']) {
+    const select = page.locator(selector);
+    await expect(select).toBeVisible();
+    const { padding, inset, right } = await select.evaluate(el => ({
+      padding: parseFloat(getComputedStyle(el).paddingInlineEnd),
+      inset: parseFloat(getComputedStyle(el.parentElement!, '::after').insetInlineEnd),
+      right: el.getBoundingClientRect().right,
+    }));
+    expect(inset).toBeGreaterThanOrEqual(8);
+    expect(padding).toBeGreaterThanOrEqual(inset + 12);
+    expect(right).toBeLessThanOrEqual(320);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
 test('federated post duration controls submit only the chosen unit and closing retains the results', async ({ page }) => {
   await page.goto('/following/library');
-  await page.locator('#compose summary').click();
+  await page.locator('#compose > summary').click();
+  await page.locator('[aria-controls=statusPoll]').click();
   const unit = page.locator('#statusPollUnit');
   const amount = page.locator('#compose [name=poll_duration]');
   await expect(unit).toHaveValue('hours');
   await expect(amount).toHaveValue('24');
   for (const [name, min, max] of [['minutes', 5, 43829], ['hours', 1, 730], ['days', 1, 30]] as const) {
     await unit.selectOption(name);
+    await amount.fill('');
+    expect(await amount.evaluate((el: HTMLInputElement) => el.validity.valueMissing)).toBe(true);
     for (const n of [min - 1, min, max, max + 1]) {
       await amount.fill(String(n));
       expect(await amount.evaluate((el: HTMLInputElement) => el.checkValidity())).toBe(n >= min && n <= max);
@@ -350,6 +411,7 @@ test('federated post duration controls submit only the chosen unit and closing r
     await unit.selectOption(name);
     await expect(amount).toBeDisabled();
     await expect(amount).toBeHidden();
+    expect(await amount.evaluate((el: HTMLInputElement) => el.checkValidity())).toBe(true);
   }
   await page.locator('#compose [name=body]').fill('A walk tomorrow?');
   await page.locator('#compose [name=choices]').fill('Yes\nNo');
@@ -358,7 +420,7 @@ test('federated post duration controls submit only the chosen unit and closing r
   const form = new URLSearchParams((await save).postData()!);
   expect(form.get('poll_unit')).toBe('unlimited');
   expect(form.has('poll_duration')).toBe(false);
-  await page.locator('#statuses summary').click();
+  await page.locator('#statuses > summary').click();
   const close = page.locator('#statuses button[value=close_poll]');
   await expect(close).toBeVisible();
   page.once('dialog', dialog => dialog.accept());

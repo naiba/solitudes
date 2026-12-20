@@ -421,6 +421,12 @@
    dispatches set like the journal: each post under a hairline, serif names
    and titles, small sans-serif metadata. The reading column stays narrow.
    --------------------------------------------------------------------------- */
+/* Match native menus and checkboxes to the chosen paper colour. */
+.following-page { --reader-accent: var(--accent); --reader-on-accent: var(--accent-contrast); color-scheme: light; }
+html.dark .following-page { color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) .following-page { color-scheme: dark; }
+}
 .following-page, .reply-page { margin: 0 auto 3rem; overflow-wrap: anywhere; }
 .following-page > :not(.following-heading), .reply-page > * { max-width: 46rem; margin-left: auto; margin-right: auto; }
 .following-heading { padding: 2.5rem 0 1.5rem; text-align: center; }
@@ -508,7 +514,6 @@
 .discussion-entry[data-depth="2"] { margin-left: 1.25rem; }
 .discussion-entry[data-depth="3"] { margin-left: 2.5rem; }
 .discussion-entry[data-depth="4"] { margin-left: 3.75rem; }
-.discussion-entry:target { background: color-mix(in srgb, var(--accent) 8%, var(--bg)); }
 .discussion-byline { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .55rem; }
 .discussion-avatar { width: 2rem; height: 2rem; border-radius: 50%; object-fit: cover; }
 .discussion-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .375rem; min-width: 0; }
@@ -542,7 +547,17 @@
 .reply-delete { margin-top: .75rem; }
 .reply-conversation ol { margin: 0; padding: 0; list-style: none; }
 .reply-conversation-item { padding: 1rem 0; border-bottom: 1px solid var(--border); }
-.reply-conversation-item:target { background: color-mix(in srgb, var(--accent) 8%, var(--bg)); }
+/* The fragment can select a top-level reply with no thread indent.
+   Give both reply views a gutter without moving the nested thread rule. */
+.discussion-entry:target, .reply-conversation-item:target {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+  padding-inline: .8rem;
+  border-radius: .4rem;
+}
+@media (max-width: 28rem) {
+  .discussion-byline { grid-template-columns: auto minmax(0, 1fr); row-gap: .1rem; }
+  .discussion-date { grid-column: 2; }
+}
 .reply-conversation-item .reply-author { font-size: 1rem; }
 .reply-conversation-item .reply-content { margin-top: .5rem; font-size: .95rem; }
 .reply-item-actions { display: flex; gap: 1rem; margin-top: .35rem; font-size: .82rem; }

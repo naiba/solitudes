@@ -364,6 +364,9 @@ func initializeDatabase(db *gorm.DB) error {
 		&model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{}, &model.OutgoingCharge{}, &model.FormSubmission{}); err != nil {
 		return fmt.Errorf("failed to auto migrate models: %w", err)
 	}
+	if err := model.MigrateSourceGroups(db); err != nil {
+		return fmt.Errorf("migrate subscription groups: %w", err)
+	}
 	if err := model.MigrateDatabasePolicy(db); err != nil {
 		return err
 	}
