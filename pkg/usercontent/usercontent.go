@@ -14,6 +14,8 @@ import (
 	"github.com/88250/lute/ast"
 	"github.com/PuerkitoBio/goquery"
 	"github.com/microcosm-cc/bluemonday"
+	xhtml "golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 // IntroductionIDPrefix starts every element ID in an introduction. Headings
@@ -248,18 +250,40 @@ func finish(sanitized, idPrefix string, image ImageSource, external ExternalLink
 // CommentText is a comment as plain text on one line, for excerpts,
 // notifications and other places that cannot show formatting.
 func CommentText(markdown string) string {
-	// Read the sanitized HTML before finish turns images into links: the
-	// link text was the bare description, which read as part of the
-	// sentence, or the image address when there was none.
+	var text strings.Builder
+	WalkCommentText(markdown, func(s string, _ bool) { text.WriteString(s) })
+	return strings.Join(strings.Fields(text.String()), " ")
+}
+
+// WalkCommentText strips formatting but keeps track of literal text. Once
+// flattened, a shortcode in a link, code sample or image description would
+// be indistinguishable from an emoji the author intended to display.
+func WalkCommentText(markdown string, visit func(text string, literal bool)) {
 	document, err := goquery.NewDocumentFromReader(strings.NewReader("<body>" + commentPolicy.Sanitize(commentEngine.MarkdownStr("comment", markdown)) + "</body>"))
 	if err != nil {
-		return ""
+		return
 	}
-	body := document.Find("body")
-	body.Find("img").Each(func(_ int, img *goquery.Selection) {
-		img.ReplaceWithHtml(html.EscapeString(strings.TrimSpace("🖼 " + strings.TrimSpace(img.AttrOr("alt", "")))))
-	})
-	body.Find("br").ReplaceWithHtml(" ")
-	body.Find("p, li, pre, blockquote").AppendHtml(" ")
-	return strings.Join(strings.Fields(body.Text()), " ")
+	var walk func(*xhtml.Node, bool)
+	walk = func(n *xhtml.Node, literal bool) {
+		if n.Type == xhtml.TextNode {
+			visit(n.Data, literal)
+			return
+		}
+		switch n.DataAtom {
+		case atom.A, atom.Code, atom.Pre:
+			literal = true
+		case atom.Img:
+			// Only the description belongs in a summary, never the image URL.
+			alt := goquery.NewDocumentFromNode(n).AttrOr("alt", "")
+			visit(strings.TrimSpace("🖼 "+strings.TrimSpace(alt)), true)
+		}
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			walk(child, literal)
+		}
+		switch n.DataAtom {
+		case atom.Br, atom.P, atom.Li, atom.Pre, atom.Blockquote:
+			visit(" ", true)
+		}
+	}
+	walk(document.Find("body").Get(0), false)
 }

@@ -136,6 +136,9 @@ func articleCompare(writer http.ResponseWriter, httpRequest *http.Request) error
 	// Templates get revision metadata and sanitized changes, never another
 	// path to raw source or the latest article's unfiltered fragments.
 	latest.Content, before.Content, after.Content = "", "", ""
+	// The chapter's section, like its breadcrumb, depends on whether the
+	// reader can see the book. Do not infer that from BookRefer alone.
+	relatedBook(&latest, currentAccount(writer, httpRequest))
 	data := viewData{
 		"title": fmt.Sprintf("%s · v%d ↔ v%d", latest.Title, from, to), "noindex": true,
 		"article": latest, "before": before, "after": after, "changes": rows, "changed": changed,

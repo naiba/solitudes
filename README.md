@@ -105,7 +105,7 @@ The [weekly timer](ops/solitudes-restore.timer) and [service](ops/solitudes-rest
 - Verified users appear in the reader circle by default and can leave in their account settings. Emails remain private.
 - Signed-in readers can use the toolbar at the top of the comment box or type Markdown directly. Pick a **Site emoji** or type its shortcode. Select text to make it bold, quote it or add a link. **More formats** offers italics, strikethrough, numbered and bulleted lists, inline code, code blocks and images. Quotes and lists act on whole lines. Click **Preview** to see formatting and emoji update below the box as you type. Fediverse replies and private messages use the same toolbar.
 - Hover over a button to see its name and any keyboard shortcut. Use Ctrl+B for bold, Ctrl+I for italics and Ctrl+K for links. On a Mac, use ⌘ in place of Ctrl. When inserting a link or image, selected text fills in the link text or image description. Selecting a full web address fills in the URL instead. Press Esc to cancel.
-- Comments preserve line breaks and show headings as paragraphs. Tables and HTML appear as text. Emoji shortcodes stay literal in links and code.
+- Comments preserve line breaks and show headings as paragraphs. Tables and HTML appear as text. Comment excerpts on the home page, under Quick Topics, on public profiles and in the reader circle also show custom emoji. Shortcodes stay literal in links and code.
 - Bare URLs and links with empty labels in articles, profiles, Markdown comments and timelines display Unicode domain names and shortened paths. Destinations and custom labels stay intact.
 
 ### Content access

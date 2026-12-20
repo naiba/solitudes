@@ -4,6 +4,7 @@ package router
 
 import (
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -98,7 +99,7 @@ func TestPostgresReaderCirclePrivacyAndActivity(t *testing.T) {
 	activity, err := recentReaderActivity(readerCircleFeedSize)
 	if err != nil || len(activity) != 3 || activity[0].Kind != "comment" || activity[0].CommentID != good.ID ||
 		activity[0].AccountID != accounts[0].ID || activity[0].ArticleSlug != public.Slug || activity[0].ArticleTitle != public.Title ||
-		activity[0].Excerpt != good.Content || activity[1].Kind != "article" || activity[1].ArticleSlug != public.Slug || activity[2].CommentID != old.ID {
+		string(activity[0].Excerpt) != html.EscapeString(good.Content) || activity[1].Kind != "article" || activity[1].ArticleSlug != public.Slug || activity[2].CommentID != old.ID {
 		t.Fatalf("only public activity should reach feed: %+v err=%v", activity, err)
 	}
 	if profilePathOf(activity[0]) != "/@listed_member" {

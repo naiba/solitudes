@@ -103,8 +103,7 @@
             {{end}}
         </nav>
         {{end}}
-        {{/* The facts of the piece, where it ends: when, what about, where else
-             it lives and how the web answered. Groups sit side by side. */}}
+        {{/* Keep reaction counts in reading order when they wrap into pairs on phones. */}}
         <footer class="article-facts" data-testid="article-facts">
             <dl class="facts">
                 <div class="facts-group"><dt><span aria-hidden="true">📅</span> {{.Tr.T "published"}}</dt>
@@ -116,13 +115,13 @@
                     {{/* Escape tags as path segments: #, ?, and / are tag text, not URL delimiters. */}}
                     <dd class="article-tag">{{range .Data.article.Tags}}<a class="tag-link p-category" href="https://{{$.Conf.Site.Domain}}/tags/{{pathEscape .}}/">{{.}}</a>{{end}}</dd>
                 </div>{{end}}
-                <div class="facts-group" data-testid="article-reactions"><dt><span aria-hidden="true">🧪</span> {{.Tr.T "reactions"}}</dt>
+                <div class="facts-group facts-reactions" data-testid="article-reactions"><dt><span aria-hidden="true">🧪</span> {{.Tr.T "reactions"}}</dt>
                     <dd><span aria-hidden="true">👀</span> {{.Tr.T "reaction_views" (uint2str .Data.article.ReadNum)}}</dd>
                     <dd><span aria-hidden="true">💬</span> {{.Tr.T "reaction_comments" (uint2str .Data.article.CommentNum)}}</dd>
                     {{with .Data.webmentions}}{{if .Responses}}<dd><span aria-hidden="true">📣</span> {{$.Tr.T "reaction_mentions" (int2str .ResponseCount)}}</dd>{{end}}{{if .Reposts}}<dd><span aria-hidden="true">🔁</span> {{$.Tr.T "reaction_reposts" (int2str .RepostCount)}}</dd>{{end}}{{if .Likes}}<dd><span aria-hidden="true">⭐️</span> {{$.Tr.T "reaction_likes" (int2str .LikeCount)}}</dd>{{end}}{{if .Bookmarks}}<dd><span aria-hidden="true">🔖</span> {{$.Tr.T "reaction_bookmarks" (int2str .BookmarkCount)}}</dd>{{end}}{{end}}
                 </div>
                 {{if and .Data.can_read_history (gt .Data.article.Version 1) (not (gt .Data.article.NewVersion .Data.article.Version))}}{{$versions := .Data.article.PreviousVersions}}
-                <div class="facts-group"><dt><span aria-hidden="true">🗂️</span> {{.Tr.T "article_history"}}</dt>
+                <div class="facts-group facts-history"><dt><span aria-hidden="true">🗂️</span> {{.Tr.T "article_history"}}</dt>
                     <dd><details class="article-revisions" data-testid="article-history"><summary>{{.Tr.T "article_history"}} <span class="revision-count">· {{len $versions}}</span></summary><nav aria-label="{{.Tr.T "article_history"}}">{{range $versions}}<a href="/{{pathEscape $.Data.article.Slug}}/v{{.}}">v{{.}}</a>{{end}}</nav></details></dd>
                 </div>{{end}}
             </dl>

@@ -197,11 +197,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
   list-style: none;
   padding: calc(.25rem + 3px) 0 .25rem;
 }
-/* The current section is a small filled tab, 4px 4px 2px as on the reference site. */
+/* Only the current page gets the accent. Its parent section keeps the ink colour. */
 .site-nav li { flex-shrink: 0; }
 .site-nav a { padding: 4px 4px 2px; margin-inline: -4px; border-radius: 3px; }
 .site-nav-icon { display: inline-block; margin-right: .25rem; font-style: normal; }
 .site-nav a[aria-current="page"] { background: var(--hyperlink); color: var(--on-hyperlink); text-decoration: none; }
+.site-nav a[aria-current="location"] { background: var(--rule); text-decoration: none; }
 
 /* ------------------------------------------------------------------ main */
 /* Every page shares one frame: same left edge and width as the home page.
@@ -703,6 +704,22 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hyperlink); wi
   .site-nav ul { gap: .075rem .675rem; }
   main, #main-content { padding-top: 1.125rem; }
   [data-reading-content] figure.article-image { margin-block: 1.125rem; }
+  /* Two desktop minimums plus the gutter force every group onto its own
+     row on phones. Let long labels wrap inside two equal columns instead. */
+  .facts, .facts-reactions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: .75rem;
+    overflow-wrap: anywhere;
+  }
+  .facts { row-gap: .625rem; }
+  .facts:not(:has(.article-tag)) > :first-child,
+  .facts-reactions, .facts-reactions dt, .facts-history { grid-column: 1 / -1; }
+  /* The full-width disclosure already names the history. */
+  .facts-history dt { display: none; }
+  .article-revisions summary { justify-content: flex-start; gap: .2rem; padding-left: 0; font-weight: 600; }
+  .article-revisions summary::before { content: "🗂️" / ""; }
+  .article-revisions .revision-count { margin-right: auto; font-weight: 400; color: var(--muted); }
   .comment-entry { grid-template-columns: 1.5rem 1fr; gap: .45rem; }
   .comment-entry .gravatar img { width: 1.5rem; height: 1.5rem; }
   .child-node { margin-left: .375rem; padding-left: .45rem; }

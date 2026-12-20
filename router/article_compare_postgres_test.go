@@ -125,3 +125,35 @@ func TestPostgresArticleComparisonSEOAndRenderedContent(t *testing.T) {
 		t.Fatalf("large diff was not bounded: %d", resp.StatusCode)
 	}
 }
+
+func TestPostgresIndieChapterComparisonNavigation(t *testing.T) {
+	s := newFollowingTestSite(t, "indie")
+	solitudes.System.Config().Site.ThemeConfig = viewData{"indie.headermenus": []any{
+		viewData{"name": "Articles", "link": "/posts/"}, viewData{"name": "Books", "link": "/books/"},
+	}}
+	s.pages.Get("/:slug/compare/:versions", articleCompare)
+	parent := model.Article{Title: "Book", Slug: "collection", IsBook: true, TemplateID: solitudes.ArticleTemplateID}
+	if err := s.db.Create(&parent).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Model(&s.post).Update("book_refer", parent.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		visibility model.ArticleVisibility
+		want       string
+	}{{model.VisibilityPublic, "/books/"}, {model.VisibilityPrivate, "/posts/"}} {
+		if err := s.db.Model(&parent).Update("visibility", tc.visibility).Error; err != nil {
+			t.Fatal(err)
+		}
+		status, body, _ := s.page(t, "GET", "/"+s.post.Slug+"/compare/v1...v1", "", nil)
+		doc, err := goquery.NewDocumentFromReader(strings.NewReader(body))
+		if status != 200 || err != nil {
+			t.Fatal(status, err)
+		}
+		active := doc.Find(`.site-nav a[aria-current="location"]`)
+		if got := active.AttrOr("href", ""); active.Length() != 1 || got != tc.want {
+			t.Errorf("chapter with %s parent highlighted %q, want %q", tc.visibility, got, tc.want)
+		}
+	}
+}

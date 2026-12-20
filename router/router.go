@@ -1005,6 +1005,7 @@ func setFuncMap(engine *html.Engine) {
 		"md":                 mdRender,
 		"profilePath":        profilePathOf,
 		"profileLinkLabel":   profileLinkLabel,
+		"articleArchivePath": articleArchivePath,
 		"articleMarkdown":    articleMarkdown,
 		"articleMarkdownURL": articleMarkdownURL,
 		"randomIndices":      randomIndices,
@@ -1013,7 +1014,8 @@ func setFuncMap(engine *html.Engine) {
 		"last": func(x int, a interface{}) bool {
 			return x == reflect.ValueOf(a).Len()-1
 		},
-		"trim": strings.TrimSpace,
+		"trim":       strings.TrimSpace,
+		"trimSuffix": strings.TrimSuffix,
 		"ptrStrEq": func(ptr *string, val string) bool {
 			if ptr == nil {
 				return false
@@ -1094,6 +1096,7 @@ func setFuncMap(engine *html.Engine) {
 		"emojiHTML":             emojiHTML,
 		"hasPickerEmojis":       hasPickerEmojis,
 		"commentText":           commentText,
+		"commentExcerpt":        commentExcerpt,
 
 		"egressConfigured": egress.Configured,
 		"byteSize":         byteSize,

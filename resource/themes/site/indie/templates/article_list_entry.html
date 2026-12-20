@@ -17,7 +17,7 @@
             {{range $comments}}
             <li class="topic-comment-item" data-testid="topic-comment">
                 <span class="topic-comment-byline">{{if .Account}}<a href="{{profilePath .Account}}" data-testid="comment-author-link">{{.PublicName}}</a>{{else}}<span>{{.PublicName}}</span>{{end}}{{if ne .PublicRole "user"}}<span class="comment-role role-{{.PublicRole}}">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "fediverse"}}{{$.tr.T "role_fediverse"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>{{end}}</span>
-                <a class="topic-comment-text" href="/{{pathEscape $.article.Slug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="topic-comment-link">{{commentText .Content .Markdown}}</a>
+                <a class="topic-comment-text" href="/{{pathEscape $.article.Slug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="topic-comment-link">{{commentExcerpt .Content .Markdown .Source .RemoteEmojis 0}}</a>
             </li>
             {{end}}
         </ul>

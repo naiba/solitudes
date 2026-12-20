@@ -46,6 +46,21 @@ func tagsCloud(writer http.ResponseWriter, httpRequest *http.Request) error {
 	return renderPage(writer, httpRequest, http.StatusOK, "site/tags", injectSiteData(writer, httpRequest, data))
 }
 
+// Article slugs live at the site root. Use the visible parent book, since a
+// chapter's BookRefer can point to a book the reader cannot see.
+func articleArchivePath(a model.Article) string {
+	switch {
+	case a.IsBook || a.Book != nil:
+		return "/books/"
+	case a.TemplateID == solitudes.PageTemplateID:
+		return ""
+	case a.IsTopic():
+		return "/tags/Topic/"
+	default:
+		return "/posts/"
+	}
+}
+
 func posts(writer http.ResponseWriter, httpRequest *http.Request) error {
 	page, err := listPage(routeParam(httpRequest, "page"))
 	if err != nil {

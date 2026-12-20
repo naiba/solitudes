@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/http"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/naiba/solitudes/pkg/usercontent"
@@ -46,6 +47,85 @@ func commentText(content string, markdown bool) string {
 		return usercontent.CommentText(content)
 	}
 	return strings.Join(strings.Fields(content), " ")
+}
+
+// commentExcerpt is one line inside a list or a link. Only emoji may add
+// markup. Count each image as one character so clipping never splits a
+// shortcode or its HTML. Topic lists leave the length to CSS (limit 0).
+func commentExcerpt(content string, markdown bool, source, tags string, limit int) template.HTML {
+	var lookup func(string) string
+	if source == "" {
+		lookup = localEmojiURL()
+	} else if tags != "" {
+		lookup = remoteEmojiURL(tags)
+	}
+	if lookup == nil || !remoteShortcode.MatchString(content) {
+		text := commentText(content, markdown)
+		if limit > 0 {
+			text = clipText(text, limit)
+		}
+		return template.HTML(html.EscapeString(text))
+	}
+
+	replace := emojiReplacer(lookup)
+	var out strings.Builder
+	var count, cut int
+	var space bool
+	// Keep a valid HTML boundary before the final visible character.
+	// If one more character arrives, the ellipsis takes its place.
+	write := func(escaped string) {
+		if space && count > 0 {
+			count++
+			out.WriteByte(' ')
+		}
+		space = false
+		count++
+		out.WriteString(escaped)
+		if count < limit {
+			cut = out.Len()
+		}
+	}
+	overflow := func() bool { return limit > 0 && count > limit }
+	plain := func(s string) {
+		for _, r := range s {
+			if overflow() {
+				break
+			}
+			if unicode.IsSpace(r) {
+				space = true
+			} else {
+				write(html.EscapeString(string(r)))
+			}
+		}
+	}
+	visit := func(text string, literal bool) {
+		if overflow() || literal || !strings.Contains(text, ":") {
+			plain(text)
+			return
+		}
+		offset := 0
+		for _, span := range emojiOrURL.FindAllStringIndex(text, -1) {
+			code := text[span[0]:span[1]]
+			if image := replace(code); image != code {
+				plain(text[offset:span[0]])
+				if overflow() {
+					return
+				}
+				write(image)
+				offset = span[1]
+			}
+		}
+		plain(text[offset:])
+	}
+	if markdown {
+		usercontent.WalkCommentText(content, visit)
+	} else {
+		visit(content, false)
+	}
+	if overflow() {
+		return template.HTML(out.String()[:cut] + "…")
+	}
+	return template.HTML(out.String())
 }
 
 // commentPreview renders a draft the way it will be shown, so readers see

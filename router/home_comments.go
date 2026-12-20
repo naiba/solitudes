@@ -16,6 +16,8 @@ type publicComment struct {
 	Role         string
 	Content      string
 	Markdown     bool
+	Source       string
+	RemoteEmojis string
 	ArticleSlug  string
 	ArticleTitle string
 	CreatedAt    time.Time
@@ -32,7 +34,7 @@ func recentPublicComments(db *gorm.DB, limit int) ([]publicComment, error) {
 		       CASE WHEN c.source = 'activitypub' THEN 'fediverse'
 		            WHEN a.id IS NOT NULL THEN a.role::text
 		            ELSE 'guest' END AS role,
-		       c.content, c.markdown,
+		       c.content, c.markdown, c.source, c.remote_emojis,
 		       article.slug AS article_slug, article.title AS article_title,
 		       c.created_at
 		FROM comments AS c

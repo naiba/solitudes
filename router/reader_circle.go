@@ -2,6 +2,7 @@ package router
 
 import (
 	"fmt"
+	"html/template"
 	"net/http"
 	"time"
 
@@ -34,7 +35,7 @@ type readerCircleActivity struct {
 	ArticleSlug  string
 	ArticleTitle string
 	CommentID    string
-	Excerpt      string
+	Excerpt      template.HTML
 	Markdown     bool
 	HappenedAt   time.Time
 }
@@ -150,10 +151,10 @@ func recentReaderActivity(limit int) ([]readerCircleActivity, error) {
 	events, err := readerEvents(limit)
 	activity := make([]readerCircleActivity, 0, len(events))
 	for _, event := range events {
-		// Clip only after reducing Markdown to visible text.
+		// Reader activity is joined to a local member account.
 		activity = append(activity, readerCircleActivity{AccountID: event.AccountID, Username: event.Username, Nickname: event.Nickname,
 			Role: event.Role, Kind: event.Kind, ArticleSlug: event.ArticleSlug, ArticleTitle: event.ArticleTitle, CommentID: event.CommentID,
-			Excerpt: clipText(commentText(event.Excerpt, event.Markdown), 160), Markdown: event.Markdown, HappenedAt: event.HappenedAt})
+			Excerpt: commentExcerpt(event.Excerpt, event.Markdown, "", "", 160), Markdown: event.Markdown, HappenedAt: event.HappenedAt})
 	}
 	return activity, err
 }

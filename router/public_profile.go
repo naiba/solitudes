@@ -112,7 +112,7 @@ func renderPublicProfile(writer http.ResponseWriter, httpRequest *http.Request, 
 	}
 	var comments []model.Comment
 	if err := publicComments.Session(&gorm.Session{}).
-		Select("comments.id, comments.content, comments.markdown, comments.article_id, comments.remote_post_id, comments.created_at, comments.version").
+		Select("comments.id, comments.content, comments.markdown, comments.source, comments.remote_emojis, comments.article_id, comments.remote_post_id, comments.created_at, comments.version").
 		Preload("Article", func(db *gorm.DB) *gorm.DB { return db.Select("id, slug, title") }).
 		Preload("RemotePost", func(db *gorm.DB) *gorm.DB { return db.Select("id, kind, url, title, author_name, author_handle") }).
 		Order("comments.created_at DESC, comments.id DESC").Offset((commentPage - 1) * profilePageSize).

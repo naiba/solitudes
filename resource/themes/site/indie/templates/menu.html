@@ -21,12 +21,30 @@
         </nav>
     </div>
     <nav class="site-nav" id="nav" aria-label="{{.Tr.T "menu"}}">
-        <ul class="site-header-inner">
-            {{range index .Theme "indie.headermenus"}}
-            <li>{{template "site/menu_icon" .}}<a href="{{.link}}"{{if .black}} target="_blank" rel="noopener noreferrer"{{end}}{{if or (eq .link $.Path) (eq (printf "%s/" .link) $.Path)}} aria-current="page"{{end}}><span class="site-nav-label">{{.name}}</span></a></li>
+        {{/* A direct menu link wins over its archive. For nested archives,
+             prefer the most specific configured link, e.g. Notes over Tags. */}}
+        {{$items := index .Theme "indie.headermenus"}}
+        {{$path := trimSuffix (or .Path "") "/"}}
+        {{$archive := or .Data.archive_base ""}}
+        {{with .Data.article}}{{$archive = articleArchivePath .}}{{end}}
+        {{$selected := -1}}
+        {{$bestLength := 0}}
+        {{$state := "location"}}
+        {{range $i, $_ := $items}}
+            {{$link := trimSuffix (or .link "") "/"}}
+            {{if and .link (eq $link $path)}}
+                {{$selected = $i}}{{$state = "page"}}{{break}}
+            {{else if and $link (hasPrefix $archive (printf "%s/" $link)) (gt (len $link) $bestLength)}}
+                {{$selected = $i}}{{$bestLength = len $link}}
             {{end}}
-            <li><span class="site-nav-icon" aria-hidden="true">👋</span><a href="/readers/" data-testid="site-reader-circle-nav"{{if eq .Path "/readers/"}} aria-current="page"{{end}}><span class="site-nav-label">{{.Tr.T "reader_circle"}}</span></a></li>
-            <li><span class="site-nav-icon" aria-hidden="true">{{if .Account}}🪪{{else}}🔑{{end}}</span><a href="{{if .Account}}/account{{else}}/login{{end}}" data-testid="site-account-nav"{{if or (eq .Path "/account") (eq .Path "/login")}} aria-current="page"{{end}}><span class="site-nav-label">{{if .Account}}{{.Tr.T "my_account"}}{{else}}{{.Tr.T "sign_in"}}{{end}}</span></a></li>
+        {{end}}
+        <ul class="site-header-inner">
+            {{range $i, $_ := $items}}
+            <li>{{template "site/menu_icon" .}}<a href="{{.link}}"{{if .black}} target="_blank" rel="noopener noreferrer"{{end}}{{if eq $i $selected}} aria-current="{{$state}}"{{end}}><span class="site-nav-label">{{.name}}</span></a></li>
+            {{end}}
+            <li><span class="site-nav-icon" aria-hidden="true">👋</span><a href="/readers/" data-testid="site-reader-circle-nav"{{if lt $selected 0}}{{if eq $path "/readers"}} aria-current="page"{{else if .Data.profile}} aria-current="location"{{end}}{{end}}><span class="site-nav-label">{{.Tr.T "reader_circle"}}</span></a></li>
+            {{$accountLink := "/login"}}{{if .Account}}{{$accountLink = "/account"}}{{end}}
+            <li><span class="site-nav-icon" aria-hidden="true">{{if .Account}}🪪{{else}}🔑{{end}}</span><a href="{{$accountLink}}" data-testid="site-account-nav"{{if lt $selected 0}}{{if eq $path $accountLink}} aria-current="page"{{else if and .Account (hasPrefix $path "/account/")}} aria-current="location"{{end}}{{end}}><span class="site-nav-label">{{if .Account}}{{.Tr.T "my_account"}}{{else}}{{.Tr.T "sign_in"}}{{end}}</span></a></li>
         </ul>
     </nav>
 </header>

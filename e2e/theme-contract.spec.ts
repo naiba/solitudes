@@ -489,6 +489,12 @@ for (const locale of ['zh-CN','en']) test.describe(`revision language ${locale}`
         };
       })).toEqual({rightAligned: true, fullWidth: true, touchTarget: true});
       const summaryBox = (await summary.boundingBox())!;
+      if (siteTheme === 'indie' && width <= 390) {
+        const row = (await page.locator('.facts-history').boundingBox())!;
+        const facts = (await page.getByTestId('article-facts').boundingBox())!;
+        expect(row.height, 'collapsed history takes just one row').toBeCloseTo(summaryBox.height, 0);
+        expect(summaryBox.width, 'the whole row opens history').toBeCloseTo(facts.width, 0);
+      }
       const closedArrow = await summary.evaluate(el => getComputedStyle(el, '::after').transform);
       // The whitespace in the middle and the far-right end are both targets,
       // not just the label or the disclosure arrow.
@@ -5715,6 +5721,14 @@ test('each theme shows its own signature on the front page and in an article', a
     expect((await facts.boundingBox())!.y, 'the facts come above the title').toBeLessThan((await title.boundingBox())!.y);
     expect(await facts.locator(':scope > :nth-child(2)').evaluate(node => getComputedStyle(node, '::before').content)).toBe('"/"');
     await page.goto('/visual-long-article');
+    const parent = page.locator('.site-nav a[aria-current="location"]');
+    await expect(current).toHaveCount(0);
+    await expect(parent).toHaveAttribute('href', '/posts/');
+    await expect(parent).toHaveCSS('text-decoration-line', 'none');
+    const parentColour = await parent.evaluate(node => getComputedStyle(node).backgroundColor);
+    expect(parentColour).not.toBe(linkColour);
+    expect(parentColour).not.toBe('rgba(0, 0, 0, 0)');
+    expect(parentColour).not.toBe(await page.locator('.site-nav').evaluate(node => getComputedStyle(node).backgroundColor));
     // The piece opens with a larger first paragraph and ends with its facts and the web's responses.
     const sizes = await page.locator('[data-reading-content]').evaluate(node => {
       const first = node.firstElementChild, later = Array.from(node.children).slice(1).find(child => child.tagName === 'P');
@@ -5798,6 +5812,32 @@ test('inner pages, the end of an article and search keep the manner of each them
     const reading = (await page.locator('[data-reading-content]').boundingBox())!;
     expect(facts.y, 'facts follow the text').toBeGreaterThanOrEqual(reading.y + reading.height - 1);
     expect((await neighbours.boundingBox())!.y, 'neighbours follow the facts').toBeGreaterThanOrEqual(facts.y + facts.height - 1);
+    const info = page.getByTestId('article-facts');
+    const published = info.locator('dt').first();
+    const tags = info.locator('.facts-group:has(.article-tag) dt');
+    const reactions = page.getByTestId('article-reactions');
+    expect((await reactions.boundingBox())!.y).toBe((await published.boundingBox())!.y);
+    // On phones, keep the publication date beside the tags and pair the
+    // visible counts below them even when there are no external reactions.
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const date = (await published.boundingBox())!;
+      const label = (await tags.boundingBox())!;
+      expect(label.y).toBe(date.y);
+      expect(label.x).toBeGreaterThanOrEqual(date.x + date.width);
+      const counts = await reactions.locator('dd').evaluateAll(items => items.map(item => {
+        const { x, y } = item.getBoundingClientRect();
+        return { x, y };
+      }));
+      expect(counts.length).toBeGreaterThanOrEqual(2);
+      for (const [i, count] of counts.entries()) {
+        expect(count.x).toBeCloseTo(i % 2 ? label.x : date.x, 0);
+        if (i % 2) expect(count.y).toBe(counts[i - 1]!.y);
+        else if (i > 0) expect(count.y).toBeGreaterThan(counts[i - 2]!.y);
+      }
+      expect(await info.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual((await info.boundingBox())!.width + 1);
+    }
+    await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto('/visual-chapter');
     await expect(page.getByTestId('article-neighbors')).toHaveCount(0);
     await expect(page.getByTestId('book-navigation')).toBeVisible();

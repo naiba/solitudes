@@ -55,11 +55,18 @@ func emojiText(s, tags string) template.HTML {
 // Only replace text nodes. Shortcodes in attributes, links and code stay
 // literal. Bound the expansion of repeated shortcodes in a single post.
 func emojiHTML(s template.HTML, tags string) template.HTML {
-	var icons map[string]string
-	if tags == "" || !strings.Contains(string(s), ":") || json.Unmarshal([]byte(tags), &icons) != nil {
+	if tags == "" || !strings.Contains(string(s), ":") {
 		return s
 	}
-	return renderEmoji(s, func(code string) string { return proxiedImageURL(icons[code]) })
+	return renderEmoji(s, remoteEmojiURL(tags))
+}
+
+func remoteEmojiURL(tags string) func(string) string {
+	var icons map[string]string
+	if json.Unmarshal([]byte(tags), &icons) != nil {
+		return nil
+	}
+	return func(code string) string { return proxiedImageURL(icons[code]) }
 }
 
 // Match whole URLs before shortcodes, including in plain-text notes where
@@ -71,17 +78,21 @@ func localEmojiText(s string) template.HTML {
 }
 
 func localEmojiHTML(s string) template.HTML {
+	return renderEmoji(template.HTML(s), localEmojiURL())
+}
+
+func localEmojiURL() func(string) string {
 	if solitudes.System == nil || len(solitudes.System.Emojis.Entries()) == 0 {
-		return template.HTML(s)
+		return nil
 	}
 	lookup := solitudes.System.Emojis.Lookup()
-	return renderEmoji(template.HTML(s), func(code string) string {
+	return func(code string) string {
 		e, ok := lookup(code[1 : len(code)-1])
 		if !ok {
 			return ""
 		}
 		return emojiPath(e.ID)
-	})
+	}
 }
 
 // Only an object's final, audience-filtered body may supply Emoji tags.
@@ -113,7 +124,7 @@ func addEmojiTags(obj map[string]any) {
 }
 
 func renderEmoji(s template.HTML, lookup func(string) string) template.HTML {
-	if !strings.Contains(string(s), ":") {
+	if lookup == nil || !strings.Contains(string(s), ":") {
 		return s
 	}
 	var out strings.Builder
@@ -123,7 +134,8 @@ func renderEmoji(s template.HTML, lookup func(string) string) template.HTML {
 
 func walkEmoji(s template.HTML, out *strings.Builder, lookup func(string) string) {
 	z := htmlparser.NewTokenizer(strings.NewReader(string(s)))
-	skip, budget := 0, 100
+	skip := 0
+	replace := emojiReplacer(lookup)
 	for {
 		kind := z.Next()
 		if kind == htmlparser.ErrorToken {
@@ -142,22 +154,27 @@ func walkEmoji(s template.HTML, out *strings.Builder, lookup func(string) string
 				}
 			}
 		case htmlparser.TextToken:
-			if skip == 0 && budget > 0 {
-				raw = emojiOrURL.ReplaceAllStringFunc(raw, func(code string) string {
-					if code[0] != ':' || budget == 0 {
-						return code
-					}
-					src := lookup(code)
-					if src == "" {
-						return code
-					}
-					budget--
-					return `<img class="custom-emoji" alt="` + code + `" src="` + html.EscapeString(src) + `" width="20" height="20" loading="lazy" referrerpolicy="no-referrer">`
-				})
+			if skip == 0 {
+				raw = emojiOrURL.ReplaceAllStringFunc(raw, replace)
 			}
 		}
 		if out != nil {
 			out.WriteString(raw)
 		}
+	}
+}
+
+func emojiReplacer(lookup func(string) string) func(string) string {
+	budget := 100
+	return func(code string) string {
+		if code[0] != ':' || budget == 0 {
+			return code
+		}
+		src := lookup(code)
+		if src == "" {
+			return code
+		}
+		budget--
+		return `<img class="custom-emoji" alt="` + code + `" src="` + html.EscapeString(src) + `" width="20" height="20" loading="lazy" referrerpolicy="no-referrer">`
 	}
 }

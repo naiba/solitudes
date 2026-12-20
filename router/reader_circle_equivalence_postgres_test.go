@@ -4,6 +4,7 @@ package router
 
 import (
 	"fmt"
+	"html/template"
 	"math/rand"
 	"reflect"
 	"testing"
@@ -59,7 +60,7 @@ func referenceReaderActivity(t *testing.T, limit int) []readerCircleActivity {
 		t.Fatal(err)
 	}
 	for i := range activity {
-		activity[i].Excerpt = clipText(commentText(activity[i].Excerpt, activity[i].Markdown), 160)
+		activity[i].Excerpt = template.HTML(template.HTMLEscapeString(clipText(commentText(string(activity[i].Excerpt), activity[i].Markdown), 160)))
 	}
 	return activity
 }
