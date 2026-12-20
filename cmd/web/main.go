@@ -42,5 +42,8 @@ func main() {
 			panic(err)
 		}
 	}
-	router.Serve()
+	if err := router.Serve(); err != nil {
+		fmt.Fprintln(os.Stderr, "Web service stopped:", err)
+		os.Exit(1)
+	}
 }

@@ -740,7 +740,7 @@ func deliveryAddressees(activity map[string]any) map[string]bool {
 // (see FediverseBlock.CleanedAt) and marks them cleaned. The cleanup
 // covers every block at once, and running it again is harmless. It runs
 // when a block is saved or submitted again, and every hour (see
-// remoteContentMaintenanceLoop).
+// maintainRemoteContent).
 func cleanUpAfterBlocks() error {
 	db := solitudes.System.DB
 	var pending []string

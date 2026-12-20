@@ -62,21 +62,6 @@ func requestThreadFetch(db *gorm.DB, post *model.RemotePost) bool {
 	return true
 }
 
-func runThreadFetcher() {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	for {
-		// Without an outgoing proxy nothing is fetched; requests wait.
-		if egress.Configured() {
-			fetchPendingThreads()
-		}
-		select {
-		case <-ticker.C:
-		case <-threadFetchWake:
-		}
-	}
-}
-
 func fetchPendingThreads() {
 	db := solitudes.System.DB
 	// Each discussion is read once per pass, as in the other queues. One
@@ -85,7 +70,7 @@ func fetchPendingThreads() {
 	var handled []string
 	// Each server's share of the pass (see queuePass).
 	pass := newQueuePass()
-	for {
+	for !draining.Load() {
 		var due []model.RemotePost
 		// A discussion this site could not fetch (see below) waits
 		// localFailureRetryDelay from its last try (updated_at).
@@ -383,6 +368,13 @@ func (c *threadCrawl) items(page activitypub.Object, source string) []activitypu
 			defer func() {
 				<-slots
 				fetching.Done()
+			}()
+			defer func() {
+				if value := recover(); value != nil {
+					// A partial crawl must remain pending under the local failure rules.
+					c.failed(&egress.LocalError{Err: errors.New("reply fetch interrupted")})
+					log.Printf("discussion reply interrupted (%T)", value)
+				}
 			}()
 			fetched, status, err := signedFetch(c.ctx, listed[i].fetch)
 			listed[i].status = status

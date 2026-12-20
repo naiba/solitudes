@@ -69,9 +69,11 @@ type FollowedSource struct {
 // FeedSource is the polling state of one feed, shared by every member who
 // follows it.
 type FeedSource struct {
-	URL     string `gorm:"primaryKey"`
-	Title   string
-	SiteURL string
+	// Keep the diagnostic category separate from errors containing private URLs.
+	FailureKind string
+	URL         string `gorm:"primaryKey"`
+	Title       string
+	SiteURL     string
 	// Only a digest of the redirect is needed to avoid rescanning history on every 304.
 	ProtectedDestination string
 	ETag                 string

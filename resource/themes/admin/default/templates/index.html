@@ -24,10 +24,26 @@
             <div><dt>{{$.Tr.T "health.signature"}}</dt><dd>{{.Verified}} / {{.Malformed}} / {{.BadSignature}} / {{.KeyUnavailable}}</dd></div>
             <div><dt>{{$.Tr.T "health.identity"}}</dt><dd>{{.IdentityVerified}} / {{.ProviderUnavailable}} / {{.IdentityRejected}}</dd></div>
         </dl>
+        <h3 data-testid="health-database">{{$.Tr.T "health.database"}}</h3>
+        <dl>
+            <div><dt>{{$.Tr.T "health.connections"}}</dt><dd>{{.Pool.InUse}} / {{.Pool.Idle}} / {{.Pool.MaxOpenConnections}}</dd></div>
+            <div><dt>{{$.Tr.T "health.wait"}}</dt><dd>{{.Pool.WaitCount}} · {{.Pool.WaitDuration.Milliseconds}} ms</dd></div>
+            <div><dt>{{$.Tr.T "health.slow"}}</dt><dd>{{.Queries.Slow}} / {{.Queries.Queries}} · {{.Queries.MeanMS}} ms</dd></div>
+        </dl>
+        <h3>{{$.Tr.T "health.network"}}</h3>
         {{if .Proxy}}
         <dl>
             <div><dt>{{$.Tr.T "health.tunnel"}}</dt><dd>{{.TunnelOK}} / {{.TunnelFail}}</dd></div>
             <div><dt>{{$.Tr.T "health.dns"}}</dt><dd>{{.DNSOK}} / {{.DNSFail}}</dd></div>
+            <div><dt>{{$.Tr.T "health.recovered"}}</dt><dd>{{.Network.Recovered}} / {{.Network.Retried}} · {{.RetryRate}}</dd></div>
+        </dl>
+        <p>{{$.Tr.T "health.stage"}}</p>
+        <dl>
+            <div><dt>{{$.Tr.T "health.proxy_stage"}}</dt>{{with .Network.Tunnel}}<dd>{{.Failed}} / {{.Count}} · {{.MeanMS}} ms</dd>{{end}}</div>
+            <div><dt>{{$.Tr.T "health.dns_stage"}}</dt>{{with .Network.DNS}}<dd>{{.Failed}} / {{.Count}} · {{.MeanMS}} ms</dd>{{end}}</div>
+            <div><dt>{{$.Tr.T "health.tls"}}</dt>{{with .Network.TLS}}<dd>{{.Failed}} / {{.Count}} · {{.MeanMS}} ms</dd>{{end}}</div>
+            <div><dt>{{$.Tr.T "health.response"}}</dt>{{with .Network.Response}}<dd>{{.Failed}} / {{.Count}} · {{.MeanMS}} ms</dd>{{end}}</div>
+            <div><dt>{{$.Tr.T "health.parsing"}}</dt>{{with .Network.Parsing}}<dd>{{.Failed}} / {{.Count}} · {{.MeanMS}} ms</dd>{{end}}</div>
         </dl>
         {{else}}<p>{{$.Tr.T "health.no_proxy"}}</p>{{end}}
         {{if .Available}}
@@ -35,20 +51,58 @@
             <div><dt>{{$.Tr.T "health.queue"}}</dt><dd>{{.Pending}} / {{.Failed}}</dd></div>
             <div><dt>{{$.Tr.T "health.mentions"}}</dt><dd>{{.Resolving}} / {{.Unresolved}}</dd></div>
         </dl>
+        <h3 data-testid="health-history">{{$.Tr.T "health.history"}}</h3>
+        <p>{{$.Tr.T "health.last_events"}} {{.LastSent}} / {{.LastInbound}}</p>
+        <p>{{$.Tr.T "health.history_help"}}</p>
+        <table class="health-trend">
+            <thead><tr><th scope="col">UTC</th><th scope="col">{{$.Tr.T "health.out"}}</th><th scope="col">{{$.Tr.T "health.in"}}</th><th scope="col">OAuth</th></tr></thead>
+            <tbody>{{range .History}}
+                <tr><th scope="row">{{.Day}}</th><td>{{.Sent}} / {{.SendErrors}} <small>{{.SendRate}}</small></td><td>{{.Received}} / {{.ReceiveErrors}} <small>{{.ReceiveRate}}</small></td><td>{{.Logins}} / {{.LoginErrors}}</td></tr>
+            {{end}}</tbody>
+        </table>
         {{if .Feeds}}
         <h3>{{$.Tr.T "health.feeds"}}</h3>
         {{range .Feeds}}
         <div class="health-source">
-            <strong>{{.Host}}</strong>
+            <strong>{{.Host}}
+                {{if eq .Reason "proxy"}} · {{$.Tr.T "health.proxy_stage"}}
+                {{else if eq .Reason "tls"}} · {{$.Tr.T "health.tls"}}
+                {{else if eq .Reason "dns"}} · {{$.Tr.T "health.dns_stage"}}
+                {{else if eq .Reason "parse"}} · {{$.Tr.T "health.parsing"}}
+                {{else if eq .Reason "origin"}} · {{$.Tr.T "health.response"}}
+                {{else if eq .Reason "policy"}} · {{$.Tr.T "health.policy"}}
+                {{else if eq .Reason "database"}} · {{$.Tr.T "health.database"}}
+                {{else if or .Failures .Deferred}} · {{$.Tr.T "health.unknown"}}{{end}}
+            </strong>
             <span>{{$.Tr.T "health.failures"}} {{.Failures}}{{if .Deferred}} · {{$.Tr.T "health.deferred"}}{{end}}</span>
             <span>{{$.Tr.T "health.last"}} {{.Last}}</span>
-            <span>{{$.Tr.T "health.next"}} {{.Next}}</span>
+            <span data-next-fetch>{{$.Tr.T "health.next"}} {{.Next}}</span>
+            <button type="button" data-refresh="/admin/feeds/{{.ID}}/refresh" class="admin-button compact" {{if .Due}}disabled{{end}}>{{if .Due}}{{$.Tr.T "health.queued"}}{{else}}{{$.Tr.T "health.refresh"}}{{end}}</button>
         </div>
         {{end}}
         {{end}}
         {{else}}<p role="status">{{$.Tr.T "health.unavailable"}}</p>{{end}}
         {{end}}
+        <p id="refresh-status" role="status"></p>
     </details>
+    <script>
+        document.querySelectorAll('[data-refresh]').forEach(button => {
+            button.addEventListener('click', async () => {
+                const status = document.getElementById('refresh-status');
+                button.disabled = true;
+                try {
+                    const response = await fetch(button.dataset.refresh, {method:'POST', redirect:'error'});
+                    if (![202,409].includes(response.status)) throw new Error();
+                    button.parentElement.querySelector('[data-next-fetch]').hidden = true;
+                    button.textContent = '{{.Tr.T "health.queued"}}';
+                    status.textContent = '{{.Tr.T "health.scheduled"}}';
+                } catch {
+                    status.textContent = '{{.Tr.T "health.refresh_error"}}';
+                    button.disabled = false;
+                }
+            });
+        });
+    </script>
     <div class="dashboard-grid">
         <div class="wf-card">
             <div class="wf-card-header">{{.Tr.T "quick_topic_publish"}}</div>

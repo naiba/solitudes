@@ -459,6 +459,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 	}
 
 	app := chi.NewRouter()
+	app.Use(serviceHealth)
 	app.Use(requestLifecycle(globalDynamicEngine, applicationError), prepareRoutePath, middleware.GetHead)
 	app.Use(before(canonicalURLRedirect), securityHeaders, auditMiddleware)
 	if solitudes.System.Config().Debug {
@@ -599,6 +600,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Route("/admin", func(admin chi.Router) {
 			admin.Use(before(loginRequired))
 			admin.Get("/", serveEndpoint(requireAdmin, manager))
+			admin.Post("/feeds/{id}/refresh", serveEndpoint(requireAdmin, refreshFeed))
 			admin.Get("/users", serveEndpoint(requireAdmin, usersPage))
 			admin.Get("/users/{id}", serveEndpoint(requireAdmin, adminUserDetail))
 			admin.Get("/audit", serveEndpoint(requireAdmin, auditPage))
@@ -619,6 +621,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 			admin.Post("/oidc/keys/rotate", serveEndpoint(requireAdmin, rotateOIDCKeys))
 			admin.Get("/publish", serveEndpoint(publish))
 			admin.Post("/publish", serveEndpoint(publishHandler))
+			admin.Post("/publish/check", serveEndpoint(requirePublishRole, checkArticleLinks))
 			admin.Post("/rebuild-full-text-search", serveEndpoint(requireAdmin, rebuildFullTextSearch))
 			admin.Post("/upload", serveEndpoint(upload))
 			admin.Post("/fetch", serveEndpoint(requireAdmin, fetch))
@@ -736,22 +739,6 @@ func applicationError(writer http.ResponseWriter, httpRequest *http.Request, e e
 	}
 	_, e = writeResponseString(writer, status, errMsg)
 	return e
-}
-
-// Serve web service
-func Serve() {
-	syncFederationStates()
-	go runWebmentionWorker()
-	go runOutgoingWebmentionWorker()
-	go runImageCacheMaintenance()
-	go runRemoteContentMaintenance()
-	go runDeliveryWorker()
-	go runMentionDiscovery()
-	go runFeedPoller()
-	go runThreadFetcher()
-	if err := (&http.Server{Addr: ":8080", Handler: newApp(), ReadHeaderTimeout: 10 * time.Second}).ListenAndServe(); err != nil {
-		log.Printf("web server stopped: %v", err)
-	}
 }
 
 func themePreview(writer http.ResponseWriter, httpRequest *http.Request) error {

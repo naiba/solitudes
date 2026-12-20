@@ -9,51 +9,24 @@ import (
 	"github.com/naiba/solitudes/internal/model"
 )
 
-// runRemoteContentMaintenance removes, every hour, followed content and
-// cached remote accounts nothing needs any more. It runs here, beside the
-// image cache: the database cleanup of the solitudes package removed the
-// rows but could not forget their pictures, whose cached copies stayed.
-func runRemoteContentMaintenance() {
-	remoteContentMaintenanceLoop(time.Hour, nil)
+// Cleanup runs soon after startup even on sites restarted more than once an hour.
+func remoteMaintenanceJob() scheduledJob {
+	return scheduledJob{name: "remote content", initial: time.Minute, interval: time.Hour, work: maintainRemoteContent}
 }
 
-// remoteContentFirstPassDelay is how long after the start the first
-// cleanup runs.
-var remoteContentFirstPassDelay = time.Minute
-
-// remoteContentMaintenanceLoop cleans every interval until stop closes.
-//
-// The first cleanup runs soon after the start: run only on the hour, a
-// site restarted more often than hourly never ran it.
-func remoteContentMaintenanceLoop(interval time.Duration, stop <-chan struct{}) {
-	select {
-	case <-time.After(remoteContentFirstPassDelay):
-	case <-stop:
-		return
+func maintainRemoteContent() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	if err := pruneRemoteContent(ctx, time.Now().UTC()); err != nil {
+		log.Printf("remote content cleanup: %v", err)
 	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for first := true; ; first = false {
-		if !first {
-			select {
-			case <-ticker.C:
-			case <-stop:
-				return
-			}
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		if err := pruneRemoteContent(ctx, time.Now().UTC()); err != nil {
-			log.Printf("remote content cleanup: %v", err)
-		}
-		cancel()
-		// A pause or resume that could not be saved with its notice (the
-		// queue failed) is made again here, not only at the next start.
-		syncFederationStates()
-		// So is the cleanup of a block that failed (see
-		// FediverseBlock.CleanedAt).
-		if err := cleanUpAfterBlocks(); err != nil {
-			log.Printf("fediverse block cleanup: %v", err)
-		}
+	// A pause or resume that could not be saved with its notice (the
+	// queue failed) is made again here, not only at the next start.
+	syncFederationStates()
+	// So is the cleanup of a block that failed (see
+	// FediverseBlock.CleanedAt).
+	if err := cleanUpAfterBlocks(); err != nil {
+		log.Printf("fediverse block cleanup: %v", err)
 	}
 }
 

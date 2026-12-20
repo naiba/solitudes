@@ -13,7 +13,6 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
-	"github.com/naiba/solitudes/pkg/egress"
 )
 
 const maxMentionAttempts = 6
@@ -45,17 +44,6 @@ func scheduleMention(a *model.Article) {
 	slices.SortStableFunc(a.MentionRetries, func(left, right model.ArticleMentionRetry) int { return left.Next.Compare(right.Next) })
 	next := a.MentionRetries[0].Next
 	a.MentionNextAttemptAt = &next
-}
-
-func runMentionDiscovery() {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	for {
-		if egress.Configured() && activityPubEnabled() {
-			discoverDueMentions(time.Now())
-		}
-		<-ticker.C
-	}
 }
 
 // One handle per publication and pass, serialized by WebFinger host.

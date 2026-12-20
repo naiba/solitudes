@@ -34,6 +34,9 @@ services:
   solitudes:
     image: ghcr.io/naiba/solitudes:latest
     restart: always
+    stop_grace_period: 35s
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
     depends_on:
       - db
     ports:
@@ -44,7 +47,7 @@ services:
 
 Create `blog-data/conf.yml` using the [example](data/conf.yml.example). Set the database host to `db` and match the credentials above. Set `site.domain` to your public host without a scheme. Use an HTTPS reverse proxy in production.
 
-The site contacts other servers (fediverse, Webmention, email, third-party sign-in, Akismet, Telegram and remote images) only through the outgoing proxy set in **Admin → System Settings** (`egress.proxy`, HTTP or SOCKS5), so its own address is never revealed. Without a proxy these features are paused and the admin shows a warning; comments are kept for review while Akismet cannot be reached. Addresses that come from members or other sites are reached only on ports 80 and 443, so a proxy on the same host cannot be pointed at its other services.
+The site contacts other servers (fediverse, Webmention, email, third-party sign-in, Akismet, Telegram and remote images) only through the outgoing proxy set in **Admin → System Settings** (`egress.proxy`, HTTP, HTTPS or SOCKS5), so its own address is never revealed. Without a proxy these features are paused and the admin shows a warning; comments are kept for review while Akismet cannot be reached. Addresses that come from members or other sites are reached only on ports 80 and 443, so a proxy on the same host cannot be pointed at its other services.
 
 ```bash
 docker compose up -d db
@@ -62,6 +65,25 @@ Back up PostgreSQL and `blog-data` before deployment. Check your configuration a
 
 Startup waits up to 20 seconds for PostgreSQL to accept connections. Authentication and configuration errors fail immediately. Solitudes reconciles article counts using top-level comments that are neither spam nor held for review. If the search index contains fewer documents than the total number of articles and revisions, Solitudes indexes them again with anonymous visibility rules.
 
+### Single-instance upgrades and restore drills
+
+Run one instance per search index. Reserve one additional PostgreSQL connection for the background worker lock per schema. Use a direct connection or session pooling. On SIGTERM or SIGINT, the service stops accepting new work and allows up to 25 seconds for in-flight requests and jobs to finish. Remote queues share 12 slots for top-level jobs and keep per-host order within each queue.
+
+Use GET or HEAD on `/-/live` to check the process. The container checks `/-/ready`, which also gives PostgreSQL one second to respond and returns 503 during shutdown. The Compose example excludes the service from Watchtower to avoid competing upgrades. The [Caddy example](ops/Caddyfile.example) allows up to 10 seconds for upstream retries and limits replay to GET and HEAD. A single-instance upgrade may still interrupt traffic.
+
+On the deployment host, use Python 3 and Docker Compose v2 with `--wait`. Replace the example origin with the canonical site address. Omit `--federation` when ActivityPub is disabled.
+
+```bash
+python3 ops/release.py check https://blog.example.com --federation
+python3 ops/release.py upgrade https://blog.example.com --compose compose.yml --federation
+```
+
+`check` verifies the probes, homepage, sign-in form and RSS. The optional federation check verifies the instance actor and outbox. `upgrade` pulls the new image before stopping the old container, then starts and checks the new container. If any step fails, the script reports the error and exits with a nonzero status. If the old container has already stopped, you may need to restore service manually.
+
+In an isolated environment with PostgreSQL and `postgresql-common`, run `ops/restore-drill.sh /var/backups/solitudes/latest.dump` on a trusted, decrypted `pg_dump -Fc` file. The script uses `pg_virtualenv` to create a disposable cluster, checks administrators, article visibility, comment references, polls and subscriptions, reports row counts and drops the cluster. It never starts the site or its queues. Test restoration of `blog-data` separately.
+
+The [weekly timer](ops/solitudes-restore.timer) and [service](ops/solitudes-restore.service) assume a dedicated `solitudes-drill` user with read access to the dump and scripts under `/opt/solitudes/ops`. Adjust the paths and preserve the original backup modification time. Install both units in `/etc/systemd/system/`, run `systemctl daemon-reload`, then `systemctl enable --now solitudes-restore.timer`. The scheduled drill rejects files older than seven days. Inspect results with `journalctl -u solitudes-restore.service`.
+
 ## Usage
 
 ### Accounts and publishing
@@ -71,6 +93,7 @@ Startup waits up to 20 seconds for PostgreSQL to accept connections. Authenticat
 - Administrators manage the site; editors publish and manage their own articles; ordinary members cannot publish or edit. The account center links to the writing workspace.
 - Mark an article as a series cover, then assign its UUID to other articles to add chapters. Series can be nested.
 - Separate tags with commas. Each tag can have up to 255 characters. Renaming a tag to an existing name merges the two. The editor returns up to 20 suggestions for tags or books and treats `%` and `_` as literal characters.
+- Select **Check links** on the publishing page to check up to 20 links, images and poll references in the public body. Restricted articles and hidden sections are skipped. Local checks use site data or uploads. External checks send HEAD through the proxy. A refusal or timeout leaves the result unverified. Checking does not save the draft or block publication.
 - Add the `Topic` tag for short posts; titles and slugs can be generated automatically. The dashboard also offers quick publishing.
 - For a new public short post, click **Start poll** on the editor toolbar in **Quick Topic** or **Publish Article**. Write the question in the body. Use **Add option** to enter 2–32 distinct options of up to 50 characters each. A combined emoji counts as one character. Choose single or multiple choice, then set a duration from 5 minutes to 1 month (default 24 hours) or select **No deadline**. Click **Apply**. You can edit or remove the poll before publishing. Publishing adds the `Topic` tag. Each short post can have one poll.
 - After publication you can edit the body. The options and any scheduled deadline are fixed. To end a poll with no deadline, edit the original post, select **Close permanently on save** and save. Voting stops at the deadline or when you close the poll. While the original post remains public, anyone can see the final tally on the post and in all embeds. Authors can still embed the closed poll in new articles.
@@ -118,7 +141,13 @@ Disabling or deleting an application clears its tokens and pending requests whil
 
 Administrators manage users at `/admin/users`, inspect applications and login statistics at `/admin/oidc/clients`, and investigate security events at `/admin/audit`.
 
-Open **Service health** on the admin dashboard to see delivery, inbox signature and OAuth verification results, proxy tunnel and DNS over HTTPS observations, current delivery and mention queues, and refresh times for up to 10 feeds. Request counters reset on restart. Proxy observations reset on reconfiguration. Times are UTC. A tunnel failure can also mean the destination refused a connection. The panel shows feed host names only. A feed connection lost before response headers can be retried once within the same 30-second budget.
+Open **Service health** on the admin dashboard to inspect delivery and mention queues. ActivityPub delivery, inbound signature checks and OAuth identity checks are grouped by UTC day and saved every minute for 30 days. The dashboard shows seven days of totals plus the latest successful delivery and signature check. Unsuccessful deliveries include local deferrals. Inbound figures measure signature checks only. A crash can lose observations since the last write.
+
+- Process counters show database pool usage, connection waits, average query time and queries slower than 200 ms. They reset on restart.
+- Outgoing metrics cover proxy tunnels, DNS over HTTPS, TLS, response headers and content parsing since the last proxy configuration. The recovery rate counts requests that needed retries. A failed tunnel can also mean the destination refused the connection.
+- Active feeds show only the host, failure category, consecutive failures, last success and next refresh. **Refresh now** advances the scheduled poll, coalescing duplicate requests and preserving failure counts and cache validators. Polls wait while no proxy is configured.
+
+For a bodyless GET or HEAD, a transient connection failure before response headers allows up to two additional proxy connections. The proxy pool chooses the exit. DNS over HTTPS bounds A and AAAA requests separately. Feed redirects and validator repairs share two retries and a 30-second deadline per poll. Certificate errors, policy denials, destination HTTP statuses and parsing errors never trigger a new tunnel. An OAuth code exchange can reconnect only before obtaining a connection. ActivityPub and Webmention writes keep their existing queue policies.
 
 Audits retain logins, consent decisions, sensitive changes and failures. Routine browsing, successful token refresh/validation and intermediate authentication steps are not logged individually.
 

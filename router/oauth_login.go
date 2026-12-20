@@ -172,14 +172,14 @@ func oauthCallback(writer http.ResponseWriter, httpRequest *http.Request) error 
 	// Transport failures say nothing about ownership of the email address.
 	// Never return the raw exchange error, which can include provider data.
 	if providerUnavailable(err) {
-		countOperation(&operations.samples.ProviderUnavailable)
+		recordOperation(func(c *runtimeCounters) { c.ProviderUnavailable++ })
 		return errLoginProviderUnavailable
 	}
 	if err != nil || !identity.Verified || identity.Subject == "" {
-		countOperation(&operations.samples.IdentityRejected)
+		recordOperation(func(c *runtimeCounters) { c.IdentityRejected++ })
 		return newHTTPError(http.StatusUnauthorized, "unable to verify external identity and email")
 	}
-	countOperation(&operations.samples.IdentityVerified)
+	recordOperation(func(c *runtimeCounters) { c.IdentityVerified++ })
 	account, err := findOrLinkExternalIdentity(&attempt, identity, currentAccount(writer, httpRequest))
 	if err != nil {
 		return err
@@ -361,13 +361,16 @@ func oauthGetJSON(ctx context.Context, client *http.Client, endpoint, accessToke
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("identity endpoint status %d", resp.StatusCode)
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(target)
+	start := time.Now()
+	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(target)
+	egress.RecordParsing(start, err)
+	return err
 }
 
 // loginProviderClient reaches GitHub, Google and the configured OIDC issuer
 // through the outgoing proxy, like every other request to another server.
 func loginProviderClient() *http.Client {
-	client := egress.Client(loginProviderTimeout, false)
+	client := egress.LoginClient(loginProviderTimeout)
 	// Discovery and key sets can move. Never replay a code exchange or
 	// forward bearer credentials, even when the redirect changes POST to GET.
 	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {

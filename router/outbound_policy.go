@@ -8,6 +8,8 @@ import (
 	"github.com/naiba/solitudes/pkg/egress"
 )
 
+var errServerBlocked = errors.New("server blocked")
+
 type requestTransport func(*http.Request) (*http.Response, error)
 
 func (f requestTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
@@ -49,7 +51,7 @@ func guardedFetch(client *http.Client, image bool) *http.Client {
 				return nil, &egress.LocalError{Err: err}
 			}
 			if blocked {
-				return nil, errors.New("server blocked")
+				return nil, errServerBlocked
 			}
 		}
 		return transportOf(client).RoundTrip(req)

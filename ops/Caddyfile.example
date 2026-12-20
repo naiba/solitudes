@@ -1,0 +1,13 @@
+# Use the site's canonical host. This address assumes Caddy runs on the host.
+blog.example.com {
+	reverse_proxy 127.0.0.1:8080 {
+		lb_try_duration 10s
+		lb_try_interval 250ms
+		lb_retry_match {
+			method GET HEAD
+		}
+		transport http {
+			dial_timeout 2s
+		}
+	}
+}

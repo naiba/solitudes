@@ -703,21 +703,6 @@ func wakeDeliveryWorker() {
 	}
 }
 
-func runDeliveryWorker() {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	for {
-		// Without an outgoing proxy nothing is sent; the queue waits.
-		if egress.Configured() {
-			deliverDueActivities()
-		}
-		select {
-		case <-deliveryWake:
-		case <-ticker.C:
-		}
-	}
-}
-
 func deliverDueActivities() {
 	// Switched off, the queue waits; it is sent once federation is back on.
 	if !activityPubEnabled() {
@@ -739,7 +724,7 @@ func deliverDueActivities() {
 	unreachable := map[string]bool{}
 	// Each server's share of the pass (see queuePass).
 	pass := newQueuePass()
-	for {
+	for !draining.Load() {
 		// Checked again as each delivery goes out: a block's cleanup that
 		// has not run (it can fail, see cleanUpAfterBlocks), or a delivery
 		// queued before the block, sent to the blocked server or account

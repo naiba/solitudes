@@ -119,7 +119,11 @@
         {{template "admin/emoji_picker" .}}
         {{template "admin/access_editor" .}}
 
-        <!-- Publish Button -->
+        <section class="link-inspection" data-testid="link-inspection">
+            <button id="check-links" type="button" class="admin-button compact">{{.Tr.T "inspect.action"}}</button>
+            <span>{{.Tr.T "inspect.scope"}}</span>
+            <div id="link-results" role="status"></div>
+        </section>
         <div class="settings-save-bar publish-save-bar mt-6">
             <span role="status" data-testid="publish-status" id="publishStatus"></span>
             <button type="button" onclick="publish(this)" data-testid="publish-submit" class="admin-button primary">
@@ -161,6 +165,47 @@
         vditor.setTheme(e.detail === 'dark' ? 'dark' : 'classic');
     });
     
+    const checkLinks = document.getElementById('check-links');
+    const linkResults = document.getElementById('link-results');
+    const audience = document.getElementById('articleVisibility');
+    function resetLinkReport() { linkResults.replaceChildren(); }
+    document.getElementById('editSection').addEventListener('input', resetLinkReport);
+    audience.addEventListener('change', resetLinkReport);
+    checkLinks.addEventListener('click', async () => {
+        const content = vditor.getValue(), visibility = audience.value;
+        const labels = {
+            image:'{{.Tr.T "inspect.image"}}', link:'{{.Tr.T "inspect.link"}}', poll:'{{.Tr.T "inspect.poll"}}',
+            missing:'{{.Tr.T "inspect.missing"}}', invalid:'{{.Tr.T "inspect.invalid"}}',
+            format:'{{.Tr.T "inspect.format"}}', unknown:'{{.Tr.T "inspect.unknown"}}'
+        };
+        checkLinks.disabled = true;
+        linkResults.textContent = '{{.Tr.T "inspect.running"}}';
+        try {
+            const response = await fetch('/admin/publish/check', {
+                method:'POST', redirect:'error', body:new URLSearchParams({content, visibility})
+            });
+            if (!response.ok) throw new Error();
+            const report = await response.json();
+            if (report.restricted) {
+                linkResults.textContent = '{{.Tr.T "inspect.private"}}';
+                return;
+            }
+            linkResults.textContent = '{{.Tr.T "inspect.checked"}} ' + report.checked +
+                ' · {{.Tr.T "inspect.skipped"}} ' + report.skipped + ' · {{.Tr.T "inspect.review"}} ' + report.warnings.length;
+            for (const item of report.warnings) {
+                const row = document.createElement('p');
+                row.textContent = '#' + item.position + ' ' + labels[item.kind] + ' · ' + labels[item.reason] +
+                    (item.status ? ' (HTTP ' + item.status + ')' : '');
+                linkResults.append(row);
+            }
+        } catch {
+            linkResults.textContent = '{{.Tr.T "inspect.error"}}';
+        } finally {
+            checkLinks.disabled = false;
+            if (content !== vditor.getValue() || visibility !== audience.value) resetLinkReport();
+        }
+    });
+
     function publish(btn) {
         if ($(btn).hasClass("disabled")) {
             return

@@ -40,7 +40,7 @@ import (
 func newThemeBrowserDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.FeedVisit{},
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.FeedVisit{}, &model.OperationDay{},
 		&model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.ExternalIdentity{},
 		&model.OIDCClient{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{},
 		&model.OIDCRefreshToken{}, &model.OIDCConsent{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{},

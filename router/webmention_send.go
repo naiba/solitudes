@@ -250,20 +250,6 @@ func wakeOutgoingWebmentionWorker() {
 	}
 }
 
-func runOutgoingWebmentionWorker() {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	for {
-		if egress.Configured() {
-			sendDueWebmentions(newFediverseClient())
-		}
-		select {
-		case <-outgoingWebmentionWake:
-		case <-ticker.C:
-		}
-	}
-}
-
 // sendDueWebmentions works through the pending queue. Switched off, the
 // queue waits and is sent once Webmention is back on.
 func sendDueWebmentions(client *http.Client) {
@@ -289,7 +275,7 @@ func sendDueWebmentions(client *http.Client) {
 	// gets one notification at a time: grouped by target only, the sites
 	// sharing an endpoint had it notified at once.
 	endpoints := &serverLocks{}
-	for webmentionEnabled() {
+	for !draining.Load() && webmentionEnabled() {
 		var due []model.OutgoingWebmention
 		query := solitudes.System.DB.Where("status = '"+model.OutgoingWebmentionPending+"' AND next_attempt_at <= ?", time.Now())
 		if len(handled) > 0 {

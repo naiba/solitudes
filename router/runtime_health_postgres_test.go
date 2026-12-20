@@ -8,8 +8,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/egress"
+	"github.com/naiba/solitudes/pkg/egress/egresstest"
 )
 
 func TestPostgresFeedTransportRecovery(t *testing.T) {
@@ -27,7 +30,7 @@ func TestPostgresFeedTransportRecovery(t *testing.T) {
 		first                   error
 		status, calls, failures int
 	}{
-		{"disconnect", io.EOF, 200, 2, 0}, {"down", io.EOF, 503, 2, 1}, {"missing", nil, 404, 1, 1}, {"refused", egress.ErrUnsafeAddress, 0, 1, 1}, {"offline", egress.ErrNoProxy, 0, 1, 0},
+		{"ok", nil, 200, 1, 0}, {"missing", nil, 404, 1, 1}, {"refused", egress.ErrUnsafeAddress, 0, 1, 1}, {"offline", egress.ErrNoProxy, 0, 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := model.FeedSource{URL: "https://" + tc.name + ".example/feed", NextFetchAt: time.Now().Add(-time.Hour).Truncate(time.Microsecond), ETag: "known"}
@@ -57,6 +60,53 @@ func TestPostgresFeedTransportRecovery(t *testing.T) {
 			}
 			if calls != tc.calls || got.Failures != tc.failures || (got.LocalFailureSince != nil) != errors.Is(tc.first, egress.ErrNoProxy) || (got.LastFetchedAt != nil) != (tc.status == 200) || tc.status == 200 && got.ETag != "new" {
 				t.Fatalf("calls=%d poll=%+v", calls, got)
+			}
+		})
+	}
+}
+
+func TestPostgresFeedTunnelBudget(t *testing.T) {
+	s := newFollowingTestSite(t, "indie")
+	newFediverseClient = publicFetchClient
+	for _, tc := range []struct {
+		name                         string
+		drop, status, attempts, fail int
+	}{{"disconnect", 1, 200, 2, 0}, {"down", 1, 503, 2, 1}, {"exhausted", 7, 0, 3, 1}, {"parse", 0, 200, 1, 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("If-None-Match") != "known" {
+					t.Error("lost validator")
+				}
+				if int(calls.Add(1)) <= tc.drop {
+					conn, _, err := w.(http.Hijacker).Hijack()
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					conn.Close()
+					return
+				}
+				w.Header().Set("ETag", "new")
+				w.WriteHeader(tc.status)
+				if tc.name != "parse" {
+					io.WriteString(w, `<rss version="2.0"><channel><title>Recovered</title></channel></rss>`)
+				}
+			}))
+			defer site.Close()
+			const dest = "93.184.215.14:80"
+			proxy := egresstest.UseRouted(t, map[string][]string{"reader.example": {"93.184.215.14"}}, func(addr string) bool { return addr == dest }, map[string]string{dest: site.Listener.Addr().String()})
+			src := model.FeedSource{URL: "http://reader.example/" + tc.name, NextFetchAt: time.Now().Add(-time.Hour), ETag: "known"}
+			if err := s.db.Create(&src).Error; err != nil {
+				t.Fatal(err)
+			}
+			pollFeed(&src)
+			var got model.FeedSource
+			if err := s.db.Take(&got, "url=?", src.URL).Error; err != nil {
+				t.Fatal(err)
+			}
+			if len(proxy.Targets()) != tc.attempts || int(calls.Load()) != tc.attempts || got.Failures != tc.fail || (got.LastFetchedAt != nil) != (tc.fail == 0) || tc.fail == 0 && got.ETag != "new" || tc.fail > 0 && got.ETag != "known" {
+				t.Fatalf("tunnels=%v calls=%d poll=%+v", proxy.Targets(), calls.Load(), got)
 			}
 		})
 	}
@@ -123,7 +173,7 @@ func TestPostgresDeferredArticleDiscovery(t *testing.T) {
 
 func TestPostgresAdminRuntimeHealth(t *testing.T) {
 	s := newFollowingTestSite(t, "indie")
-	if err := s.db.AutoMigrate(&model.OIDCClient{}, &model.AuditEvent{}, &model.LoginSummary{}, &model.FeedVisit{}); err != nil {
+	if err := s.db.AutoMigrate(&model.OIDCClient{}, &model.AuditEvent{}, &model.LoginSummary{}, &model.FeedVisit{}, &model.OperationDay{}); err != nil {
 		t.Fatal(err)
 	}
 	s.pages.Get("/admin", requireAdmin, manager)
@@ -136,7 +186,7 @@ func TestPostgresAdminRuntimeHealth(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, body, _ := s.page(t, "GET", "/admin", "author-session", nil)
-	if status != 200 || !strings.Contains(body, "runtime-health") || !strings.Contains(body, "news.example") || strings.Contains(body, "feed-secret") {
+	if status != 200 || !strings.Contains(body, "health-history") || !strings.Contains(body, "health-database") || !strings.Contains(body, "/refresh") || !strings.Contains(body, "runtime-health") || !strings.Contains(body, "news.example") || strings.Contains(body, "feed-secret") {
 		t.Fatalf("missing or unsafe operational status: http %d", status)
 	}
 	if status, body, _ := s.page(t, "GET", "/admin", "reader-session", nil); status != 403 || strings.Contains(body, "news.example") {

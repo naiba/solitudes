@@ -1,0 +1,12 @@
+[Unit]
+Description=Verify the latest Solitudes PostgreSQL backup
+
+[Service]
+Type=oneshot
+User=solitudes-drill
+ExecStart=/opt/solitudes/ops/restore-drill.sh /var/backups/solitudes/latest.dump 7
+TimeoutStartSec=30min
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+UMask=0077

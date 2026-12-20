@@ -272,7 +272,10 @@ func signedFetch(ctx context.Context, rawURL string) (activitypub.Object, int, e
 		return nil, response.StatusCode, &documentStatusError{rawURL, response.StatusCode}
 	}
 	var object activitypub.Object
-	if err := json.NewDecoder(io.LimitReader(response.Body, maxActivityBytes)).Decode(&object); err != nil {
+	start := time.Now()
+	err = json.NewDecoder(io.LimitReader(response.Body, maxActivityBytes)).Decode(&object)
+	egress.RecordParsing(start, err)
+	if err != nil {
 		return nil, response.StatusCode, err
 	}
 	return object, response.StatusCode, nil

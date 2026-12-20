@@ -89,6 +89,7 @@ type settings struct {
 	lookups      singleflight.Group
 	cacheMu      sync.Mutex
 	cache        map[string]cachedAddresses
+	metrics      requestMetrics
 	tunnels, dns requestObservations
 }
 
@@ -106,7 +107,9 @@ func newSettings(proxy *url.URL, resolver string) *settings {
 	// open several at once, and the default of two idle connections per
 	// host closed the rest, so each round of lookups opened new tunnels.
 	resolverTransport.MaxIdleConnsPerHost = resolverIdleConnections
-	return &settings{proxy: proxy, resolver: resolver, resolverClient: &http.Client{Timeout: 10 * time.Second, Transport: resolverTransport}}
+	s := &settings{proxy: proxy, resolver: resolver}
+	s.resolverClient = &http.Client{Timeout: 10 * time.Second, Transport: tunnelRequests{pool: resolverTransport, owner: s, resolver: true}}
+	return s
 }
 
 // resolverIdleConnections covers the A and AAAA lookups of the concurrent
@@ -170,6 +173,7 @@ func Client(timeout time.Duration, public bool) *http.Client {
 type proxyTransport struct {
 	mu     sync.Mutex
 	public bool
+	login  bool
 	active *settings
 	pool   *http.Transport
 }
@@ -192,7 +196,7 @@ func (p *proxyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if pool == nil {
 		return nil, ErrNoProxy
 	}
-	return pool.RoundTrip(r)
+	return (tunnelRequests{pool: pool, owner: next, login: p.login}).RoundTrip(r)
 }
 func (p *proxyTransport) CloseIdleConnections() {
 	p.mu.Lock()
@@ -211,6 +215,14 @@ func transport(public bool) *http.Transport {
 	return &http.Transport{
 		Proxy: nil,
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			if attempt, ok := ctx.Value(dialAttemptKey{}).(context.Context); ok {
+				// Either the transport or the attempt can abandon a pending dial.
+				dial, cancel := context.WithCancel(attempt)
+				defer cancel()
+				stop := context.AfterFunc(ctx, cancel)
+				defer stop()
+				ctx = dial
+			}
 			if public {
 				return DialPublic(ctx, network, address)
 			}
@@ -257,7 +269,7 @@ func DialPublic(ctx context.Context, network, address string) (net.Conn, error) 
 	}
 	addresses, err := resolve(ctx, settings, host)
 	if err != nil {
-		return nil, err
+		return nil, &lookupFailure{err}
 	}
 	for _, addr := range addresses {
 		if !PublicAddress(addr) {
@@ -348,7 +360,9 @@ func PublicAddress(addr netip.Addr) bool {
 // is down answers 502. Taken for the target's word, its outage was counted
 // against every server it was asked for.
 func (s *settings) dial(ctx context.Context, target string) (net.Conn, error) {
+	started := time.Now()
 	conn, err := openProxyTunnel(ctx, s.proxy, target)
+	s.metrics.tunnel.record(time.Since(started), err != nil)
 	s.tunnels.record(err)
 	if err == nil || IsLocal(err) {
 		return conn, err
@@ -456,7 +470,7 @@ func openProxyTunnel(ctx context.Context, proxyURL *url.URL, target string) (net
 			}
 			for _, reply := range socksTargetReplies {
 				if strings.Contains(err.Error(), reply) {
-					return nil, err
+					return nil, &tunnelUnavailable{err}
 				}
 			}
 			return nil, local(err)
@@ -477,6 +491,9 @@ func openProxyTunnel(ctx context.Context, proxyURL *url.URL, target string) (net
 	}
 	deadline, _ := ctx.Deadline()
 	conn.SetDeadline(deadline)
+	// A deadline alone does not interrupt ReadResponse on early cancellation.
+	interrupt := context.AfterFunc(ctx, func() { conn.Close() })
+	defer interrupt()
 	request := "CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n"
 	if proxyURL.User != nil {
 		password, _ := proxyURL.User.Password()
@@ -503,9 +520,12 @@ func openProxyTunnel(ctx context.Context, proxyURL *url.URL, target string) (net
 		// A gateway status is the proxy saying the target did not answer.
 		switch response.StatusCode {
 		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-			return nil, err
+			return nil, &tunnelUnavailable{err}
 		}
 		return nil, local(err)
+	}
+	if !interrupt() {
+		return nil, ctx.Err()
 	}
 	conn.SetDeadline(time.Time{})
 	return &tunnel{Conn: conn, reader: reader}, nil
@@ -559,7 +579,9 @@ func resolve(ctx context.Context, settings *settings, host string) ([]netip.Addr
 		}
 		lookupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		started := time.Now()
 		addresses, err := lookupFamilies(lookupCtx, settings, host)
+		settings.metrics.dns.record(time.Since(started), err != nil)
 		settings.dns.record(err)
 		return addresses, err
 	})

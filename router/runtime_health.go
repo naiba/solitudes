@@ -2,27 +2,25 @@ package router
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sync"
 	"time"
 
 	"github.com/naiba/solitudes"
+	"github.com/naiba/solitudes/internal/databaselog"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/egress"
 )
 
 // Process counters contain no request URLs, identity data or provider errors.
 // Count each exchange once, even when the delivery queue later retries it.
-type runtimeCounters struct {
-	Delivered, Deferred, Rejected                           int64
-	DeliveryTime                                            time.Duration
-	Verified, Malformed, BadSignature, KeyUnavailable       int64
-	IdentityVerified, ProviderUnavailable, IdentityRejected int64
-}
+type runtimeCounters model.OperationCounts
 
 var operations struct {
 	sync.Mutex
 	samples runtimeCounters
+	days    map[string]*runtimeCounters
 }
 
 func operationSnapshot() runtimeCounters {
@@ -31,25 +29,33 @@ func operationSnapshot() runtimeCounters {
 	return operations.samples
 }
 
-func countOperation(counter *int64) {
+func recordOperation(add func(*runtimeCounters)) {
 	operations.Lock()
-	*counter++
-	operations.Unlock()
+	defer operations.Unlock()
+	day := time.Now().UTC().Format(time.DateOnly)
+	if operations.days == nil {
+		operations.days = make(map[string]*runtimeCounters)
+	}
+	if operations.days[day] == nil {
+		operations.days[day] = new(runtimeCounters)
+	}
+	add(&operations.samples)
+	add(operations.days[day])
 }
 
 func recordDelivery(elapsed time.Duration, ok, deferred bool) {
-	operations.Lock()
-	defer operations.Unlock()
-	c := &operations.samples
-	c.DeliveryTime += elapsed
-	switch {
-	case ok:
-		c.Delivered++
-	case deferred:
-		c.Deferred++
-	default:
-		c.Rejected++
-	}
+	recordOperation(func(c *runtimeCounters) {
+		c.DeliveryTime += elapsed
+		switch {
+		case ok:
+			c.Delivered++
+			c.LastDelivered = time.Now().Unix()
+		case deferred:
+			c.Deferred++
+		default:
+			c.Rejected++
+		}
+	})
 }
 
 func (c runtimeCounters) DeliverySummary() string {
@@ -61,10 +67,11 @@ func (c runtimeCounters) DeliverySummary() string {
 }
 
 type feedHealth struct {
-	Host       string
-	Failures   int
-	Deferred   bool
-	Last, Next string
+	ID, Host, Reason string
+	Due              bool
+	Failures         int
+	Deferred         bool
+	Last, Next       string
 }
 
 type runtimeHealth struct {
@@ -73,6 +80,12 @@ type runtimeHealth struct {
 	TunnelOK, TunnelFail, DNSOK, DNSFail   string
 	Pending, Failed, Resolving, Unresolved int64
 	Feeds                                  []feedHealth
+	Network                                egress.Diagnostics
+	Pool                                   sql.DBStats
+	Queries                                databaselog.Stats
+	History                                []operationTrend
+	LastSent, LastInbound                  string
+	RetryRate                              string
 }
 
 func observationTime(unix int64) string {
@@ -89,6 +102,15 @@ func readRuntimeHealth(ctx context.Context) runtimeHealth {
 	h := runtimeHealth{runtimeCounters: operationSnapshot(), Proxy: configured,
 		TunnelOK: observationTime(tok), TunnelFail: observationTime(tfail), DNSOK: observationTime(dok), DNSFail: observationTime(dfail)}
 	db := solitudes.System.DB.WithContext(ctx)
+	h.Network = egress.Snapshot()
+	h.RetryRate = percentage(h.Network.Recovered, h.Network.Retried)
+	h.Queries = databaselog.Snapshot()
+	if pool, err := db.DB(); err == nil {
+		h.Pool = pool.Stats()
+	}
+	if err := h.readHistory(db, time.Now().UTC()); err != nil {
+		return h
+	}
 	if err := db.Raw(`SELECT count(*) FILTER (WHERE NOT failed), count(*) FILTER (WHERE failed)
 		FROM fediverse_deliveries`).Row().Scan(&h.Pending, &h.Failed); err != nil {
 		return h
@@ -99,14 +121,17 @@ func readRuntimeHealth(ctx context.Context) runtimeHealth {
 	}
 	// Only pass host names to the template. Paths, queries and raw errors
 	// can all contain private subscription credentials.
-	var sources []model.FeedSource
-	if err := db.Select("url, last_fetched_at, next_fetch_at, failures, local_failure_since").
-		Where("EXISTS (SELECT 1 FROM followed_sources f WHERE f.target=feed_sources.url AND f.kind=?)", model.FollowKindFeed).
-		Order("failures DESC, local_failure_since NULLS LAST, next_fetch_at, url").Limit(10).Find(&sources).Error; err != nil {
+	var sources []struct {
+		model.FeedSource
+		FollowID string
+	}
+	if err := db.Table("feed_sources").Select("url, last_fetched_at, next_fetch_at, failures, local_failure_since, failure_kind, (" + eligibleFeedFollow + " ORDER BY f.id LIMIT 1) AS follow_id").
+		Where("EXISTS (" + eligibleFeedFollow + ")").
+		Order("failures DESC, local_failure_since NULLS LAST, next_fetch_at, url").Find(&sources).Error; err != nil {
 		return h
 	}
 	for _, src := range sources {
-		f := feedHealth{Host: inboxHost(src.URL), Failures: int(src.Failures), Deferred: src.LocalFailureSince != nil, Last: "—", Next: observationTime(src.NextFetchAt.Unix())}
+		f := feedHealth{ID: src.FollowID, Due: !src.NextFetchAt.After(time.Now()), Reason: src.FailureKind, Host: inboxHost(src.URL), Failures: int(src.Failures), Deferred: src.LocalFailureSince != nil, Last: "—", Next: observationTime(src.NextFetchAt.Unix())}
 		if src.LastFetchedAt != nil {
 			f.Last = observationTime(src.LastFetchedAt.Unix())
 		}

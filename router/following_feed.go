@@ -3,12 +3,11 @@ package router
 import (
 	"context"
 	"errors"
-	"io"
 	"log"
-	"net"
-	"net/url"
+	"net/http"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/naiba/solitudes"
@@ -25,19 +24,6 @@ const (
 	feedFailuresUntilWarn = 3
 )
 
-func runFeedPoller() {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	for {
-		// Without an outgoing proxy nothing is fetched (it would reveal the
-		// server's address); the feeds wait.
-		if egress.Configured() {
-			pollDueFeeds(time.Now())
-		}
-		<-ticker.C
-	}
-}
-
 // pollDueFeeds reads every followed feed whose time has come.
 func pollDueFeeds(now time.Time) {
 	// Each feed is read once per pass: one whose result could not be
@@ -45,9 +31,9 @@ func pollDueFeeds(now time.Time) {
 	var handled []string
 	// Each site's share of the pass (see queuePass).
 	pass := newQueuePass()
-	for {
+	for !draining.Load() {
 		var due []model.FeedSource
-		query := solitudes.System.DB.Where("next_fetch_at <= ? AND EXISTS (SELECT 1 FROM followed_sources f WHERE f.target = feed_sources.url AND f.kind='feed' AND f.state IN ('active','failing') AND "+activeFollowerCondition+")", now)
+		query := solitudes.System.DB.Where("next_fetch_at <= ? AND EXISTS ("+eligibleFeedFollow+")", now)
 		if len(handled) > 0 {
 			query = query.Where("url NOT IN ?", handled)
 		}
@@ -90,16 +76,10 @@ func pollFeed(source *model.FeedSource) {
 	now := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	ctx = egress.WithRetryBudget(ctx)
 	feed, final, etag, lastModified, _, err := fetchFeed(ctx, source.URL, source.ETag, source.LastModified)
-	// Retry only a broken GET before response headers. Status, policy,
-	// certificate and parsing failures keep their original attribution.
-	var request *url.Error
-	var connection *net.OpError
-	repeated := ctx.Err() == nil && errors.As(err, &request) && !errors.Is(err, egress.ErrNoProxy) &&
-		(errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || request.Timeout() || errors.As(err, &connection))
-	if repeated {
-		feed, final, etag, lastModified, _, err = fetchFeed(ctx, source.URL, source.ETag, source.LastModified)
-	}
+	// The transport owns tunnel recovery. Retrying here multiplied three
+	// connection attempts into six and bypassed its DNS failure boundary.
 	// Validators belong to a single document. Clear them on a redirect
 	// change even when an unconditional fetch fails. Never advance to a
 	// different destination on a 304 alone. Retry at most once per poll.
@@ -115,7 +95,7 @@ func pollFeed(source *model.FeedSource) {
 		if err != nil || feed != nil {
 			break
 		}
-		if repeated || attempt != 0 {
+		if attempt != 0 {
 			err = errors.New("feed returned 304 without a validator")
 			break
 		}
@@ -131,6 +111,7 @@ func pollFeed(source *model.FeedSource) {
 		if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM feed_sources WHERE url=? AND created_at=? AND next_fetch_at=? FOR UPDATE)", source.URL, source.CreatedAt, source.NextFetchAt).Row().Scan(&current); err != nil || !current {
 			return err
 		}
+		readErr := err
 		for _, address := range destinations {
 			if repair := tx.Transaction(func(db *gorm.DB) error { return protectRedirectedFeedLinks(db, source.URL, address) }); repair != nil {
 				err = outgoingDatabaseFailure(repair)
@@ -151,9 +132,20 @@ func pollFeed(source *model.FeedSource) {
 			// See outgoing_failures.go: this site's failures only put the read
 			// off. Counted, a proxy outage marked every followed feed failing
 			// and put its next read off by up to a day.
+			kind := egress.FailureStage(err)
+			var parse *feedParseError
+			switch {
+			case errors.Is(err, errFollowBlocked), errors.Is(err, errServerBlocked):
+				// A block can arrive after the proxy returned a valid feed.
+				kind = "policy"
+			case errors.As(err, &parse):
+				kind = "parse"
+			case readErr == nil && egress.IsLocal(err):
+				kind = "database"
+			}
 			putOff, since := takeLocalFailure(err, source.LocalFailureSince, now)
 			if putOff {
-				return saveFeedPoll(tx, source, map[string]any{"last_error": err.Error(), "next_fetch_at": now.Add(localFailureRetryDelay), "local_failure_since": since}, "")
+				return saveFeedPoll(tx, source, map[string]any{"failure_kind": kind, "last_error": err.Error(), "next_fetch_at": now.Add(localFailureRetryDelay), "local_failure_since": since}, "")
 			}
 			failures := source.Failures + 1
 			delay := feedPollInterval << min(failures, 6)
@@ -164,9 +156,9 @@ func pollFeed(source *model.FeedSource) {
 			if failures >= feedFailuresUntilWarn {
 				state = model.FollowStateFailing
 			}
-			return saveFeedPoll(tx, source, map[string]any{"failures": failures, "last_error": err.Error(), "next_fetch_at": now.Add(delay), "local_failure_since": since}, state)
+			return saveFeedPoll(tx, source, map[string]any{"failures": failures, "failure_kind": kind, "last_error": err.Error(), "next_fetch_at": now.Add(delay), "local_failure_since": since}, state)
 		}
-		updates := map[string]any{"failures": 0, "last_error": "", "next_fetch_at": now.Add(feedPollInterval), "last_fetched_at": now,
+		updates := map[string]any{"failures": 0, "failure_kind": "", "last_error": "", "next_fetch_at": now.Add(feedPollInterval), "last_fetched_at": now,
 			"protected_destination": destination, "e_tag": etag, "last_modified": lastModified, "local_failure_since": nil}
 		if feed != nil && feed.Title != "" {
 			updates["title"] = truncateRunes(feed.Title, 120)
@@ -188,4 +180,41 @@ func saveFeedPoll(tx *gorm.DB, source *model.FeedSource, updates map[string]any,
 		follows = follows.Where("state = ?", model.FollowStateFailing)
 	}
 	return follows.Updates(map[string]any{"state": state, "last_error": updates["last_error"]}).Error
+}
+
+const eligibleFeedFollow = "SELECT f.id FROM followed_sources f WHERE f.target=feed_sources.url AND f.kind='feed' AND f.state IN ('active','failing') AND " + activeFollowerCondition
+
+// Never accept a feed URL from this form. Bringing the existing due date
+// forward is atomic. An in-flight worker owns a date already in the past.
+func refreshFeed(w http.ResponseWriter, r *http.Request) error {
+	id, err := uuid.Parse(routeParam(r, "id"))
+	if err != nil {
+		return writeStatus(w, 404)
+	}
+	db := solitudes.System.DB.WithContext(r.Context())
+	const available = "EXISTS (" + eligibleFeedFollow + " AND f.id=?)"
+	// Concurrent requests can reach the row out of order. Evaluate the
+	// clock again when PostgreSQL rechecks the row after a lock wait.
+	result := db.Model(&model.FeedSource{}).Where("next_fetch_at > clock_timestamp() AND "+available, id).
+		Update("next_fetch_at", gorm.Expr("clock_timestamp()"))
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		// A subscription removed since the dashboard loaded has no worker
+		// waiting for it. Only a real pending poll may be shown as queued.
+		var count int64
+		if err := db.Model(&model.FeedSource{}).Where(available, id).Count(&count).Error; err != nil {
+			return err
+		}
+		if count == 0 {
+			return writeStatus(w, http.StatusNotFound)
+		}
+		return writeStatus(w, http.StatusConflict)
+	}
+	select {
+	case feedWake <- struct{}{}:
+	default:
+	}
+	return writeStatus(w, http.StatusAccepted)
 }

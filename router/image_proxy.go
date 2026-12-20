@@ -649,16 +649,6 @@ func changeImageEntry(name string, block, unblock bool) error {
 	return writeImageEntry(entry)
 }
 
-func runImageCacheMaintenance() {
-	// A limit lowered while the site was down applies from the start.
-	pruneImageCache()
-	ticker := time.NewTicker(time.Hour)
-	defer ticker.Stop()
-	for range ticker.C {
-		pruneImageCache()
-	}
-}
-
 // removeAbandonedCacheWrites deletes temporary files left by a write that
 // never finished (the process stopped midway); nothing else lists them.
 func removeAbandonedCacheWrites() {

@@ -303,24 +303,6 @@ func wakeWebmentionWorker() {
 	}
 }
 
-// runWebmentionWorker verifies queued mentions, several sites at once. The queue lives
-// in the database, so notifications accepted before a restart are not lost.
-func runWebmentionWorker() {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	for {
-		// Without an outgoing proxy nothing is fetched; the queue waits
-		// instead of spending its attempts.
-		if egress.Configured() {
-			verifyDueWebmentions(publicFetchClient())
-		}
-		select {
-		case <-webmentionWake:
-		case <-ticker.C:
-		}
-	}
-}
-
 // Keep accepted rechecks durable while private, outside both the worker
 // budget and intake quotas. Publication makes them eligible immediately.
 const activeWebmentionCheck = "needs_check AND (status <> 'verified' OR EXISTS (SELECT 1 FROM articles a WHERE a.id=webmentions.article_id AND a.visibility IN ('','public')))"
@@ -338,7 +320,7 @@ func verifyDueWebmentions(client *http.Client) {
 	var handled []string
 	// Each site's share of the pass (see queuePass).
 	pass := newQueuePass()
-	for webmentionEnabled() {
+	for !draining.Load() && webmentionEnabled() {
 		var due []model.Webmention
 		query := solitudes.System.DB.Where(activeWebmentionCheck+" AND next_check_at <= ? AND remote_actor_id = ''", time.Now())
 		if len(handled) > 0 {

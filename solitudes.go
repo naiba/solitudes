@@ -15,7 +15,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/patrickmn/go-cache"
-	"github.com/robfig/cron/v3"
 	"github.com/yanyiwu/gojieba"
 	"go.uber.org/dig"
 	"golang.org/x/sync/singleflight"
@@ -361,7 +360,7 @@ func initializeDatabase(db *gorm.DB) error {
 		return fmt.Errorf("failed to create uuid-ossp extension: %w", err)
 	}
 	// RemotePost comes before Comment: comments of reply pages refer to it.
-	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCConsent{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.Article{}, &model.ArticleHistory{}, &model.RedirectRule{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.Comment{}, &model.FeedVisit{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.InstanceEmoji{}, &model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.TopicVote{}, &model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
+	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCConsent{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.Article{}, &model.ArticleHistory{}, &model.RedirectRule{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.Comment{}, &model.FeedVisit{}, &model.OperationDay{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.InstanceEmoji{}, &model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.TopicVote{}, &model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
 		&model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{}, &model.OutgoingCharge{}, &model.FormSubmission{}); err != nil {
 		return fmt.Errorf("failed to auto migrate models: %w", err)
 	}
@@ -371,7 +370,7 @@ func initializeDatabase(db *gorm.DB) error {
 	return model.InitializeReaderIdentities(db)
 }
 
-func maintainDatabase() {
+func MaintainDatabase() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	count, err := model.MaintainDatabase(ctx, System.DB, time.Now().UTC(), System.Config().AuditRetentionDays)
@@ -387,7 +386,7 @@ func maintainDatabase() {
 	}
 	log.Printf("Federation record cleanup removed %d finished records", pruned)
 	// Followed content and cached remote accounts are cleaned by the
-	// router (runRemoteContentMaintenance), which forgets their pictures.
+	// router (maintainRemoteContent), which forgets their pictures.
 }
 
 func provide() error {
@@ -515,14 +514,5 @@ func Init() {
 		if err := requireAdministrator(System.DB); err != nil {
 			log.Fatal(err)
 		}
-	}
-
-	c := cron.New()
-	_, err := c.AddFunc("17 * * * *", maintainDatabase)
-	if err != nil {
-		log.Printf("Failed to start cron job: %v", err)
-	} else {
-		c.Start()
-		log.Println("Cron job started: bounded database maintenance hourly")
 	}
 }

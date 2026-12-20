@@ -79,6 +79,9 @@ func TestMixedPublicDialOutcomes(t *testing.T) {
 		}
 		current.Store(previous)
 		proxy.Close()
+		if brokenConnection(err) != (statuses == [2]int{502, 502}) {
+			t.Errorf("a policy refusal must stop recovery even when another address fails transiently: %v %v", statuses, err)
+		}
 		var unreachable *net.OpError
 		if statuses == [2]int{502, 502} && !errors.As(err, &unreachable) {
 			t.Errorf("an unanswered destination must remain a network failure: %v", err)

@@ -227,7 +227,7 @@ func TestPostgresFeedBlockedDuringPoll(t *testing.T) {
 	pollFeed(&source)
 	load()
 	once.Do(func() { t.Fatal("no final request") })
-	if block.ID == "" || source.LastFetchedAt != nil || source.ETag != "" || source.ProtectedDestination != "" || source.LastError == "" {
+	if block.ID == "" || source.LastFetchedAt != nil || source.ETag != "" || source.ProtectedDestination != "" || source.LastError == "" || source.FailureKind != "policy" {
 		t.Errorf("blocked poll: %+v", source)
 	}
 	checkFeedTitles(t, s.db, source.URL, nil)
@@ -236,7 +236,7 @@ func TestPostgresFeedBlockedDuringPoll(t *testing.T) {
 	}
 	pollFeed(&source)
 	load()
-	if source.ETag != "skipped" || source.LastFetchedAt == nil {
+	if source.ETag != "skipped" || source.LastFetchedAt == nil || source.FailureKind != "" {
 		t.Error(source)
 	}
 	checkFeedTitles(t, s.db, source.URL, []string{"retry"})

@@ -11,12 +11,14 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/mmcdole/gofeed"
 
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/activitypub"
+	"github.com/naiba/solitudes/pkg/egress"
 )
 
 // maxFeedBytes bounds a fetched feed or the page that names it.
@@ -359,9 +361,11 @@ func fetchFeed(ctx context.Context, address, etag, lastModified string) (feed *g
 	if len(body) > maxFeedBytes {
 		return nil, final, "", "", nil, errors.New("feed is too large")
 	}
+	start := time.Now()
 	parsed, parseErr := gofeed.NewParser().Parse(bytes.NewReader(body))
+	egress.RecordParsing(start, parseErr)
 	if parseErr != nil {
-		return nil, final, "", "", body, parseErr
+		return nil, final, "", "", body, &feedParseError{parseErr}
 	}
 	// Its NUL characters (allowed in JSON Feed strings) are dropped where
 	// it is stored (see model.KeepTextValid).
@@ -370,3 +374,7 @@ func fetchFeed(ctx context.Context, address, etag, lastModified string) (feed *g
 
 // isActorDocument reports whether a fetched document is an account.
 func isActorDocument(document activitypub.Object) bool { return actorTypes[document.Type()] }
+
+type feedParseError struct{ error }
+
+func (e *feedParseError) Unwrap() error { return e.error }

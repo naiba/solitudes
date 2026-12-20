@@ -81,8 +81,28 @@
 .runtime-health dl div { background: var(--bg-secondary); border-radius: 6px; padding: 12px; }
 .runtime-health dd { margin: 6px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .runtime-health h3 { font-size: 14px; margin: 20px 0 8px; }
-.health-source { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border-color); font-variant-numeric: tabular-nums; }
-@media (max-width: 950px) { .health-source { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; } }
+.health-trend { width: 100%; table-layout: fixed; margin-top: 10px; text-align: left; font-variant-numeric: tabular-nums; }
+.health-trend th, .health-trend td { padding: 8px 4px; border-bottom: 1px solid var(--border-color); }
+.health-trend small { margin-left: 4px; color: var(--text-secondary); font-size: 12px; }
+.health-source { display: grid; align-items: center; grid-template-columns: 1.3fr 1fr 1fr 1fr auto; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border-color); font-variant-numeric: tabular-nums; }
+.health-source button { justify-self: start; }
+.runtime-health button:disabled, .link-inspection button:disabled { opacity: .65; cursor: default; }
+.link-inspection { font-size: 13px; color: var(--text-secondary); margin: 18px 0; line-height: 1.65; }
+.link-inspection button { margin-right: 8px; }
+#link-results:not(:empty) { background: var(--bg-secondary); padding: 12px; margin-top: 10px; border-radius: 6px; color: var(--text-primary); }
+#link-results p { margin-top: 4px; color: var(--text-secondary); }
+@media (max-width: 640px) {
+    .runtime-health { padding-inline: 12px; }
+    .health-trend { font-size: 12px; }
+    .health-trend th:first-child { width: 29%; }
+    .health-trend small { display: block; margin: 0; }
+    .link-inspection span { display: block; margin-top: 6px; }
+}
+@media (max-width: 950px) {
+    .health-source { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+    .health-source strong { grid-column: 1 / -1; }
+    .health-source button { grid-column: 2; grid-row: 2; justify-self: end; }
+}
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 20px; align-items: start; }
 .dashboard-side .wf-card { margin-bottom: 20px; }
 .dashboard-identity { margin: 28px 0; }

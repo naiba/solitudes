@@ -228,17 +228,17 @@ func inboxSigner(ctx context.Context, id string) (actor *model.RemoteActor, fetc
 func verifyActivitySender(ctx context.Context, httpRequest *http.Request, body []byte, activity activitypub.Object) (_ *model.RemoteActor, result error) {
 	parameters, err := activitypub.ParseSignature(httpRequest)
 	if err != nil {
-		countOperation(&operations.samples.Malformed)
+		recordOperation(func(c *runtimeCounters) { c.Malformed++ })
 		return nil, err
 	}
 	defer func() {
 		switch {
 		case result == nil:
-			countOperation(&operations.samples.Verified)
+			recordOperation(func(c *runtimeCounters) { c.Verified++; c.LastVerified = time.Now().Unix() })
 		case errors.Is(result, errUnverifiedActivity):
-			countOperation(&operations.samples.BadSignature)
+			recordOperation(func(c *runtimeCounters) { c.BadSignature++ })
 		default:
-			countOperation(&operations.samples.KeyUnavailable)
+			recordOperation(func(c *runtimeCounters) { c.KeyUnavailable++ })
 		}
 	}()
 	actorURL := activitypub.ID(activity["actor"])

@@ -153,6 +153,9 @@ func runGroupsAtOnce[T any](groups []string, items map[string][]T, limit int, pa
 	var wait sync.WaitGroup
 	left := make([][]T, len(groups))
 	for i, group := range groups {
+		if draining.Load() {
+			break
+		}
 		work := items[group]
 		slots <- struct{}{}
 		wait.Add(1)
@@ -161,7 +164,11 @@ func runGroupsAtOnce[T any](groups []string, items map[string][]T, limit int, pa
 				<-slots
 				wait.Done()
 			}()
+			defer recoverWorker("remote queue")
 			for j, item := range work {
+				if draining.Load() {
+					return
+				}
 				if pass.over(group) {
 					// Past its share before this batch, the site should have
 					// been left out by the query (queueHostSQL did not read
@@ -173,9 +180,14 @@ func runGroupsAtOnce[T any](groups []string, items map[string][]T, limit int, pa
 					left[i] = work[j:]
 					return
 				}
-				started := time.Now()
-				run(item)
-				pass.took(group, time.Since(started))
+				if !runRemoteJob(func() {
+					// Waiting for another queue's slot is not time spent on this host.
+					started := time.Now()
+					run(item)
+					pass.took(group, time.Since(started))
+				}) {
+					return
+				}
 			}
 		}()
 	}

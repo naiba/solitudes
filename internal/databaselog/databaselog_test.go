@@ -59,3 +59,15 @@ func TestDebugLoggerShowsEveryQueryWithValues(t *testing.T) {
 		t.Fatalf("debug mode must log every query with its values, got %q", out.String())
 	}
 }
+
+func TestSlowQueryCountersPreserveFiltering(t *testing.T) {
+	var out bytes.Buffer
+	l := New(&out, false).LogMode(logger.Warn)
+	before := Snapshot()
+	traceQuery(t, l, nil)
+	l.Trace(context.Background(), time.Now().Add(-slowQueryThreshold-time.Millisecond), func() (string, int64) { return "SELECT 1", 1 }, nil)
+	got := Snapshot()
+	if got.Queries != before.Queries+2 || got.Slow != before.Slow+1 || !strings.Contains(out.String(), "SELECT 1") || strings.Contains(out.String(), visitorIP) {
+		t.Fatalf("before %+v after %+v log %q", before, got, out.String())
+	}
+}
