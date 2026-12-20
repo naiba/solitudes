@@ -224,9 +224,18 @@ for (const profile of profiles) for (const color of colors) {
       await visit('/admin/emojis');
       await expect(page.locator('.emoji-folder[data-name]')).toHaveCount(2);
       await capture('management');
-      await page.locator('.emoji-folder[data-name=Blobhaj] a').click();
-      await expect(page.locator('.emoji-entry img').first()).toHaveJSProperty('naturalWidth', 128);
-      await expect(page.locator('.emoji-entry:visible')).toHaveCount(24);
+      // The two packs ship different resolutions. Check known shortcodes
+      // so changing category order cannot change which artwork we test.
+      for (const [pack, code, size] of [['Blobfox', 'blobfox', 128], ['Blobhaj', 'blobhaj_blanket', 512]] as const) {
+        await page.locator(`.emoji-folder[data-name="${pack}"] a`).click();
+        await expect(page.locator('.emoji-entry:visible')).toHaveCount(24);
+        await expect(page.locator(`.emoji-entry[data-category="${pack}"]`)).toHaveCount(24);
+        const preview = page.locator(`.emoji-entry[data-code="${code}"] img`);
+        await preview.scrollIntoViewIfNeeded();
+        await expect(preview).toHaveJSProperty('naturalWidth', size);
+        await expect(preview).toHaveJSProperty('naturalHeight', size);
+        if (pack === 'Blobfox') await page.locator('.emoji-breadcrumb a').click();
+      }
       await page.locator('.emoji-entry:visible').first().scrollIntoViewIfNeeded();
       await capture('management-list');
       for (const [url, name] of [['/admin', 'topic'], ['/admin/publish', 'publish']] as const) {
