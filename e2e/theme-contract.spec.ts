@@ -393,7 +393,7 @@ test('pagination contract account applications, passkeys and administrative list
     expect((await page.locator('tbody tr').allTextContents()).some(value=>first.includes(value))).toBe(false);
     if(route.includes('comments')) expect(new URL(page.url()).searchParams.get('status')).toBe('visible');
   }
-  for (const route of ['/posts/1001/','/books/-1/','/tags/Paging%20%26%20test/1001/','/admin/media?page=1001','/admin/tags?page=0','/account/security?passkeys_page=-1','/account/security/oidc/clients?page=1001','/search/?w=pagingneedle&page=1001','/paging-000?comment_page=1001']) {
+  for (const route of ['/posts/1001/','/books/-1/','/tags/Paging%20%26%20test/1001/','/admin/media?page=1001','/admin/tags?page=0','/account/security?passkeys_page=-1','/account/oidc/clients?page=1001','/search/?w=pagingneedle&page=1001','/paging-000?comment_page=1001']) {
     expect((await page.request.get(route)).status(),route).toBe(400);
   }
   for (const width of [1440,768,390]) {
@@ -5591,15 +5591,24 @@ test('admin comment actions fit a laptop screen and the phone editor is not spli
   // Author and date read on one line each.
   await page.goto('/admin/articles', { waitUntil: 'domcontentloaded' });
   for (const column of [3, 6]) await expect(page.locator(`.article-table tbody tr td:nth-child(${column})`).first()).toHaveCSS('white-space', 'nowrap');
-  // The sidebar offers "Compose" while it is on screen; the page does not repeat it.
+  // Both publishing actions live in the navigation, including on phones.
   await page.goto('/admin/', { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('.page-compose')).toBeHidden();
+  const publish = page.getByTestId('admin-nav-publish');
+  const topic = page.getByTestId('admin-nav-topic');
+  await expect(publish).toBeVisible();
+  await expect(topic).toBeVisible();
+  await expect(page.locator('.admin-container a[href="/admin/publish"]')).toHaveCount(0);
   await expect(page.locator('.stat-note').first()).toHaveText(/: \d+$/);
   // Split view on a phone left a 157px editor beside a 134px preview.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/admin/', { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('.page-compose')).toBeVisible();
-  await page.goto('/admin/publish', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('admin-nav-toggle').click();
+  await expect(topic).toBeVisible();
+  await expect(topic).toHaveAttribute('href', '/admin/topic');
+  await useRealEditor(page);
+  await publish.click();
+  await expect(page).toHaveURL(/\/admin\/publish$/);
+  await waitForEditor(page);
   const source = page.locator('#editSection .vditor-sv');
   await expect(source).toBeVisible({ timeout: 20000 });
   await expect(page.locator('#editSection .vditor-preview')).toBeHidden();
@@ -6309,41 +6318,46 @@ test('Folio sets a piece in two scripts as one line and keeps its furniture out 
   }
 });
 
-test('a note published without a title is headed by its date, not by its timestamp', async ({ page }) => {
+test('a note published without a title formats only an automatically generated timestamp', async ({ page }) => {
   test.skip(!adminEmail || !adminPassword, 'Requires isolated admin fixture.');
   await signIn(page);
   const origin = new URL(page.url()).origin;
-  // A note takes its timestamp as slug and, lacking a title, as title too.
-  const now = new Date(Date.now() - Math.floor(Math.random() * 86400000 * 300));
-  const pad = (value: number) => String(value).padStart(2, '0');
-  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  const response = await page.request.post('/admin/publish', { maxRedirects: 0, headers: { Origin: origin },
-    form: { title: '', slug: stamp, content: 'A short thought, set down between two tasks.', template: '1', visibility: 'public', tags: 'Topic' } });
-  expect(response.status()).toBeLessThan(400);
-  await page.goto('/' + stamp);
-  // The fixtures of both themes share one site, and other cases count the notes
-  // on its front page: this one is removed again whatever happens below.
-  const noteID = new URL((await page.getByTestId('article-edit-link').getAttribute('href'))!, page.url()).searchParams.get('id')!;
-  try {
-    const heading = page.locator('#main-content h1').first();
-    await expect(heading).toBeVisible();
-    await expect(heading).not.toContainText(stamp);
-    await expect(heading).toContainText(time);
-    await expect(heading).toContainText(String(now.getFullYear()));
-    expect(await page.title()).not.toContain(stamp);
-    if (siteTheme === 'folio') {
-      // Folio sets a note without the drop cap of a full piece.
-      await expect(page.getByTestId('site-article')).toHaveClass(/folio-note/);
-      expect(await page.locator('[data-reading-content] > p').first().evaluate(node => getComputedStyle(node, '::first-letter').cssFloat)).toBe('none');
+  // Quick publishing leaves both fields blank. A numeric slug supplied
+  // by the author is a literal fallback title even when it looks like a date.
+  for (const slug of ['', '20000229123456']) {
+    const response = await page.request.post('/admin/publish', { maxRedirects: 0, headers: { Origin: origin },
+      form: { title: '', slug, content: 'A short thought, set down between two tasks.', template: '1', visibility: 'public', tags: 'Topic' } });
+    expect(response.status()).toBe(200);
+    const { ID, Slug, Title } = await response.json();
+    expect(ID).toBeTruthy();
+    try {
+      expect(Slug).toMatch(/^\d{14}$/);
+      expect(Title).toBe(Slug);
+      await page.goto('/' + Slug);
+      await expect(page.getByTestId('article-edit-link')).toHaveAttribute('href', '/admin/publish?id=' + ID);
+      const heading = page.locator('#main-content h1').first();
+      await expect(heading).toBeVisible();
+      if (slug) {
+        expect(Slug).toBe(slug);
+        await expect(heading).toHaveText(slug);
+      } else {
+        await expect(heading).not.toContainText(Slug);
+        await expect(heading).toContainText(Slug.slice(0, 4));
+        await expect(heading).toContainText(Slug.slice(8, 10) + ':' + Slug.slice(10, 12));
+        expect(await page.title()).not.toContain(Slug);
+      }
+      const displayed = (await heading.innerText()).trim();
+      if (siteTheme === 'folio') {
+        // Folio sets a note without the drop cap of a full piece.
+        await expect(page.getByTestId('site-article')).toHaveClass(/folio-note/);
+        expect(await page.locator('[data-reading-content] > p').first().evaluate(node => getComputedStyle(node, '::first-letter').cssFloat)).toBe('none');
+      }
+      await page.goto('/readers/');
+      const announced = page.locator('[data-testid="reader-circle-activity-link"][href="/' + Slug + '"]');
+      await expect(announced).toHaveText(displayed);
+    } finally {
+      expect((await page.request.delete('/admin/articles?id=' + ID, { headers: { Origin: origin } })).status()).toBe(200);
     }
-    // Where the note is announced, it carries the same name.
-    await page.goto('/readers/');
-    const announced = await page.getByTestId('reader-circle-activity-link').allTextContents();
-    expect(announced.filter(text => text.includes(stamp))).toEqual([]);
-    expect(announced.some(text => text.includes(time) && text.includes(String(now.getFullYear()))), 'the newest entry is the note, by its date').toBe(true);
-  } finally {
-    expect((await page.request.delete('/admin/articles?id=' + noteID, { headers: { Origin: origin } })).status()).toBe(200);
   }
 });
 
