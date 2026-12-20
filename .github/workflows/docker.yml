@@ -37,8 +37,10 @@ jobs:
           cache: true
       - name: Go unit and handler tests
         run: go test -p 2 ./...
+      # Go applies the timeout to the whole package. The router integration
+      # tests take about ten minutes on this runner, close to Go's default.
       - name: Go tests, including PostgreSQL authorization and OIDC integration
-        run: go test -p 2 -tags postgres_test ./...
+        run: go test -p 2 -timeout 20m -tags postgres_test ./...
       # Federates with a real GoToSocial server over HTTPS; see e2e/fediverse/README.md.
       - name: Fediverse interoperability with GoToSocial
         run: |
