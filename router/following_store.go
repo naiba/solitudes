@@ -1275,18 +1275,7 @@ func withdrawLockedPost(tx *gorm.DB, stored model.RemotePost, record moderationR
 		}
 	}
 	if stored.Kind == model.FollowKindFediverse {
-		// Removing the local original also retires any approved quotes and
-		// in-flight requests, just as a signed remote Delete does.
-		work := &outgoingWork{}
-		if err := retireQuotes(tx, work, "", stored.AuthorID, stored.ObjectID); err != nil {
-			return err
-		}
-		if err := work.storeIn(tx); err != nil {
-			return err
-		}
-	}
-	if cause != remoteWithdrawal && stored.Kind == model.FollowKindFediverse {
-		if err := withdrawPostReactions(tx, &stored, ""); err != nil {
+		if err := withdrawPostInteractions(tx, &stored, cause); err != nil {
 			return err
 		}
 	}
@@ -1312,6 +1301,37 @@ func withdrawLockedPost(tx *gorm.DB, stored model.RemotePost, record moderationR
 	}
 	return tx.Model(&model.RemotePost{}).Where("id = ?", stored.ID).Updates(map[string]any{"deleted_at": time.Now(), "content": "",
 		"summary": "", "attachments": "", "title": "", "poll": "", "emojis": "", "author_emojis": ""}).Error
+}
+
+// Most posts removed by a server block have no local interactions. Check
+// all three tables in one round trip, after taking the post lock so we see
+// any quote or reaction that committed while we waited for it.
+func withdrawPostInteractions(tx *gorm.DB, post *model.RemotePost, cause postRemoval) error {
+	var quoted, reacted bool
+	err := tx.Raw(`SELECT
+		EXISTS (SELECT 1 FROM federated_statuses WHERE NOT rejected AND quote_author=? AND (quote=? OR quote_authorization=?))
+		OR EXISTS (SELECT 1 FROM articles WHERE NOT outgoing_rejected AND outgoing_quote_author=? AND (outgoing_quote=? OR outgoing_quote_authorization=?)),
+		? AND EXISTS (SELECT 1 FROM remote_reactions WHERE post_id=?)`,
+		post.AuthorID, post.ObjectID, post.ObjectID, post.AuthorID, post.ObjectID, post.ObjectID,
+		cause != remoteWithdrawal, post.ID).Row().Scan(&quoted, &reacted)
+	if err != nil {
+		return err
+	}
+	// A missing object ID must never turn a single removal into an
+	// author-wide revocation. Both pending and approved quotes count.
+	if quoted && post.ObjectID != "" && post.AuthorID != "" {
+		work := &outgoingWork{}
+		if err := retireQuotes(tx, work, "", post.AuthorID, post.ObjectID); err != nil {
+			return err
+		}
+		if err := work.storeIn(tx); err != nil {
+			return err
+		}
+	}
+	if reacted {
+		return withdrawPostReactions(tx, post, "")
+	}
+	return nil
 }
 
 // answerFollow records the remote answer (Accept or Reject) to a Follow a

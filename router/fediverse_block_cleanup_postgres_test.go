@@ -65,9 +65,11 @@ func TestPostgresBlockingAServerReadsTheBlocksOnce(t *testing.T) {
 	if got := blockReads.Load(); got != 1 {
 		t.Errorf("%d block lookups, want one including the personal Reject", got)
 	}
-	// Withdrawing each of the three blocked posts reads it; the rest is a
-	// fixed number of reads, whatever the number of rows checked.
-	if got := reads(); got > 20 {
+	// Each blocked post needs a lock and an interaction check. The cost
+	// must not grow with the number of unaffected rows.
+	got := reads()
+	t.Logf("%d reads to apply a block", got)
+	if got > 20 {
 		t.Fatalf("%d reads to apply a block, want at most 20", got)
 	}
 	left := func(table any, column string) []string {

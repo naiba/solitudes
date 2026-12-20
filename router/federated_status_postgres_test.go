@@ -326,6 +326,81 @@ func TestPostgresPublicQuote(t *testing.T) {
 	}
 }
 
+func TestPostgresRemovingQuotedOriginalRetiresOnlyItsRequests(t *testing.T) {
+	s, _ := editorSite(t)
+	f := newFollowableServer(t)
+	actor, err := remoteActor(t.Context(), f.actor("bob"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var originals []model.RemotePost
+	for _, audience := range []string{"public", "unlisted"} {
+		note := f.note("bob", audience, "cited text", true)
+		note["cc"] = []string{actorID(s.author.ID)}
+		note["interactionPolicy"] = map[string]any{"canQuote": map[string]any{"manualApproval": []string{activitypub.PublicAudience}}}
+		if err := storePublicMentions(note, actor); err != nil {
+			t.Fatal(err)
+		}
+		var post model.RemotePost
+		if err := s.db.Take(&post, "object_id=?", note["id"]).Error; err != nil {
+			t.Fatal(err)
+		}
+		originals = append(originals, post)
+		form := url.Values{"action": {"publish_status"}, "body": {audience + " opinion"}, "audience": {audience}, "quote": {post.ID}}
+		if code, _, _ := s.page(t, "POST", libraryPath, "author-session", form); code != 303 {
+			t.Fatalf("publish %s quote: %d", audience, code)
+		}
+	}
+	check := func(removed int) {
+		t.Helper()
+		var article model.Article
+		var status model.FederatedStatus
+		if err := s.db.Take(&article, "content=?", "public opinion").Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := s.db.Take(&status, "body=?", "unlisted opinion").Error; err != nil {
+			t.Fatal(err)
+		}
+		for i, q := range []quotePublication{articleQuote(&article), statusQuote(&status)} {
+			if q.Rejected != (i < removed) || q.AwaitingApproval() != (i >= removed) {
+				t.Errorf("after %d removals, quote %d = %+v", removed, i, q.OutgoingQuote)
+			}
+			var rows []model.FediverseDelivery
+			if err := s.db.Where("object_id=?", q.ref).Find(&rows).Error; err != nil {
+				t.Fatal(err)
+			}
+			var requests int
+			for _, row := range rows {
+				if row.Activity == "QuoteRequest" {
+					requests++
+				}
+				if i < removed && strings.Contains(row.Payload, originals[i].ObjectID) {
+					t.Errorf("stale %s for %s", row.Activity, q.ref)
+				}
+			}
+			if len(rows) == 0 || i < removed && requests != 0 || i >= removed && requests != 1 {
+				t.Errorf("after %d removals, %s has %d requests in %d deliveries", removed, q.ref, requests, len(rows))
+			}
+		}
+	}
+	check(0)
+	// An incomplete copy from the same author cannot identify either original.
+	incomplete := model.RemotePost{Kind: model.FollowKindFediverse, AuthorID: actor.ID, PublishedAt: time.Now()}
+	if err := s.db.Create(&incomplete).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := withdrawRemotePostRecorded(&incomplete, nil); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+	for i := range originals {
+		if err := withdrawRemotePostRecorded(&originals[i], nil); err != nil {
+			t.Fatal(err)
+		}
+		check(i + 1)
+	}
+}
+
 func TestPostgresOpenEndedStatusPoll(t *testing.T) {
 	s := newFollowingTestSite(t, "indie")
 	post := func(token string, form url.Values) int {
