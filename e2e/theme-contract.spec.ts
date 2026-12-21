@@ -3070,11 +3070,27 @@ test('comment reply and thread links share a compact content-aligned action row'
     if (siteTheme==='cactus') {
       expect(Math.abs((a.y+a.height/2)-(b.y+b.height/2))).toBeLessThan(1);
       const content=(await entry.locator('p.comment-meta').last().boundingBox())!;
-      // The like count starts the row, followed by Reply and the thread link.
+      // Mobile hit areas meet at their edges. Check the spacing between
+      // the visible labels separately so padding counts towards the gap.
       const like=(await actions.locator('.comment-like').boundingBox())!;
       expect(Math.abs(like.x-content.x)).toBeLessThan(1);
-      expect(like.x+like.width).toBeLessThan(a.x);
-      expect(a.x+a.width).toBeLessThan(b.x);
+      expect(Math.abs(like.y+like.height/2-a.y-a.height/2)).toBeLessThan(1);
+      expect(like.x+like.width).toBeLessThanOrEqual(a.x);
+      expect(a.x+a.width).toBeLessThanOrEqual(b.x);
+      const labels=await actions.getByTestId(/^(comment-like-count|comment-reply|comment-thread-link)$/).evaluateAll(nodes =>
+        nodes.map(node => {
+          const range=document.createRange();
+          range.selectNodeContents(node);
+          const {left,right,width}=range.getBoundingClientRect();
+          return {left,right,width};
+        }));
+      expect(labels).toHaveLength(3);
+      let previousRight: number | undefined;
+      for (const label of labels) {
+        expect(label.width).toBeGreaterThan(0);
+        if (previousRight !== undefined) expect(label.left - previousRight).toBeGreaterThanOrEqual(10);
+        previousRight = label.right;
+      }
       expect(a.y).toBeGreaterThanOrEqual(content.y+content.height);
       expect(a.height).toBe(width<500 ? 44 : 28);
     }

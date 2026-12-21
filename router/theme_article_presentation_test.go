@@ -2,6 +2,7 @@ package router
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -74,28 +75,48 @@ func TestThemeArticlePresentation(t *testing.T) {
 					}
 				}
 			})
-			// The outline adds its own counters unless the author numbered the headings.
-			t.Run("the outline leaves its counters out beside the author's own numbers", func(t *testing.T) {
+			// Indie shows the author's headings verbatim. Cactus and Folio
+			// number plain headings but never add a second set of numbers.
+			t.Run("the outline preserves titles and links with theme-specific numbering", func(t *testing.T) {
 				for name, tc := range map[string]struct {
-					headings []string
-					counters int
-				}{"plain headings": {[]string{"Why", "How", "What next"}, 3}, "numbered by hand": {[]string{"1. 工作台", "2. workflow", "3. 办公室"}, 0}} {
+					headings   []string
+					autoNumber bool
+				}{
+					"plain headings":   {[]string{"Why", "How", "What next"}, theme != "indie"},
+					"numbered by hand": {[]string{"1. 工作台", "2. workflow", "3. 办公室"}, false},
+				} {
 					story := &model.Article{ID: "story", Slug: "story", Title: "Story", Content: "Article text", Version: 1, Author: author, CreatedAt: published, UpdatedAt: published}
-					for _, heading := range tc.headings {
-						story.Toc = append(story.Toc, &model.ArticleTOC{Title: heading, Slug: heading, Level: 2})
+					for i, heading := range tc.headings {
+						story.Toc = append(story.Toc, &model.ArticleTOC{Title: heading, Slug: "section-" + strconv.Itoa(i+1), Level: 2})
 					}
 					// Cactus prints the outline twice: beside the article and in the phone menu.
 					outlines := renderThemeArticle(t, theme, story).Find(`[data-testid="article-toc"]`)
-					if outlines.Length() == 0 {
-						t.Fatalf("%s: no outline", name)
+					wantOutlines := 1
+					if theme == "cactus" {
+						wantOutlines = 2
+					}
+					if outlines.Length() != wantOutlines {
+						t.Fatalf("%s: %d outlines, want %d", name, outlines.Length(), wantOutlines)
 					}
 					outlines.Each(func(_ int, outline *goquery.Selection) {
-						if got := outline.Find(".toc-number").Length(); got != tc.counters {
-							t.Errorf("%s: %d counters, want %d", name, got, tc.counters)
+						links := outline.Find("a.toc-link")
+						if links.Length() != len(tc.headings) {
+							t.Fatalf("%s: %d links, want %d", name, links.Length(), len(tc.headings))
 						}
-						if got := outline.Find(".toc-text").Length(); got != len(tc.headings) {
-							t.Errorf("%s: %d headings listed, want %d", name, got, len(tc.headings))
-						}
+						links.Each(func(i int, link *goquery.Selection) {
+							want := story.Toc[i]
+							if link.AttrOr("href", "") != "#"+want.Slug || link.Find(".toc-text").Text() != want.Title {
+								t.Errorf("%s: link %d should point to #%s and preserve %q", name, i, want.Slug, want.Title)
+							}
+							counter := link.Find(".toc-number")
+							if tc.autoNumber {
+								if counter.Length() != 1 || counter.Text() != strconv.Itoa(i+1)+"." {
+									t.Errorf("%s: unexpected counter %q on %q", name, counter.Text(), want.Title)
+								}
+							} else if counter.Length() != 0 || strings.TrimSpace(link.Text()) != want.Title {
+								t.Errorf("%s: unexpected numbering on %q", name, link.Text())
+							}
+						})
 					})
 				}
 			})
