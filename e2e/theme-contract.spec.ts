@@ -2986,16 +2986,18 @@ test('Cactus links underline only on hover and preserve explicit Markdown format
       expect(decorated, route).toEqual([]);
       if (route === '/visual-long-article') {
         const content=page.locator('[data-reading-content]');
-        const link=content.getByRole('link',{name:'Ordinary reading link',exact:true});
-        await expect(link).toHaveAttribute('href','/visual-page');
-        await link.hover();
-        await expect(link).toHaveCSS('text-decoration-line','underline');
-        await expect(link).toHaveCSS('text-underline-offset','3px');
-        await page.mouse.move(0,0);
-        await expect(link).toHaveCSS('text-decoration-line','none');
-        await link.focus();
-        await expect(link).toHaveCSS('outline-style','solid');
-        await expect(link).toHaveCSS('outline-width','2px');
+        const readingLink=content.getByRole('link',{name:'Ordinary reading link',exact:true});
+        await expect(readingLink).toHaveAttribute('href','/visual-page');
+        for (const link of [readingLink, page.locator('#article-like a[href="#webmention-source"]')]) {
+          await link.hover();
+          await expect(link).toHaveCSS('text-decoration-line','underline');
+          await expect(link).toHaveCSS('text-underline-offset','3px');
+          await page.mouse.move(0,0);
+          await expect(link).toHaveCSS('text-decoration-line','none');
+          await link.focus();
+          await expect(link).toHaveCSS('outline-style','solid');
+          await expect(link).toHaveCSS('outline-width','2px');
+        }
         for (const underline of await content.locator('u').all()) await expect(underline).toHaveCSS('text-decoration-line','underline');
         await expect(content.locator('u')).toHaveCount(3);
         await expect(content.locator('del')).toHaveCSS('text-decoration-line','line-through');

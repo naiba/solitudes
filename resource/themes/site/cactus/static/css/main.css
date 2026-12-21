@@ -358,6 +358,10 @@ a {
 a:hover { text-decoration: underline; }
 a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 
+/* The shared interaction bar underlines links even at rest. Keep the
+   Cactus hover treatment and the keyboard focus ring on these links. */
+.article-links > a:not(:hover) { text-decoration-line: none; }
+
 .content a {
   color: var(--color-text);
   text-decoration: none;
