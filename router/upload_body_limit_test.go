@@ -31,45 +31,48 @@ func multipartUpload(t *testing.T, fileSize int) (*bytes.Buffer, string) {
 // Every request body was capped at 4 MiB before any handler ran, so the upload
 // endpoint could never receive the 50 MB files it is written to accept.
 func TestUploadEndpointReceivesFilesLargerThanTheGeneralBodyLimit(t *testing.T) {
-	for _, root := range []string{"/admin", "/account"} {
-		t.Run(root[1:], func(t *testing.T) {
-			app := chi.NewRouter()
-			app.Use(requestLifecycle(nil, nil))
-			receivedBytes := int64(-1)
-			app.Post(root+"/upload", serveEndpoint(func(w http.ResponseWriter, r *http.Request) error {
-				form, err := multipartForm(r)
-				if err != nil {
-					return err
-				}
-				receivedBytes = form.File["file[]"][0].Size
-				return writeStatus(w, 204)
-			}))
-			otherEndpointCalled := false
-			app.Post(root+"/publish", serveEndpoint(func(w http.ResponseWriter, r *http.Request) error {
-				otherEndpointCalled = true
-				return writeStatus(w, 204)
-			}))
-			const fileSize = 6 << 20
+	app := chi.NewRouter()
+	app.Use(requestLifecycle(nil, nil))
+	receivedBytes := int64(-1)
+	app.Post("/account/upload", serveEndpoint(func(w http.ResponseWriter, r *http.Request) error {
+		form, err := multipartForm(r)
+		if err != nil {
+			return err
+		}
+		receivedBytes = form.File["file[]"][0].Size
+		return writeStatus(w, 204)
+	}))
+	const fileSize = 6 << 20
 
-			body, contentType := multipartUpload(t, fileSize)
-			upload := httptest.NewRequest(http.MethodPost, root+"/upload", body)
-			upload.Header.Set("Content-Type", contentType)
-			result := httptest.NewRecorder()
-			app.ServeHTTP(result, upload)
-			if result.Code != 204 || receivedBytes != fileSize {
-				t.Fatalf("6 MiB upload: status = %d, file bytes seen by the handler = %d", result.Code, receivedBytes)
-			}
+	body, contentType := multipartUpload(t, fileSize)
+	upload := httptest.NewRequest(http.MethodPost, "/account/upload", bytes.NewReader(body.Bytes()))
+	upload.Header.Set("Content-Type", contentType)
+	result := httptest.NewRecorder()
+	app.ServeHTTP(result, upload)
+	if result.Code != 204 || receivedBytes != fileSize {
+		t.Fatalf("6 MiB upload: status = %d, file bytes seen by the handler = %d", result.Code, receivedBytes)
+	}
 
-			// The general limit still protects every other endpoint.
-			body, contentType = multipartUpload(t, fileSize)
-			other := httptest.NewRequest(http.MethodPost, root+"/publish", body)
+	// Only the workspace upload accepts large files. Retired admin
+	// endpoints must still enforce the general limit before dispatch.
+	for _, path := range []string{"/account/publish", "/admin/publish", "/admin/upload"} {
+		otherEndpointCalled := false
+		app.Post(path, serveEndpoint(func(w http.ResponseWriter, r *http.Request) error {
+			otherEndpointCalled = true
+			return writeStatus(w, http.StatusNoContent)
+		}))
+		for _, chunked := range []bool{false, true} {
+			other := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body.Bytes()))
 			other.Header.Set("Content-Type", contentType)
-			result = httptest.NewRecorder()
-			app.ServeHTTP(result, other)
-			if result.Code != 413 || otherEndpointCalled {
-				t.Fatalf("6 MiB body on another endpoint: status = %d, handler called = %t", result.Code, otherEndpointCalled)
+			if chunked {
+				other.ContentLength = -1
 			}
-		})
+			result := httptest.NewRecorder()
+			app.ServeHTTP(result, other)
+			if result.Code != http.StatusRequestEntityTooLarge || otherEndpointCalled {
+				t.Errorf("%s chunked=%t: status = %d, handler called = %t", path, chunked, result.Code, otherEndpointCalled)
+			}
+		}
 	}
 }
 
@@ -77,50 +80,46 @@ func TestUploadEndpointReceivesFilesLargerThanTheGeneralBodyLimit(t *testing.T) 
 // announce the length, and nothing is read before the handler asks for it:
 // the handler rejects callers without publishing rights first.
 func TestUploadEndpointBoundsTheBodyWithoutReadingItUpFront(t *testing.T) {
-	for _, root := range []string{"/admin", "/account"} {
-		t.Run(root[1:], func(t *testing.T) {
-			app := chi.NewRouter()
-			app.Use(requestLifecycle(nil, nil))
-			var parseErr error
-			app.Post(root+"/upload", serveEndpoint(func(w http.ResponseWriter, r *http.Request) error {
-				if r.Header.Get("X-Test-Reject-Before-Reading") != "" {
-					return newHTTPError(http.StatusForbidden)
-				}
-				_, parseErr = multipartForm(r)
-				if parseErr != nil {
-					return newHTTPError(http.StatusRequestEntityTooLarge)
-				}
-				return writeStatus(w, 204)
-			}))
+	app := chi.NewRouter()
+	app.Use(requestLifecycle(nil, nil))
+	var parseErr error
+	app.Post("/account/upload", serveEndpoint(func(w http.ResponseWriter, r *http.Request) error {
+		if r.Header.Get("X-Test-Reject-Before-Reading") != "" {
+			return newHTTPError(http.StatusForbidden)
+		}
+		_, parseErr = multipartForm(r)
+		if parseErr != nil {
+			return newHTTPError(http.StatusRequestEntityTooLarge)
+		}
+		return writeStatus(w, 204)
+	}))
 
-			announced := httptest.NewRequest(http.MethodPost, root+"/upload", http.NoBody)
-			announced.ContentLength = uploadRequestLimitBytes() + 1
-			result := httptest.NewRecorder()
-			app.ServeHTTP(result, announced)
-			if result.Code != 413 {
-				t.Fatalf("announced oversized upload: status = %d, want 413", result.Code)
-			}
+	announced := httptest.NewRequest(http.MethodPost, "/account/upload", http.NoBody)
+	announced.ContentLength = uploadRequestLimitBytes() + 1
+	result := httptest.NewRecorder()
+	app.ServeHTTP(result, announced)
+	if result.Code != 413 {
+		t.Fatalf("announced oversized upload: status = %d, want 413", result.Code)
+	}
 
-			oversized, contentType := multipartUpload(t, int(uploadRequestLimitBytes())+1)
-			chunked := httptest.NewRequest(http.MethodPost, root+"/upload", oversized)
-			chunked.Header.Set("Content-Type", contentType)
-			chunked.ContentLength = -1
-			result = httptest.NewRecorder()
-			app.ServeHTTP(result, chunked)
-			if result.Code != 413 || parseErr == nil {
-				t.Fatalf("chunked oversized upload: status = %d, parse error = %v", result.Code, parseErr)
-			}
+	oversized, contentType := multipartUpload(t, int(uploadRequestLimitBytes())+1)
+	chunked := httptest.NewRequest(http.MethodPost, "/account/upload", oversized)
+	chunked.Header.Set("Content-Type", contentType)
+	chunked.ContentLength = -1
+	result = httptest.NewRecorder()
+	app.ServeHTTP(result, chunked)
+	if result.Code != 413 || parseErr == nil {
+		t.Fatalf("chunked oversized upload: status = %d, parse error = %v", result.Code, parseErr)
+	}
 
-			unread := &countingReader{remaining: 8 << 20}
-			rejected := httptest.NewRequest(http.MethodPost, root+"/upload", unread)
-			rejected.Header.Set("X-Test-Reject-Before-Reading", "1")
-			rejected.ContentLength = 8 << 20
-			result = httptest.NewRecorder()
-			app.ServeHTTP(result, rejected)
-			if result.Code != 403 || unread.read != 0 {
-				t.Fatalf("upload rejected by the handler: status = %d, body bytes read = %d, want 0", result.Code, unread.read)
-			}
-		})
+	unread := &countingReader{remaining: 8 << 20}
+	rejected := httptest.NewRequest(http.MethodPost, "/account/upload", unread)
+	rejected.Header.Set("X-Test-Reject-Before-Reading", "1")
+	rejected.ContentLength = 8 << 20
+	result = httptest.NewRecorder()
+	app.ServeHTTP(result, rejected)
+	if result.Code != 403 || unread.read != 0 {
+		t.Fatalf("upload rejected by the handler: status = %d, body bytes read = %d, want 0", result.Code, unread.read)
 	}
 }
 

@@ -27,7 +27,7 @@ func TestDefaultBookNavigation(t *testing.T) {
 			links = append(links, strings.TrimSuffix(item.Link, "/"))
 		}
 		posts := slices.Index(links, "/posts")
-		if posts < 0 || slices.Index(links, "/books") != posts+1 || slices.Index(links, "/tags") <= posts+1 {
+		if posts < 0 || slices.Index(links, "/notes") != posts+1 || slices.Index(links, "/books") != posts+2 || slices.Index(links, "/tags") <= posts+2 {
 			t.Errorf("%s navigation %v", name, links)
 		}
 	}

@@ -412,7 +412,7 @@ func TestPostgresWorkspaceAccess(t *testing.T) {
 	for _, path := range []string{"/admin/note", "/admin/publish"} {
 		request("author-session", "GET", path, 404)
 	}
-	for _, path := range []string{"/admin/publish", "/admin/publish/check"} {
+	for _, path := range []string{"/admin/publish", "/admin/publish/check", "/admin/upload"} {
 		request("author-session", "POST", path, 404)
 	}
 	// Even for the same administrator, the page title must identify which

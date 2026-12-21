@@ -36,7 +36,47 @@ func TestIndieNavigationMarksOnePageOrParentSection(t *testing.T) {
 	}
 	menu := meta.Config["indie.headermenus"].([]any)
 	story := &model.Article{TemplateID: solitudes.ArticleTemplateID, Slug: "writing"}
-	note := &model.Article{TemplateID: solitudes.ArticleTemplateID, ObjectType: "Note"}
+	note := &model.Article{TemplateID: solitudes.ArticleTemplateID, ObjectType: model.ObjectNote}
+	poll := &model.Article{TemplateID: solitudes.ArticleTemplateID, ObjectType: model.ObjectQuestion}
+	// Existing custom menus may lack the notes archive or use a link
+	// without a trailing slash. Exercise both alongside the default menu.
+	var withoutNotes []any
+	for _, item := range menu {
+		if item.(viewData)["link"] != "/notes/" {
+			withoutNotes = append(withoutNotes, item)
+		}
+	}
+	check := func(t *testing.T, links []any, path string, data viewData, href, state string) {
+		t.Helper()
+		binding := viewData{"Tr": tr, "Conf": &model.Config{}, "Theme": viewData{"indie.headermenus": links},
+			"Path": path, "Data": data, "Account": &model.Account{ID: "reader"}}
+		var out bytes.Buffer
+		if err := engine.Render(&out, "site/menu", binding); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := goquery.NewDocumentFromReader(&out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		current := doc.Find(".site-nav a[aria-current]")
+		if state == "" {
+			if current.Length() != 0 {
+				t.Fatalf("unrelated page selected %q", current.Text())
+			}
+			return
+		}
+		if current.Length() != 1 || current.AttrOr("href", "") != href || current.AttrOr("aria-current", "") != state {
+			t.Errorf("got %d selected links, first %q (%s), want only %q (%s)", current.Length(),
+				current.AttrOr("href", ""), current.AttrOr("aria-current", ""), href, state)
+		}
+	}
+	t.Run("custom notes menu", func(t *testing.T) {
+		check(t, withoutNotes, "/note", viewData{"article": note}, "", "")
+		links := append(withoutNotes, viewData{"link": "/notes", "name": "Custom"})
+		check(t, links, "/notes/", viewData{"archive_base": "/notes/"}, "/notes", "page")
+		check(t, links, "/notes/2/", viewData{"archive_base": "/notes/"}, "/notes", "location")
+		check(t, links, "/note", viewData{"article": note}, "/notes", "location")
+	})
 	for _, tc := range []struct {
 		path, extra string
 		data        viewData
@@ -57,10 +97,11 @@ func TestIndieNavigationMarksOnePageOrParentSection(t *testing.T) {
 		{"/unlisted-parent", "", viewData{"article": &model.Article{BookRefer: &story.ID}}, "/posts/", "location"},
 		{"/books/3/", "", viewData{"archive_base": "/books/"}, "/books/", "location"},
 		{"/tags/Go%2FWeb/", "", viewData{"archive_base": "/tags/Go%2FWeb/"}, "/tags/", "location"},
-		{"/notes/", "/notes", viewData{"archive_base": "/notes/"}, "/notes", "page"},
-		{"/notes/2/", "/notes", viewData{"archive_base": "/notes/"}, "/notes", "location"},
-		{"/note", "/notes/", viewData{"article": note}, "/notes/", "location"},
-		{"/note", "", viewData{"article": note}, "", ""},
+		{"/notes/", "", viewData{"archive_base": "/notes/"}, "/notes/", "page"},
+		{"/notes/2/", "", viewData{"archive_base": "/notes/"}, "/notes/", "location"},
+		{"/note", "", viewData{"article": note}, "/notes/", "location"},
+		{"/poll", "", viewData{"article": poll}, "/notes/", "location"},
+		{"/note", "/notes", viewData{"article": note}, "/notes/", "location"},
 		{"/@author", "", viewData{"profile": model.Account{ID: "author"}}, "/readers/", "location"},
 		{"/account/oidc/clients", "", nil, "/account", "location"},
 		{"/accounting", "", nil, "", ""},
@@ -72,27 +113,7 @@ func TestIndieNavigationMarksOnePageOrParentSection(t *testing.T) {
 			if tc.extra != "" {
 				links = append(links, viewData{"link": tc.extra, "name": "Custom"})
 			}
-			binding := viewData{"Tr": tr, "Conf": &model.Config{}, "Theme": viewData{"indie.headermenus": links},
-				"Path": tc.path, "Data": tc.data, "Account": &model.Account{ID: "reader"}}
-			var out bytes.Buffer
-			if err := engine.Render(&out, "site/menu", binding); err != nil {
-				t.Fatal(err)
-			}
-			doc, err := goquery.NewDocumentFromReader(&out)
-			if err != nil {
-				t.Fatal(err)
-			}
-			current := doc.Find(".site-nav a[aria-current]")
-			if tc.state == "" {
-				if current.Length() != 0 {
-					t.Fatalf("unrelated page selected %q", current.Text())
-				}
-				return
-			}
-			if current.Length() != 1 || current.AttrOr("href", "") != tc.href || current.AttrOr("aria-current", "") != tc.state {
-				t.Errorf("got %d selected links, first %q (%s), want only %q (%s)", current.Length(),
-					current.AttrOr("href", ""), current.AttrOr("aria-current", ""), tc.href, tc.state)
-			}
+			check(t, links, tc.path, tc.data, tc.href, tc.state)
 		})
 	}
 }

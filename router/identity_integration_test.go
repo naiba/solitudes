@@ -51,7 +51,9 @@ func newIdentityTestDB(t *testing.T) *gorm.DB {
 		`CREATE TABLE accounts (
 			id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, nickname TEXT, bio TEXT, username TEXT UNIQUE,
 			links TEXT NOT NULL DEFAULT '', federation_paused_at DATETIME, directory_hidden BOOL NOT NULL DEFAULT FALSE,
-			quote_policy TEXT NOT NULL DEFAULT 'public', approve_followers BOOL NOT NULL DEFAULT FALSE,
+			quote_policy TEXT NOT NULL DEFAULT 'public', public_follows BOOL NOT NULL DEFAULT TRUE,
+			allow_featuring BOOL NOT NULL DEFAULT TRUE, featured_tags TEXT, featured_accounts TEXT,
+			approve_followers BOOL NOT NULL DEFAULT FALSE, follow_notes BOOL NOT NULL DEFAULT FALSE,
 			muted_actors TEXT, blocked_actors TEXT, followed_tags TEXT, saved_posts TEXT, seen_notifications TEXT, aliases TEXT, moved_to TEXT,
 			reader_identity BOOL NOT NULL DEFAULT FALSE, previous_usernames TEXT,
 			password_hash TEXT, role TEXT, email_verified_at datetime, pending_email TEXT NOT NULL DEFAULT '',
@@ -92,6 +94,10 @@ func TestIdentityTablesAccessible(t *testing.T) {
 	if err := db.Take(&reader, "id = ?", account.ID).Error; err != nil || reader.QuotePolicy != "public" ||
 		reader.ApproveFollowers || reader.ReaderIdentity || !slices.Equal(reader.PreviousUsernames, account.PreviousUsernames) {
 		t.Fatalf("identity defaults or handle history lost: %q %v %v %v, %v", reader.QuotePolicy, reader.ApproveFollowers, reader.ReaderIdentity, reader.PreviousUsernames, err)
+	}
+	if !reader.PublicFollows || !reader.AllowFeaturing || reader.FollowNotes || len(reader.FeaturedTags)+len(reader.FeaturedAccounts) != 0 {
+		t.Fatalf("unexpected initial profile settings: public follows=%t, featuring=%t, follow notes=%t, tags=%v, accounts=%v",
+			reader.PublicFollows, reader.AllowFeaturing, reader.FollowNotes, reader.FeaturedTags, reader.FeaturedAccounts)
 	}
 	client := model.OIDCClient{ID: "consent-fixture", Name: "Consent fixture", RedirectURIsJSON: "[]"}
 	if err := db.Create(&client).Error; err != nil {
