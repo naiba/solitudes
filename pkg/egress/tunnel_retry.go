@@ -130,7 +130,10 @@ func (t tunnelRequests) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 			return resp, nil
 		}
-		if attempt >= limit || exchange && acquired || req.Context().Err() != nil || current.Load() != t.owner || !brokenConnection(err) || budget != nil && budget.Add(1) > 2 {
+		if attempt >= limit || exchange && acquired || req.Context().Err() != nil || deadlineReached(req.Context()) {
+			return nil, err
+		}
+		if current.Load() != t.owner || !brokenConnection(err) || budget != nil && budget.Add(1) > 2 {
 			return nil, err
 		}
 	}

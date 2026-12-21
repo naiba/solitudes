@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -298,7 +299,7 @@ func DialPublic(ctx context.Context, network, address string) (net.Conn, error) 
 			return conn, nil
 		}
 		failures = append(failures, err)
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || deadlineReached(ctx) {
 			break
 		}
 	}
@@ -351,6 +352,12 @@ func PublicAddress(addr netip.Addr) bool {
 	return true
 }
 
+// A socket deadline can fire before the context timer signals Done.
+func deadlineReached(ctx context.Context) bool {
+	deadline, ok := ctx.Deadline()
+	return ok && !time.Now().Before(deadline)
+}
+
 // dial opens a tunnel to target through the configured proxy.
 //
 // The proxy's word that the target cannot be reached, or no word in time,
@@ -362,8 +369,18 @@ func PublicAddress(addr netip.Addr) bool {
 func (s *settings) dial(ctx context.Context, target string) (net.Conn, error) {
 	started := time.Now()
 	conn, err := openProxyTunnel(ctx, s.proxy, target)
-	s.metrics.tunnel.record(time.Since(started), err != nil)
-	s.tunnels.record(err)
+	// The transport can reuse a connection and cancel a competing dial.
+	// Only an actual timeout (including the retry timer) counts as a
+	// failure when cancellation interrupts the proxy handshake.
+	if err == nil || ctx.Err() != context.Canceled || errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+		s.metrics.tunnel.record(time.Since(started), err != nil)
+		s.tunnels.record(err)
+	}
+	// Keep the socket error and its attribution while reporting the same
+	// caller deadline regardless of which timer fired first.
+	if errors.Is(err, os.ErrDeadlineExceeded) && deadlineReached(ctx) {
+		err = fmt.Errorf("%w: %w", context.DeadlineExceeded, err)
+	}
 	if err == nil || IsLocal(err) {
 		return conn, err
 	}
@@ -398,6 +415,12 @@ func (s *settings) proxyReachesResolver(ctx context.Context) bool {
 	}
 	done := s.health.checking
 	if done == nil {
+		// An expired caller cannot use a new probe. Keep cached results
+		// above, but do not open an extra tunnel after its last attempt.
+		if ctx.Err() != nil || deadlineReached(ctx) {
+			s.health.mu.Unlock()
+			return true
+		}
 		done = make(chan struct{})
 		s.health.checking = done
 		go s.checkProxy(done)

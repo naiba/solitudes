@@ -177,6 +177,11 @@ func TestRetryAbandonsSlowTunnels(t *testing.T) {
 	closed := make(chan struct{}, 4)
 	stop := make(chan struct{})
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect || r.Host != "reader.example:80" {
+			t.Errorf("unexpected request while retrying a slow tunnel: %s %s", r.Method, r.Host)
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		opened.Add(1)
 		select {
 		case <-r.Context().Done():

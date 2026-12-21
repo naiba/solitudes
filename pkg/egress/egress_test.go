@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -204,56 +205,62 @@ func TestLookupsReuseTheResolverConnection(t *testing.T) {
 // and reopened most of them.
 func TestConcurrentLookupsKeepTheirResolverConnections(t *testing.T) {
 	const parallel, rounds = 8, 3
-	names := map[string][]string{}
-	for i := 0; i < parallel*rounds; i++ {
-		names["host"+strconv.Itoa(i)+".example"] = []string{"93.184.215.14"}
-	}
-	proxy := egresstest.Use(t, names, func(string) bool { return false })
+	// Keep the first A and AAAA requests in flight together. With immediate
+	// answers the transport can cancel competing dials, so counting CONNECTs
+	// after a quiet period measured scheduling instead of pool reuse.
+	var queries atomic.Int32
+	ready := make(chan struct{})
+	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if queries.Add(1) == 2*parallel {
+			close(ready)
+		}
+		select {
+		case <-ready:
+		case <-r.Context().Done():
+			return
+		}
+		if r.URL.Query().Get("type") == "A" {
+			io.WriteString(w, `{"Answer":[{"Type":1,"TTL":60,"Data":"93.184.215.14"}]}`)
+		} else {
+			io.WriteString(w, `{"Status":0}`)
+		}
+	}))
+	defer resolver.Close()
+	resolverHost := resolver.Listener.Addr().String()
+	proxy := egresstest.Use(t, nil, func(target string) bool { return target == resolverHost })
+	egress.SetResolverForTest(resolver.URL)
 	client := egress.Client(5*time.Second, true)
+	defer client.CloseIdleConnections()
 	for round := 0; round < rounds; round++ {
 		var lookups sync.WaitGroup
 		for i := 0; i < parallel; i++ {
-			lookups.Add(1)
-			go func() {
-				defer lookups.Done()
-				client.Get("http://host" + strconv.Itoa(round*parallel+i) + ".example/")
-			}()
+			lookups.Go(func() {
+				host := "host" + strconv.Itoa(round*parallel+i) + ".example"
+				resp, err := client.Get("http://" + host + "/")
+				if err == nil {
+					resp.Body.Close()
+					t.Errorf("expected the proxy to refuse %s", host)
+				} else if !egress.IsLocal(err) || egress.FailureStage(err) != "proxy" {
+					t.Errorf("expected a proxy refusal for %s, got %v", host, err)
+				}
+			})
 		}
 		lookups.Wait()
-		// A connection the transport dialled while another came free is
-		// still being opened, and put in the pool, after the lookups have
-		// returned. Started at once on a busy machine, the next round
-		// found fewer connections and opened new ones (26 tunnels were
-		// counted once). It waits until no tunnel is being opened.
-		waitForResolverTunnelsToSettle(t, proxy)
-	}
-	if len(proxy.Targets()) != len(names) {
-		t.Fatalf("proxy targets %d, want one per name (%d)", len(proxy.Targets()), len(names))
-	}
-	// Each lookup asks A and AAAA, so one round may open 2*parallel; a
-	// connection still being put back when the next round starts adds a
-	// few more. Without kept connections it was over 40.
-	if tunnels := proxy.ResolverTunnels(); tunnels > 3*parallel {
-		t.Fatalf("%d tunnels to the resolver over %d rounds, want at most %d", tunnels, rounds, 3*parallel)
-	}
-}
-
-// waitForResolverTunnelsToSettle polls, up to a deadline, until the count
-// of tunnels to the resolver stays the same over several checks.
-func waitForResolverTunnelsToSettle(t *testing.T, proxy *egresstest.Proxy) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	last, steady := proxy.ResolverTunnels(), 0
-	for steady < 5 {
-		if time.Now().After(deadline) {
-			t.Fatalf("tunnels to the resolver still being opened (%d)", last)
+		var tunnels, targets int
+		for _, target := range proxy.Targets() {
+			switch target {
+			case resolverHost:
+				tunnels++
+			case "93.184.215.14:80":
+				targets++
+			default:
+				t.Fatalf("unexpected proxy target %q", target)
+			}
 		}
-		time.Sleep(5 * time.Millisecond)
-		if now := proxy.ResolverTunnels(); now != last {
-			last, steady = now, 0
-			continue
+		want := (round + 1) * parallel
+		if targets != want || int(queries.Load()) != 2*want || tunnels != 2*parallel {
+			t.Fatalf("round %d: targets=%d queries=%d resolver tunnels=%d, want %d, %d and %d", round+1, targets, queries.Load(), tunnels, want, 2*want, 2*parallel)
 		}
-		steady++
 	}
 }
 

@@ -1,6 +1,7 @@
 package egress_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,46 @@ import (
 	"github.com/naiba/solitudes/pkg/egress"
 	"github.com/naiba/solitudes/pkg/egress/egresstest"
 )
+
+func TestTunnelObservationsDistinguishCancellationFromTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		cause    error
+		failures int64
+	}{
+		{"unused connection", context.Canceled, 0},
+		{"attempt timed out", context.DeadlineExceeded, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodConnect || r.Host != "reader.example:80" {
+					t.Errorf("unexpected proxy request: %s %s", r.Method, r.Host)
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				cancel(tc.cause)
+				<-r.Context().Done()
+			}))
+			defer proxy.Close()
+			if err := egress.Configure(proxy.URL); err != nil {
+				t.Fatal(err)
+			}
+			defer egress.Configure("")
+			conn, err := egress.Dial(ctx, "tcp", "reader.example:80")
+			if err == nil {
+				conn.Close()
+				t.Fatal("canceled CONNECT returned a connection")
+			}
+			active, success, failure, _, _ := egress.LastObservations()
+			tunnel := egress.Snapshot().Tunnel
+			if !active || success != 0 || (failure != 0) != (tc.failures != 0) || tunnel.Count != tc.failures || tunnel.Failed != tc.failures {
+				t.Fatalf("success=%d failure=%d tunnel=%+v", success, failure, tunnel)
+			}
+		})
+	}
+}
 
 func TestProxyObservationsFollowActiveSettings(t *testing.T) {
 	if err := egress.Configure(""); err != nil {

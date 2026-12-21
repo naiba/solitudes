@@ -4,10 +4,34 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
 )
+
+func TestExpiredTunnelDoesNotStartResolverProbe(t *testing.T) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer proxy.Close()
+	proxyURL, err := ParseProxy(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newSettings(proxyURL, DefaultResolver)
+	ctx, cancel := context.WithDeadline(t.Context(), time.Now())
+	defer cancel()
+	if !s.proxyReachesResolver(ctx) {
+		t.Fatal("an expired caller without a health result was charged a local outage")
+	}
+	s.health.mu.Lock()
+	defer s.health.mu.Unlock()
+	if s.health.checking != nil || !s.health.checkedAt.IsZero() {
+		t.Fatal("a timed-out CONNECT started an extra resolver tunnel")
+	}
+}
 
 // A proxy can accept TCP and never acknowledge the protocol handshake.
 func TestProxyNegotiationDeadline(t *testing.T) {
