@@ -68,6 +68,19 @@ func policySQL(t *testing.T, db *gorm.DB, sql string, args ...interface{}) {
 	}
 }
 
+func tableIndexDefinitions(t *testing.T, db *gorm.DB, table string) []string {
+	t.Helper()
+	// A predicate on pg_indexes.indexdef can run pg_get_indexdef before
+	// PostgreSQL filters out schemas that parallel tests are dropping.
+	// Fetch only this table's definitions and match their contents in Go.
+	var definitions []string
+	if err := db.Raw(`SELECT indexdef FROM pg_catalog.pg_indexes
+		WHERE schemaname = current_schema() AND tablename = ?`, table).Scan(&definitions).Error; err != nil {
+		t.Fatalf("read indexes on %s: %v", table, err)
+	}
+	return definitions
+}
+
 func TestPostgresDatabaseConstraintsAndIndexes(t *testing.T) {
 	db := databasePolicyTestDB(t)
 	// Model migrations do not discard data just to make a new check pass.
@@ -364,8 +377,10 @@ func TestPostgresCommentSearchIndex(t *testing.T) {
 		}
 	}
 	var indexes []string
-	if err := db.Raw("SELECT indexdef FROM pg_indexes WHERE schemaname=current_schema() AND tablename='comments' AND indexdef LIKE '%gin_trgm_ops%'").Scan(&indexes).Error; err != nil {
-		t.Fatal(err)
+	for _, definition := range tableIndexDefinitions(t, db, "comments") {
+		if strings.Contains(definition, "gin_trgm_ops") {
+			indexes = append(indexes, definition)
+		}
 	}
 	if !installed {
 		if len(indexes) != 0 {

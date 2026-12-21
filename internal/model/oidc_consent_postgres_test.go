@@ -5,7 +5,8 @@ package model
 import (
 	"errors"
 	"reflect"
-
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,9 +71,11 @@ func TestPostgresOIDCConsentConstraintsCascadeAndMaintenance(t *testing.T) {
 			t.Fatalf("expected %s, got %v", item.state, err)
 		}
 	}
-	var indexed bool
-	if err := db.Raw(`SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname=current_schema() AND tablename='o_id_c_consents' AND indexdef LIKE '%(client_id)%')`).Scan(&indexed).Error; err != nil || !indexed {
-		t.Fatalf("missing client index: %v", err)
+	indexes := tableIndexDefinitions(t, db, "o_id_c_consents")
+	if !slices.ContainsFunc(indexes, func(definition string) bool {
+		return strings.HasSuffix(definition, " USING btree (client_id)")
+	}) {
+		t.Fatalf("missing client index on consents: %v", indexes)
 	}
 	other := Account{Email: "remaining-consent@example.test", Nickname: "Remaining"}
 	if err := db.Create(&other).Error; err != nil {
