@@ -93,8 +93,8 @@
                 <div class="flex justify-between"><span class="text-gray-600">{{.Tr.T "routine_num"}}</span><span>{{.Data.routineNum}}</span></div>
                 <button type="button" onclick="rebuildFullTextSearch()" class="admin-button w-full"><i class="fa-solid fa-rotate" aria-hidden="true"></i>{{.Tr.T "rebuild_fulltext_search_data"}}</button>
             </div></div>
-            <div class="wf-card"><div class="wf-card-header">{{.Tr.T "rss_requests_top_4"}}</div><div class="wf-card-body space-y-3">
-                {{range .Data.rssSubscribers}}<div class="flex justify-between"><span class="text-gray-600">{{.IP}}</span><span>{{.Count}}</span></div>{{else}}<p class="text-sm text-gray-500">{{.Tr.T "no_data"}}</p>{{end}}
+            <div class="wf-card"><div class="wf-card-header">{{.Tr.T "rss_requests_top_10"}}</div><div class="wf-card-body space-y-3">
+                {{range .Data.rssSubscribers}}<div class="flex justify-between gap-3"><span class="text-gray-600" style="overflow-wrap:anywhere">{{.IP}}</span><span>{{.Count}}</span></div>{{else}}<p class="text-sm text-gray-500">{{.Tr.T "no_data"}}</p>{{end}}
             </div></div>
         </div>
     </div>

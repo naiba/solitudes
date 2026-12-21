@@ -64,7 +64,112 @@
       }
     });
   }
+})();
 
+(function () {
+  'use strict';
+  const toc = document.querySelector('.indie-toc');
+  if (!toc) return;
+  const details = toc.querySelector('details');
+  const toggle = toc.querySelector('summary');
+  const section = toc.querySelector('.toc-section');
+  const count = section.textContent;
+  const list = toc.querySelector('.toc');
+  const content = document.getElementById('article-body');
+  // Use only the headings already included for this reader by the server.
+  const items = Array.from(list.querySelectorAll('a[href^="#"]'), link => {
+    let id = link.hash.slice(1);
+    try { id = decodeURIComponent(id); } catch (_) { /* Literal percent in a heading. */ }
+    return { link, heading: document.getElementById(id) };
+  }).filter(item => item.heading && content.contains(item.heading));
+  if (!items.length) return;
+
+  const wide = matchMedia('(min-width: 85rem)');
+  let current;
+  function revealCurrent() {
+    if (!current || !details.open || list.contains(document.activeElement)) return;
+    // scrollIntoView would also move the article while the reader scrolls.
+    const { offsetTop, offsetHeight } = current.link;
+    if (offsetTop < list.scrollTop || offsetTop + offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = offsetTop - list.clientHeight / 2;
+    }
+  }
+  // Ignore small trackpad reversals. A section jump keeps the control
+  // visible so the reader can choose another heading immediately.
+  let lastScroll = window.scrollY;
+  let jumping = false;
+  function updateBar() {
+    const y = window.scrollY;
+    if (wide.matches || details.open || content.getBoundingClientRect().top > 0 || jumping) {
+      toc.classList.remove('reading-down');
+    } else if (Math.abs(y - lastScroll) >= 10) {
+      toc.classList.toggle('reading-down', y > lastScroll);
+    } else return;
+    lastScroll = y;
+  }
+  let scheduled = false;
+  function update() {
+    scheduled = false;
+    if (!wide.matches && details.open && toggle.getBoundingClientRect().top < 0) details.open = false;
+    updateBar();
+    // Find the last heading past the reading line without measuring every
+    // heading on each scroll. Images and embedded polls can change offsets.
+    let start = 0, end = items.length;
+    const line = wide.matches ? 72 : toggle.offsetHeight + 48;
+    while (start < end) {
+      const mid = Math.floor((start + end) / 2);
+      if (items[mid].heading.getBoundingClientRect().top <= line) start = mid + 1;
+      else end = mid;
+    }
+    if (current === items[start - 1]) return;
+    current?.link.removeAttribute('aria-current');
+    current = items[start - 1];
+    current?.link.setAttribute('aria-current', 'location');
+    section.textContent = current ? current.link.querySelector('.toc-text').textContent : count;
+    revealCurrent();
+  }
+  function schedule() {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(update);
+  }
+  function layout() {
+    jumping = false;
+    lastScroll = window.scrollY;
+    toc.classList.remove('reading-down');
+    details.open = wide.matches;
+    schedule();
+  }
+  toc.classList.add('sticky');
+  wide.addEventListener('change', layout);
+  window.addEventListener('scroll', schedule, { passive: true });
+  window.addEventListener('resize', schedule);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(schedule).observe(content);
+  details.addEventListener('toggle', revealCurrent);
+  items.forEach(({link, heading}) => link.addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!wide.matches) {
+      details.open = false;
+      jumping = true;
+      // A jump near the end may stop short of the usual anchor offset.
+      requestAnimationFrame(() => requestAnimationFrame(() => { jumping = false; }));
+    }
+    // Keep native fragment navigation and move keyboard focus into the text.
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }));
+  function closeOutside(event) {
+    if (!wide.matches && details.open && !toc.contains(event.target)) details.open = false;
+  }
+  document.addEventListener('click', closeOutside);
+  document.addEventListener('focusin', closeOutside);
+  toc.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && details.open) {
+      details.open = false;
+      toggle.focus({ preventScroll: true });
+    }
+  });
+  layout();
 })();
 
 (function () {

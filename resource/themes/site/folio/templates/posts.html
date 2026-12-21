@@ -36,7 +36,7 @@
             <ul class="article-list">
         {{end}}
                 <li class="article-list-item" style="--stagger-delay: {{$j}}">
-                    {{template "site/article_list_entry" (dict "article" $a "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}
+                    {{template "site/article_list_entry" (dict "viewer" $.Account "article" $a "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}
                 </li>
         {{end}}
             </ul>

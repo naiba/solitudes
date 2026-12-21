@@ -443,24 +443,45 @@ func verifyWebmention(client *http.Client, mention *model.Webmention) error {
 	// database refuses it, and the next write then found no row.
 	readAt := mention.UpdatedAt
 	unchanged := func() *gorm.DB { return db.Where("updated_at = ?", readAt) }
+	// Only a change in availability of a verified reply affects its
+	// local answers. Sending again after every verification would allow
+	// two sites to keep notifying one another indefinitely. Commit the
+	// change and its notifications together, still guarded by readAt.
+	storeResponse := func(reply bool, write func(*gorm.DB) *gorm.DB) (bool, error) {
+		wasReply := mention.Status == model.WebmentionVerified && mention.Type == webmention.TypeReply
+		if wasReply == reply || mention.IsSpam || mention.HeldWhileClosed || mention.RemoteActorID != "" {
+			result := write(unchanged())
+			return result.RowsAffected > 0, result.Error
+		}
+		changed := false
+		err := db.Transaction(func(tx *gorm.DB) error {
+			result := write(tx.Where("updated_at = ?", readAt))
+			if result.Error != nil || result.RowsAffected == 0 {
+				return result.Error
+			}
+			changed = true
+			return syncWebmentionReplies(tx, "comments.webmention_id=?", mention.ID, reply)
+		})
+		return changed, err
+	}
 	// A response its source took back goes with its author's picture.
 	remove := func() error {
 		// Removing a backlink must not undo moderation. Retain only the
 		// hidden binding, outside the verification queue, until a new notice.
 		photo := mention.AuthorPhoto
-		var result *gorm.DB
-		if mention.IsSpam {
-			result = unchanged().Model(mention).Updates(map[string]any{
+		changed, err := storeResponse(false, func(query *gorm.DB) *gorm.DB {
+			if !mention.IsSpam {
+				return query.Delete(mention)
+			}
+			return query.Model(mention).Updates(map[string]any{
 				"status": model.WebmentionPending, "needs_check": false, "attempts": 0, "local_failure_since": nil,
 				"type": "mention", "author_name": "", "author_url": "", "author_photo": "", "url": "", "content": "", "published_at": nil, "notifier_ip": "",
 			})
-		} else {
-			result = unchanged().Delete(mention)
-		}
-		if result.Error == nil && result.RowsAffected > 0 {
+		})
+		if err == nil && changed {
 			forgetCachedImages([]string{photo})
 		}
-		return result.Error
+		return err
 	}
 	// failed counts a failed check: the source could not be read, or what
 	// it says was refused by the database as data.
@@ -518,7 +539,10 @@ func verifyWebmention(client *http.Client, mention *model.Webmention) error {
 	// model, and a refused write left mention looking verified to the
 	// counting below.
 	written := *mention
-	if err := unchanged().Model(&written).Select(columns).Updates(&verified).Error; err != nil {
+	_, err = storeResponse(verified.Type == webmention.TypeReply && !verified.IsSpam, func(query *gorm.DB) *gorm.DB {
+		return query.Model(&written).Select(columns).Updates(&verified)
+	})
+	if err != nil {
 		if !refusedAsData(err) {
 			return err
 		}

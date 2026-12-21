@@ -18,6 +18,7 @@ import (
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/activitypub"
+	"github.com/naiba/solitudes/pkg/content"
 )
 
 func statusObjectID(id string) string { return publicBaseURL() + "/ap/statuses/" + id }
@@ -25,12 +26,26 @@ func statusObjectID(id string) string { return publicBaseURL() + "/ap/statuses/"
 func newStatus(r *http.Request, owner *model.Account) (*model.FederatedStatus, error) {
 	p := &model.FederatedStatus{ID: uuid.NewString(), AccountID: owner.ID, Audience: formValue(r, "audience"), Body: strings.TrimSpace(formValue(r, "body")), Warning: strings.TrimSpace(formValue(r, "cw")), CreatedAt: time.Now().UTC().Truncate(time.Microsecond)}
 	p.UpdatedAt = p.CreatedAt
-	// The public composer creates a Note, which has no separate warning field.
-	publicQuote := p.Audience == model.AudiencePublic && formValue(r, "quote") != "" && p.Warning == ""
-	if !publicQuote && p.Audience != model.AudienceFollowers && p.Audience != model.AudienceUnlisted {
+	if p.Body == "" || !utf8.ValidString(p.Body) || strings.ContainsRune(p.Body, 0) || utf8.RuneCountInString(p.Body) > 5000 || !validLibraryText(p.Warning, 300) {
 		return nil, newHTTPError(400)
 	}
-	if p.Body == "" || !utf8.ValidString(p.Body) || strings.ContainsRune(p.Body, 0) || utf8.RuneCountInString(p.Body) > 5000 || !validLibraryText(p.Warning, 300) {
+	// Public quotes use the blog publisher. Restricted posts have no local
+	// reader grants, so never copy access-controlled Markdown into delivery.
+	if strings.Contains(p.Body, "access:") && p.Audience != model.AudiencePublic {
+		filtered, err := content.Filter(p.Body, nil, nil)
+		if err != nil || filtered != p.Body {
+			return nil, newHTTPError(400, "access blocks require blog publication")
+		}
+	}
+	if err := content.ValidateSpoilers(p.Body); err != nil {
+		return nil, newHTTPError(400, err.Error())
+	}
+	p.Markdown = formValue(r, "format") == "markdown" || content.WithoutSpoilers(p.Body) != p.Body
+	if p.Markdown && !editorContentAllowed("", p.Body) {
+		return nil, newHTTPError(400, "unsafe status Markdown")
+	}
+	publicQuote := p.Audience == model.AudiencePublic && formValue(r, "quote") != "" && p.Warning == ""
+	if !publicQuote && p.Audience != model.AudienceFollowers && p.Audience != model.AudienceUnlisted {
 		return nil, newHTTPError(400)
 	}
 	// Only administrators can publish artwork into the instance catalog.
@@ -181,8 +196,9 @@ func addQuote(obj map[string]any, q model.OutgoingQuote) {
 
 func statusDocument(p *model.FederatedStatus) map[string]any {
 	actor, id := actorID(p.AccountID), statusObjectID(p.ID)
-	content := "<p>" + strings.ReplaceAll(html.EscapeString(p.Body), "\n", "<br>") + "</p>"
-	obj := map[string]any{"id": id, "type": "Note", "attributedTo": actor, "to": []string{actor + "/followers"}, "cc": []string{}, "published": p.CreatedAt.UTC().Format(time.RFC3339Nano), "summary": p.Warning, "sensitive": p.Warning != "", "content": content}
+	content, spoiler := statusHTML(p, "")
+	warning := warningSummary(p.Warning, spoiler)
+	obj := map[string]any{"id": id, "type": "Note", "attributedTo": actor, "to": []string{actor + "/followers"}, "cc": []string{}, "published": p.CreatedAt.UTC().Format(time.RFC3339Nano), "summary": warning, "sensitive": warning != "", "content": content}
 	if p.QuoteAuthor != "" && !p.Rejected {
 		obj["to"] = []string{actor + "/followers", p.QuoteAuthor}
 	}

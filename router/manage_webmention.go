@@ -125,6 +125,9 @@ func moderateWebmentionByID(rawID, action string, record moderationRecord) error
 			}
 			return errBatchUnchanged
 		}
+		if err := syncWebmentionReplies(tx, "comments.webmention_id=?", id.String(), !hidden); err != nil {
+			return err
+		}
 		return record.writeIn(tx)
 	})
 }
@@ -152,6 +155,9 @@ func deleteWebmentionByID(rawID string, record moderationRecord) error {
 		}
 		if len(photos) == 0 {
 			return newHTTPError(http.StatusNotFound)
+		}
+		if err := syncWebmentionReplies(tx, "comments.webmention_id=?", id.String(), false); err != nil {
+			return err
 		}
 		return record.writeIn(tx)
 	}); err != nil {

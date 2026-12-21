@@ -1,4 +1,5 @@
 {{define "site/footer"}}
+{{if .Account}}{{template "site/report_dialog" .}}{{end}}
 </div>
 <footer id="footer">
     <div class="footer-left">
@@ -19,7 +20,7 @@
     </div>
 </footer>
 
-<script src="/static/site/cactus/js/main.js?v=classic-layout"></script>
+<script src="/static/site/cactus/js/main.js?v=theme-sync"></script>
 <script src="https://cdn.jsdelivr.net/npm/vditor@4.0.1/dist/method.min.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark-dimmed.min.css" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark-dimmed.min.css"></noscript>

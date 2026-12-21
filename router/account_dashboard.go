@@ -48,6 +48,14 @@ func accountPage(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	var quotes []model.QuoteGrant
+	var nav pageNavigation
+	if isReaderActor(a) {
+		quotes, nav, err = quoteRequests(w, r, db, a)
+		if err != nil {
+			return err
+		}
+	}
 	var question *remotePostView
 	if id := queryValue(r, "poll"); id != "" && isReaderActor(a) {
 		question, err = readerQuestion(r, a, id)
@@ -61,6 +69,7 @@ func accountPage(w http.ResponseWriter, r *http.Request) error {
 		"notices": notices[:min(dashboardPreviewLimit, len(notices))],
 		"unread":  unreadNotifications(a, notices), "private_unread": privateUnreadCount(a),
 		"reader_actor": isReaderActor(a), "reader_poll": question,
+		"quotes": quotes, "quote_navigation": nav,
 	}))
 }
 
@@ -94,10 +103,10 @@ func (o *personalOverview) loadReading(db *gorm.DB, a *model.Account) error {
 	if err != nil {
 		return err
 	}
-	if err := db.Model(&model.FediverseFollower{}).Where("account_id=? AND pending", a.ID).Count(&o.Requests).Error; err != nil {
+	if err := pendingFollowRequests(db, a).Count(&o.Requests).Error; err != nil {
 		return err
 	}
-	if err := db.Model(&model.QuoteGrant{}).Where("account_id=? AND state='pending'", a.ID).Count(&o.Quotes).Error; err != nil {
+	if err := visibleQuoteRequests(db, a).Where("state='pending'").Count(&o.Quotes).Error; err != nil {
 		return err
 	}
 	if err := db.Model(&model.FollowedSource{}).Where("account_id=? AND state IN ('active','failing')", a.ID).Count(&o.Following).Error; err != nil {

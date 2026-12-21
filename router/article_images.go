@@ -45,7 +45,10 @@ func firstRenderedImage(rendered string) string {
 // articleMarkdown enhances standalone images only; comments, feeds and inline
 // icons retain the regular Markdown renderer and links keep their destinations.
 func articleMarkdown(id, raw string) string {
-	rendered := mdRender(id, raw)
+	return enhanceArticleImages(mdRender(id, raw))
+}
+
+func enhanceArticleImages(rendered string) string {
 	if !strings.Contains(rendered, "<img") {
 		return rendered
 	}

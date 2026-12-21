@@ -1,8 +1,24 @@
 {{define "admin/note"}}
 {{template "admin/header" .}}
 <div class="admin-container quick-note-page">
-    {{template "admin/note_heading" .}}
-    <p class="page-subtitle">{{.Tr.T "quick_note_visibility"}}</p>
+    <header class="note-heading">
+        <h1 class="page-title">{{.Tr.T "quick_note_publish"}}</h1>
+        {{if .PersonalFederated}}<a href="/account/statuses">{{.Tr.T "status_recent"}}</a>{{end}}
+    </header>
+    <div class="note-settings">
+        <div data-testid="note-audiences">
+            <label for="statusAudience">{{.Tr.T "status_audience"}}</label>
+            <select name="audience" id="statusAudience" aria-describedby="statusAudienceHint" {{if not .PersonalFederated}}disabled{{end}}>
+                <option value="public">{{.Tr.T "note_blog"}}</option>
+                {{if .PersonalFederated}}
+                <option value="followers">{{.Tr.T "status_only_followers"}}</option>
+                <option value="unlisted">{{.Tr.T "status_link_access"}}</option>
+                {{end}}
+            </select>
+        </div>
+        {{template "admin/note_warning" .}}
+        <small id="statusAudienceHint" role="status">{{.Tr.T "quick_note_visibility"}}</small>
+    </div>
     <div id="noteContent" data-testid="note-publish-content"></div>
     {{template "admin/note_poll" .}}
     <div class="quick-note-actions">
@@ -13,6 +29,20 @@
 {{template "admin/emoji_picker" .}}
 {{template "admin/access_editor" .}}
 <script>
+    const statusAudience = document.getElementById('statusAudience');
+    const hints = {
+        public: '{{.Tr.T "quick_note_visibility"}}',
+        followers: '{{.Tr.T "status_followers"}}',
+        unlisted: '{{.Tr.T "status_unlisted"}}',
+    };
+    function updateAudience() {
+        const limited = statusAudience.value !== 'public';
+        document.getElementById('statusAudienceHint').textContent = hints[statusAudience.value] +
+            (limited ? ' · {{.Tr.T "status_limited_hint"}}' : '');
+        document.getElementById('noteContent').classList.toggle('off-list', limited);
+    }
+    statusAudience.addEventListener('change', updateAudience);
+    window.addEventListener('pageshow', updateAudience);
     function publishNote(btn) {
         if ($(btn).hasClass("disabled")) return;
         const content = vditor.getValue().trim();
@@ -20,6 +50,8 @@
 
         const article = {
             content: content,
+            audience: statusAudience.value,
+            cw: document.getElementById('statusWarning').value.trim(),
             object_type: "Note",
             title: "",
             slug: "",
@@ -30,9 +62,49 @@
         };
 
         if (!notePollEditor.attach(article)) return;
+        if (!Object.hasOwn(hints, article.audience)) return;
+        const limited = article.audience !== 'public';
+        if (limited && (Array.from(content).length > 5000 || /(?:`{3,}|~{3,})\s*access:/.test(content))) {
+            alert('{{.Tr.T "status_limited_hint"}}');
+            return;
+        }
         $(btn).addClass("disabled");
         notePollEditor.lock(true);
-        $.post("{{$.WorkspaceRoot}}/publish", article, (data) => {
+        // Restricted posts use a recipient snapshot and must never fall back to a public save.
+        if (limited) {
+            // Let the server redirect to the saved post list only after a successful write.
+            const form = document.createElement('form');
+            form.method = 'post';
+            form.action = '/following/library';
+            const payload = {
+                action: 'publish_status', format: 'markdown', audience: article.audience,
+                body: content, cw: article.cw,
+            };
+            if (article.poll_choices) {
+                payload.choices = article.poll_choices;
+                payload.multiple = article.poll_multiple ? '1' : '0';
+                payload.poll_unit = article.poll_unit;
+                if (article.poll_duration !== undefined) payload.poll_duration = article.poll_duration;
+            }
+            for (const [name, value] of Object.entries(payload)) {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = name;
+                input.value = value;
+                form.append(input);
+            }
+            document.body.append(form);
+            form.submit();
+            form.remove();
+            window.addEventListener('pageshow', () => {
+                notePollEditor.lock(false);
+                $(btn).removeClass('disabled');
+            }, {once: true});
+            return;
+        }
+        const disabled = statusAudience.disabled;
+        statusAudience.disabled = true;
+        $.post('{{$.WorkspaceRoot}}/publish', article, (data) => {
              alert('{{.Tr.T "publish_success"}}');
              if (data && data.Slug) {
                  // The returned slug is raw text, not an already encoded URL path.
@@ -44,6 +116,7 @@
             notePollEditor.lock(false);
             alert('{{.Tr.T "publish_failed"}} ' + err.responseText);
         }).always(() => {
+            statusAudience.disabled = disabled;
             $(btn).removeClass("disabled");
         });
     }
@@ -55,7 +128,7 @@
     const isDarkMode = document.documentElement.dataset.theme === 'dark';
     const vditor = new Vditor('noteContent', {
         theme: isDarkMode ? 'dark' : 'classic',
-        toolbar: [...notePollEditor.tools, instanceEmojiTool(() => vditor, 'noteContent'), 'emoji', 'bold', 'italic', 'strike', '|', 'list', 'quote', 'code', 'upload', 'link', SolitudesAccessEditor.tool(() => vditor, 'noteContent', '{{.Tr.T "access_insert"}}'), '|', 'undo', 'redo', 'edit-mode', 'preview', 'fullscreen'],
+        toolbar: [...notePollEditor.tools, instanceEmojiTool(() => vditor, 'noteContent'), 'emoji', 'bold', 'italic', 'strike', '|', 'list', 'quote', 'code', 'upload', 'link', SolitudesAccessEditor.spoilerTool(() => vditor, 'noteContent', '{{.Tr.T "spoiler_insert"}}'), SolitudesAccessEditor.tool(() => vditor, 'noteContent', '{{.Tr.T "access_insert"}}'), '|', 'undo', 'redo', 'edit-mode', 'preview', 'fullscreen'],
         height: Math.max(320, Math.min(560, Math.round(window.innerHeight * .52))),
         placeholder: '{{.Tr.T "note_content_placeholder"}}',
         toolbarConfig: {
@@ -79,16 +152,4 @@
 </script>
 
 {{template "admin/footer" .}}
-{{end}}
-
-{{define "admin/note_heading"}}
-<header class="note-heading">
-  <h1 class="page-title">{{.Tr.T "quick_note_publish"}}</h1>
-  {{if .PersonalFederated}}
-  <nav class="note-audiences" data-testid="note-audiences" aria-label="{{.Tr.T "quick_note_publish"}}">
-    <a href="/account/note"{{if eq .Path "/account/note"}} aria-current="page"{{end}}>{{.Tr.T "note_blog"}}</a>
-    <a href="/account/statuses"{{if eq .Path "/account/statuses"}} aria-current="page"{{end}}>{{.Tr.T "note_restricted"}}</a>
-  </nav>
-  {{end}}
-</header>
 {{end}}

@@ -17,31 +17,20 @@
             {{if ne .PublicRole "user"}}<span class="comment-role role-{{.PublicRole}}" data-testid="comment-role">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "fediverse"}}{{$.tr.T "role_fediverse"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>{{end}}
             <time datetime="{{iso8601 .CreatedAt}}" title="{{tf .CreatedAt ($.tr.T "date_format")}}">{{tf .CreatedAt "2006-01-02"}}</time>
             <a href="https://{{$.Conf.Site.Domain}}/{{pathEscape .Article.Slug}}/v{{.Version}}"><small>·v{{.Version}}</small></a>
-            {{if ptrStrEq .EmailReadStatus "read"}}
-            <i class="fa-solid fa-eye" style="color: #999; font-size: 0.9em;" title="{{$.tr.T "email_read"}}"></i>
-            {{else if ptrStrEq .EmailReadStatus "unread"}}
-            <i class="fa-solid fa-eye-slash" style="color: #999; font-size: 0.9em;" title="{{$.tr.T "email_unread"}}"></i>
-            {{end}}
         </p>
+        {{if .WebmentionAuthor}}<div class="comment-reply-context"><a href="/replies/{{.ID}}">{{$.tr.T "reply_answering" .WebmentionAuthor}}</a></div>{{end}}
         {{if .Markdown}}<div class="comment-meta comment-markdown" data-testid="comment-markdown">{{displayedComment .Content .Markdown .Source .RemoteEmojis}}</div>{{else}}<p class="comment-meta" data-testid="comment-plain">{{displayedPlainComment .Content .Source .RemoteEmojis}}</p>{{end}}
         <div class="comment-actions">
-        {{if .ShowLikes}}
-        {{if and .CanLike (or .Liked (not $.closed))}}
-        <form method="post" action="/api/article-interaction" class="comment-like">
-            {{template "site/interaction_target" .Article}}
-            <input type="hidden" name="comment" value="{{.ID}}">
-            <button name="action" value="{{if .Liked}}unlike_comment{{else}}like_comment{{end}}" aria-pressed="{{.Liked}}">{{if .Liked}}{{$.tr.T "article_unlike"}}{{else}}{{$.tr.T "article_like"}}{{end}} <span data-testid="comment-like-count">{{.LikeCount}}</span></button>
-        </form>
-        {{else}}<span class="comment-like">{{$.tr.T "article_like"}} <span data-testid="comment-like-count">{{.LikeCount}}</span></span>{{end}}
-        {{end}}
+        {{template "site/comment_interactions" (dict "comment" . "closed" $.closed "tr" $.tr)}}
         {{/* Closed comments keep the thread but offer no reply: the button once
-             stayed and led to a form that was not there. */}}{{if not $.closed}}<button type="button" class="comment-reply-btn" data-testid="comment-reply" data-comment-id="{{.ID}}" data-comment-nickname="{{.PublicName}}" onclick="reply_to(this.dataset.commentId, this.dataset.commentNickname)">{{$.tr.T "reply"}}</button>{{end}}
+             stayed and led to a form that was not there. */}}{{if not $.closed}}<button type="button" class="comment-reply-btn" data-testid="comment-reply" data-comment-id="{{.ID}}" data-comment-nickname="{{.PublicName}}" data-reply-label="{{$.tr.T "reply_answering" .PublicName}}">{{$.tr.T "reply"}}</button>{{end}}
+        {{template "site/report_comment" (dict "viewer" $.viewer "comment" . "tr" $.tr)}}
         {{if and .ReplyCount (ne .ID $.thread)}}<a href="/{{pathEscape .Article.Slug}}?thread={{.ID}}#comments" class="comment-thread-link" data-testid="comment-thread-link">{{$.tr.T "view_replies" (printf "%d" .ReplyCount)}}</a>{{end}}
         </div>
     </div>
 </div>
 <div class="child-node">
-    {{template "site/comments_entry" (dict "comments" .ChildComments "tr" $.tr "Conf" $.Conf "thread" $.thread "closed" $.closed)}}
+    {{template "site/comments_entry" (dict "viewer" $.viewer "comments" .ChildComments "tr" $.tr "Conf" $.Conf "thread" $.thread "closed" $.closed)}}
 </div>
 {{end}}
 {{end}}
@@ -52,5 +41,47 @@
   <a href="?comment_page=1#comments" data-testid="comments-back">{{.Tr.T "all_comments"}}</a>
   {{with index .Data.article.Comments 0}}{{if .ReplyTo}}<a href="?thread={{.ReplyTo}}#comments" data-testid="comments-parent">{{$.Tr.T "comment_parent"}}</a>{{end}}{{end}}
 </nav>
+{{end}}
+{{end}}
+
+{{define "site/comment_target"}}
+    {{template "site/interaction_target" .Article}}
+    <input type="hidden" name="comment" value="{{.ID}}">
+    <input type="hidden" name="comment_generation" value="{{.FederationGeneration}}">
+{{end}}
+
+{{define "site/comment_interactions"}}
+{{with .comment}}
+  {{if .CanSave}}<form method="post" action="/api/article-interaction" class="comment-buttons">
+    {{template "site/comment_target" .}}
+  {{end}}
+  {{if .ShowLikes}}
+    {{if and .CanLike (or .Liked (not $.closed))}}
+      {{$like := $.tr.T "article_like"}}{{if .Liked}}{{$like = $.tr.T "article_unlike"}}{{end}}
+      <button class="comment-like" name="action" value="{{if .Liked}}unlike_comment{{else}}like_comment{{end}}" aria-pressed="{{.Liked}}" aria-label="{{$like}} {{.LikeCount}}" title="{{$like}}">{{template "site/action_icon" "like"}}<span data-testid="comment-like-count">{{.LikeCount}}</span></button>
+    {{else}}
+      <span class="comment-like" title="{{$.tr.T "article_like_one"}}" aria-label="{{.LikeCount}} {{$.tr.T "article_like_total"}}">{{template "site/action_icon" "like"}}<span data-testid="comment-like-count">{{.LikeCount}}</span></span>
+    {{end}}
+  {{end}}
+  {{if .CanSave}}
+    {{$save := $.tr.T "article_save"}}{{if .Saved}}{{$save = $.tr.T "article_unsave"}}{{end}}
+    <button name="action" value="{{if .Saved}}unsave_comment{{else}}save_comment{{end}}" aria-pressed="{{.Saved}}" aria-label="{{$save}}" title="{{$save}}">{{template "site/action_icon" "save"}}</button>
+  {{end}}
+  {{if .CanAnnounce}}
+    {{$share := $.tr.T "article_announce"}}{{if .Announced}}{{$share = $.tr.T "article_unannounce"}}{{end}}
+    <button name="action" value="{{if .Announced}}unannounce_comment{{else}}announce_comment{{end}}" aria-pressed="{{.Announced}}" aria-label="{{$share}} {{.ShareCount}}" title="{{$share}}">{{template "site/action_icon" "repost"}}{{if .ShareCount}}<span data-testid="comment-share-count">{{.ShareCount}}</span>{{end}}</button>
+  {{else if .ShareCount}}<span class="comment-total" title="{{$.tr.T "article_shares"}}">{{template "site/action_icon" "repost"}}<span data-testid="comment-share-count">{{.ShareCount}}</span></span>{{end}}
+  {{if .CanSave}}</form>{{end}}
+  {{if .QuoteMode}}
+    <details class="comment-quote">
+      <summary title="{{$.tr.T "article_quote"}}" aria-label="{{$.tr.T "article_quote"}} {{.QuoteCount}}">{{template "site/action_icon" "quote"}}{{if .QuoteCount}}<span data-testid="comment-quote-count">{{.QuoteCount}}</span>{{end}}</summary>
+      <form method="post" action="/api/article-interaction">
+        {{template "site/comment_target" .}}
+        <label>{{$.tr.T "comment_quote_body" .PublicName}}<textarea name="body" rows="3" required maxlength="5000"></textarea></label>
+        {{if eq .QuoteMode "manual"}}<p>{{$.tr.T "comment_quote_manual"}}</p>{{end}}
+        <button name="action" value="quote_comment">{{$.tr.T "article_publish_quote"}}</button>
+      </form>
+    </details>
+  {{else if .QuoteCount}}<span class="comment-total" title="{{$.tr.T "article_quotes"}}">{{template "site/action_icon" "quote"}}<span data-testid="comment-quote-count">{{.QuoteCount}}</span></span>{{end}}
 {{end}}
 {{end}}

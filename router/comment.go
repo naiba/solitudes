@@ -15,17 +15,17 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
-	"github.com/naiba/solitudes/pkg/notify"
 	"github.com/naiba/solitudes/pkg/siteurl"
 )
 
 // commentForm carries no author fields: the author is always the signed-in
 // account.
 type commentForm struct {
-	ReplyTo *string `json:"reply_to" validate:"omitempty,uuid4"`
-	Content string  `json:"content" validate:"required" gorm:"text"`
-	Slug    string  `json:"slug" validate:"required" gorm:"index"`
-	Version uint    `json:"version" validate:"required"`
+	WebmentionID *string `json:"webmention_id" validate:"omitempty,uuid4"`
+	ReplyTo      *string `json:"reply_to" validate:"omitempty,uuid4"`
+	Content      string  `json:"content" validate:"required" gorm:"text"`
+	Slug         string  `json:"slug" validate:"required" gorm:"index"`
+	Version      uint    `json:"version" validate:"required"`
 }
 
 func commentHandler(writer http.ResponseWriter, httpRequest *http.Request) error {
@@ -44,6 +44,9 @@ func commentHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 		return fmt.Errorf("comment form validation failed: %w", err)
 	}
 
+	if cf.WebmentionID != nil && cf.ReplyTo != nil {
+		return newHTTPError(http.StatusBadRequest, "choose one reply target")
+	}
 	article, err := verifyArticle(account, &cf)
 	if err != nil {
 		return fmt.Errorf("article verification failed: %w", err)
@@ -153,12 +156,22 @@ func commentHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 			}
 			work.deliver(prepared)
 		}
+		if cm.WebmentionID != nil && !cm.IsSpam {
+			work.notify(func(tx *gorm.DB) error {
+				return syncWebmentionReplies(tx, "comments.id=?", cm.ID, true)
+			})
+		}
 		err = saveAndSend(work, func(tx *gorm.DB) error {
 			// A hide and restore leaves the parent visible under a different URI.
 			if ok, err := acceptsReplyToParent(tx, &cm, replyTo); err != nil {
 				return err
 			} else if !ok {
 				return gorm.ErrRecordNotFound
+			}
+			if cm.WebmentionID != nil {
+				if err := checkWebmentionReply(tx, &cm); err != nil {
+					return err
+				}
 			}
 			if cm.ReaderReply {
 				if err := chargeOutgoing(tx, writer, 1); err != nil {
@@ -177,7 +190,7 @@ func commentHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 				}
 			}
 
-			return nil
+			return refreshArticleWebmentions(tx, article, &cm)
 		})
 		if errors.Is(err, errOutgoingLimit) {
 			return newHTTPError(http.StatusTooManyRequests, translatedOr(httpRequest, "reader_interaction_limit", "Comment limit reached."))
@@ -198,26 +211,6 @@ func commentHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 		return writeJSON(writer, http.StatusOK, viewData{"pending": true})
 	}
 
-	// Email notify and update email read status
-	workAfterResponse.start(func() {
-		var emailErr error
-		// Only send email if replying to someone else's comment
-		if recipient := replyNotificationRecipient(replyTo); recipient != nil && recipient.PublicRole() != string(model.RoleAdmin) && !commentAuthorIsRecipient(&cm, recipient) {
-			emailErr = notify.Email(&cm, recipient, article, *cm.EmailTrackingToken)
-
-			// The mailbox may load the pixel or follow the link before
-			// SMTP acknowledges the message. Never undo that read receipt.
-			if emailErr == nil {
-				if err := solitudes.System.DB.Model(&model.Comment{}).
-					Where("id = ? AND email_read_status IS NULL", cm.ID).
-					Update("email_read_status", "unread").Error; err != nil {
-					fmt.Printf("Failed to update email status: %v\n", err)
-				}
-			}
-		}
-
-		notify.TGNotify(&cm, article, emailErr)
-	})
 	// Return only the new identifier, so paginated clients can navigate to the
 	// posted comment without echoing email, IP or notification tracking data.
 	return writeJSON(writer, http.StatusOK, viewData{"id": cm.ID})
@@ -267,6 +260,9 @@ func checkCommentable(account *model.Account, cf *commentForm, article *model.Ar
 	if cf.Version > article.Version || cf.Version == 0 {
 		return errors.New("invalid article version")
 	}
+	if cf.WebmentionID != nil && (!webmentionEnabled() || !article.Public() || cf.Version != article.Version) {
+		return newHTTPError(http.StatusNotFound)
+	}
 	if !canReadArticle(account, article) {
 		return newHTTPError(http.StatusNotFound)
 	}
@@ -295,11 +291,14 @@ func getCommentType(cf *commentForm, articleID string) (string, *model.Comment, 
 		}
 		return "reply", &innerReplyTo, nil
 	}
+	if cf.WebmentionID != nil {
+		return "reply", nil, nil
+	}
 	return "comment", nil, nil
 }
 
 func fillCommentEntry(account *model.Account, cm *model.Comment, cf *commentForm, article *model.Article) error {
-	cm.ReplyTo = cf.ReplyTo
+	cm.ReplyTo, cm.WebmentionID = cf.ReplyTo, cf.WebmentionID
 	cm.Content = cf.Content
 	cm.Markdown = true
 	cm.ArticleID = &article.ID
@@ -364,23 +363,23 @@ func commentAuthorIsRecipient(comment, recipient *model.Comment) bool {
 // notified. A guest's address is whatever was typed into the form: mailing it
 // let anyone use the site to send their own text to arbitrary people. The
 // address stored with the comment is not used either, it can be outdated.
-func replyNotificationRecipient(replyTo *model.Comment) *model.Comment {
+func replyNotificationRecipient(replyTo *model.Comment) (*model.Comment, error) {
 	if replyTo == nil || replyTo.AccountID == nil {
-		return nil
+		return nil, nil
 	}
 	if replyTo.ArticleID != nil {
 		var n int64
 		if err := solitudes.System.DB.Model(&model.ArticleAction{}).Where("account_id=? AND article_id=? AND kind='mute'", *replyTo.AccountID, *replyTo.ArticleID).Count(&n).Error; err != nil || n != 0 {
-			return nil
+			return nil, err
 		}
 	}
 	var author model.Account
 	if err := solitudes.System.DB.Select("email").
 		Where("id = ? AND email_verified_at IS NOT NULL AND disabled_at IS NULL", *replyTo.AccountID).
 		Take(&author).Error; err != nil || author.Email == "" {
-		return nil
+		return nil, err
 	}
 	recipient := *replyTo
 	recipient.Email = author.Email
-	return &recipient
+	return &recipient, nil
 }

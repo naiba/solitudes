@@ -295,6 +295,14 @@ func recordOIDCLogin(ctx context.Context, tx *gorm.DB, request op.TokenRequest) 
 }
 
 func (s *oidcStorage) TerminateSession(ctx context.Context, subject, clientID string) error {
+	// An RP may omit id_token_hint. Only a verified subject and client
+	// identify a grant to revoke, even when the browser has a login cookie.
+	if subject == "" || clientID == "" {
+		return nil
+	}
+	if _, err := uuid.ParseUUID(subject); err != nil {
+		return oidc.ErrInvalidRequest().WithDescription("invalid logout subject")
+	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("account_id = ? AND client_id = ?", subject, clientID).Delete(&model.OIDCRefreshToken{}).Error; err != nil {
 			return err
@@ -612,6 +620,10 @@ func (c *oidcClient) IDTokenUserinfoClaimsAssertion() bool { return false }
 func (c *oidcClient) ClockSkew() time.Duration             { return 0 }
 
 func (s *oidcStorage) GetClientByClientID(ctx context.Context, id string) (op.Client, error) {
+	// Database text cleanup must never turn a malformed ID into another application's ID.
+	if model.ValidText(id) != id {
+		return nil, oidc.ErrInvalidClient().WithDescription("invalid application identifier")
+	}
 	var row model.OIDCClient
 	if err := s.db.WithContext(ctx).Where("id = ? AND disabled_at IS NULL", id).Take(&row).Error; err != nil {
 		// A deleted, disabled or unknown application is invalid_client (401).

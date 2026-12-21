@@ -100,8 +100,8 @@ const (
 // OutgoingWebmention is one notification this site sends to another, kept
 // after sending so the administrator can see what reached whom. Pending
 // rows are the send queue; it lives in the database so a restart loses none.
-// The source is an article, or a member's reply to a followed feed entry
-// (CommentID, its reply page).
+// The source is an article or a member's direct reply to a feed entry or
+// verified Webmention (CommentID, its public reply page).
 type OutgoingWebmention struct {
 	ID        string  `gorm:"type:uuid;primary_key;default:uuid_generate_v4()"`
 	ArticleID *string `gorm:"type:uuid;index;default:NULL"`

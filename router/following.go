@@ -335,7 +335,7 @@ func loadTimeline(db *gorm.DB, accountID, sourceID string, page int, groups ...s
 		FROM (SELECT listed.*, count(*) OVER () AS total FROM (`+listed+`) listed ORDER BY listed.listed_at DESC, listed.post_id DESC LIMIT ? OFFSET ?) page
 		JOIN remote_posts p ON p.id = page.post_id
 		CROSS JOIN LATERAL (SELECT o.boosted_by FROM remote_post_origins o JOIN followed_sources f ON f.target = o.source AND `+follows+`
-			WHERE o.post_id = page.post_id AND `+feedAccess("p")+` ORDER BY o.boosted_by <> '', o.received_at DESC LIMIT 1) b
+			WHERE o.post_id = page.post_id AND `+model.OriginAccessSQL("p")+` ORDER BY o.boosted_by <> '', o.received_at DESC LIMIT 1) b
 		LEFT JOIN remote_actors a ON a.id = b.boosted_by
 		ORDER BY page.listed_at DESC, page.post_id DESC`, append(pageArguments, arguments...)...).Scan(&rows).Error; err != nil {
 		return nil, 0, err
@@ -410,12 +410,7 @@ type followedSourceView struct {
 // Source counts and their filtered lists share the timeline's grants,
 // including holds that apply to only one of a post's recipients.
 func visibleSourcePost(post string) string {
-	return "NOT EXISTS(SELECT 1 FROM accounts viewer WHERE viewer.id=f.account_id AND (" + post + ".author_id = ANY(coalesce(viewer.muted_actors,ARRAY[]::text[]) || viewer.blocked_actors) OR o.source=ANY(coalesce(viewer.muted_actors,ARRAY[]::text[]) || viewer.blocked_actors))) AND " + post + ".deleted_at IS NULL AND (" + post + ".thread_root_id IS NULL OR " + post + ".id NOT IN (" + hiddenDiscussionPosts(post+".thread_root_id") + ")) AND " + feedAccess(post) + " AND " + privatePostFor(post, "f.account_id")
-}
-
-func feedAccess(post string) string {
-	// Refusal removes the source grant from both the count and the timeline.
-	return "(f.state<>'refused' AND f.kind=" + model.OriginKindSQL(post) + " AND (f.kind<>'feed' OR f.state IN ('active','failing')))"
+	return "NOT EXISTS(SELECT 1 FROM accounts viewer WHERE viewer.id=f.account_id AND (" + post + ".author_id = ANY(coalesce(viewer.muted_actors,ARRAY[]::text[]) || viewer.blocked_actors) OR o.source=ANY(coalesce(viewer.muted_actors,ARRAY[]::text[]) || viewer.blocked_actors))) AND " + post + ".deleted_at IS NULL AND (" + post + ".thread_root_id IS NULL OR " + post + ".id NOT IN (" + hiddenDiscussionPosts(post+".thread_root_id") + ")) AND " + model.OriginAccessSQL(post) + " AND " + privatePostFor(post, "f.account_id")
 }
 
 // followingSourcesPage lists what a member follows, with the form to
@@ -1001,7 +996,7 @@ func remotePostFor(db *gorm.DB, account *model.Account, postID string) (*model.R
 	// Participation in a public conversation does not buy a subscription.
 	err := db.Where("id = ? AND NOT EXISTS(SELECT 1 FROM accounts a WHERE a.id=? AND remote_posts.author_id=ANY(a.blocked_actors))", postID, account.ID).Where(`remote_posts.kind <> 'feed' OR EXISTS (SELECT 1 FROM remote_post_origins o JOIN followed_sources f ON f.target=o.source WHERE o.post_id=remote_posts.id AND f.account_id=? AND f.kind='feed' AND f.state IN ?)`, account.ID, []string{model.FollowStateActive, model.FollowStateFailing}).Where(privatePostCondition("remote_posts"), account.ID).Where(`EXISTS (SELECT 1 FROM remote_post_recipients x
 		WHERE x.post_id = remote_posts.id AND x.account_id = ?) OR EXISTS (SELECT 1 FROM remote_post_origins o JOIN followed_sources f ON f.target = o.source
-		JOIN remote_posts origin ON origin.id=o.post_id WHERE o.post_id IN (remote_posts.id, remote_posts.thread_root_id) AND f.account_id = ? AND `+feedAccess("origin")+`)
+		JOIN remote_posts origin ON origin.id=o.post_id WHERE o.post_id IN (remote_posts.id, remote_posts.thread_root_id) AND f.account_id = ? AND `+model.OriginAccessSQL("origin")+`)
 		OR EXISTS (SELECT 1 FROM comments c WHERE c.remote_post_id IN (remote_posts.id, remote_posts.thread_root_id) AND c.account_id = ?)
 		OR EXISTS (SELECT 1 FROM remote_reactions r WHERE r.post_id IN (remote_posts.id, remote_posts.thread_root_id) AND r.account_id = ?)`,
 		account.ID, account.ID, account.ID, account.ID).Take(&post).Error
@@ -1643,7 +1638,7 @@ type conversationEntry struct {
 	Remote     bool
 }
 
-// replyPage is the public page of a member's reply to a followed post: the
+// replyPage serves a response to a verified Webmention or a followed post: the
 // reply (an h-entry with u-in-reply-to, so the answered site can verify a
 // Webmention), a short quote of what it answers, and the conversation.
 func replyPage(writer http.ResponseWriter, httpRequest *http.Request) error {
@@ -1657,11 +1652,14 @@ func replyPage(writer http.ResponseWriter, httpRequest *http.Request) error {
 	// reads it among their messages, administrators in the comment review.
 	// Only a reply that is not here is 404: a read that failed was 404
 	// too, which tells search engines and servers the page is gone.
-	if err := db.Take(&root, "id = ? AND remote_post_id IS NOT NULL", id).Error; err != nil {
+	if err := db.Take(&root, "id = ? AND (remote_post_id IS NOT NULL OR webmention_id IS NOT NULL)", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return newHTTPError(http.StatusNotFound)
 		}
 		return err
+	}
+	if root.WebmentionID != nil {
+		return webmentionReplyPage(writer, httpRequest, id)
 	}
 	viewer := currentAccount(writer, httpRequest)
 	moderator := viewer != nil && viewer.Role.IsAdmin()

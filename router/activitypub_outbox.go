@@ -222,9 +222,16 @@ func outboxEvents(db *gorm.DB, account *model.Account) *gorm.DB {
 		Where("s.account_id=? AND s.kind='announce' AND s.activity_id<>'' AND p.visibility='public' AND p.template_id=?", account.ID, solitudes.ArticleTemplateID).
 		Where("a.disabled_at IS NULL AND a.federation_paused_at IS NULL AND a.role IN ('editor','admin') AND coalesce(a.username,'')<>''").
 		Where("s.target=?||p.id::text||CASE WHEN p.federation_generation=0 THEN '' ELSE '/g'||p.federation_generation::text END", articleObjectID(""))
+	commentShares := publicReplyRows(db).Select("s.id,s.created_at,'announce',s.source,s.target,?||comments.account_id::text", actorID("")).
+		Joins("JOIN comment_reactions s ON s.comment_id=comments.id JOIN articles a ON a.id=comments.article_id JOIN accounts owner ON owner.id=a.author_id JOIN accounts writer ON writer.id=comments.account_id JOIN accounts sharer ON sharer.id=s.account_id").
+		Where("s.account_id=? AND s.kind='announce' AND s.source<>'' AND NOT s.held_while_closed AND comments.source='' AND comments.remote_post_id IS NULL", account.ID).
+		Where("a.visibility='public' AND a.template_id=? AND owner.disabled_at IS NULL AND owner.federation_paused_at IS NULL AND owner.role IN ('editor','admin') AND coalesce(owner.username,'')<>'' AND writer.federation_paused_at IS NULL", solitudes.ArticleTemplateID).
+		Where("NOT coalesce(?=ANY(owner.blocked_actors),false) AND NOT coalesce(?=ANY(writer.blocked_actors),false)", actorID(account.ID), actorID(account.ID)).
+		Where("NOT coalesce((?||owner.id::text)=ANY(sharer.blocked_actors),false) AND NOT coalesce((?||writer.id::text)=ANY(sharer.blocked_actors),false)", actorID(""), actorID("")).
+		Where("s.target=?||"+commentObjectSuffix, commentObjectID(""))
 	remote := db.Table("remote_reactions s").Select("s.id,s.created_at,'announce',s.activity_id,p.object_id,p.author_id").
 		Joins("JOIN remote_posts p ON p.id=s.post_id").
 		Where("s.account_id=? AND s.kind='announce' AND s.activity_id<>'' AND p.visibility='public' AND p.deleted_at IS NULL AND p.kind=?", account.ID, model.FollowKindFediverse).
 		Where("NOT " + hiddenPostBranch("p.id"))
-	return db.Model(&model.Article{}).Table("(? UNION ALL ? UNION ALL ? UNION ALL ?) AS articles", articles, replies, shares, remote).Select("*")
+	return db.Model(&model.Article{}).Table("(? UNION ALL ? UNION ALL ? UNION ALL ? UNION ALL ?) AS articles", articles, replies, shares, commentShares, remote).Select("*")
 }

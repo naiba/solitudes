@@ -59,6 +59,16 @@ func TestBrowserPollPublishing(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := db.Create(&model.Comment{ArticleID: &archive[3].ID, AccountID: &author.ID, Content: "A comment on the poll", Version: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// A verified reply to a public poll exercises the same discussion
+	// controls and verification page as a long article.
+	source := "https://writer.example/tea"
+	if err := db.Create(&model.Webmention{ArticleID: archive[1].ID, Source: source, URL: source, Target: "https://example.test/survey-1", Type: "reply", Status: model.WebmentionVerified, AuthorName: "Tea journal", Content: "I prefer tea.", NextCheckAt: now}).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	t.Chdir("..")
 	themes, err := theme.LoadThemes("resource/themes")
 	if err != nil {

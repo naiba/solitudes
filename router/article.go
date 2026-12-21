@@ -91,7 +91,7 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	// metadata may be copied out of a signed-in browser by sharing tools.
 	anonymousBody := ""
 	if a.Public() {
-		anonymousBody = a.ContentFor(nil, nil)
+		anonymousBody = a.PublicPreview()
 	}
 	// Apply the selected revision's own fragment rules, not the latest body's.
 	a.Content = a.ContentFor(currentAccount(writer, httpRequest), accessNoticeFor(writer, httpRequest))
@@ -116,6 +116,10 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	}
 
 	desc := mdExcerpt(anonymousBody, 150)
+	if a.Public() && a.ContentWarning != "" {
+		desc = a.ContentWarning
+		anonymousBody = ""
+	}
 	isOldVersion := routeParam(httpRequest, "version") != ""
 	// Historical bodies have no snapshot of today's poll, quote or verified mentions.
 	if isOldVersion || !a.Public() {
@@ -158,8 +162,24 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 			return fmt.Errorf("failed to load webmentions: %w", err)
 		}
 		data["webmentions"] = mentions
+		// Use only the already visible responses. Hiding a parent must
+		// also remove its name and permalink from the local discussion.
+		authors := make(map[string]string)
+		for _, parent := range mentions.Responses {
+			if parent.Type == "reply" && parent.RemoteActorID == "" {
+				authors[parent.ID] = parent.AuthorName
+			}
+		}
+		for _, cm := range a.Comments {
+			if cm.WebmentionID != nil {
+				cm.WebmentionAuthor = authors[*cm.WebmentionID]
+			}
+		}
 		if !isOldVersion {
 			data["current_public_article"] = &a
+			if err := loadCommentInteractions(solitudes.System.DB, &a, currentAccount(writer, httpRequest)); err != nil {
+				return err
+			}
 			if federatesAsArticle(&a) {
 				page, err := listPage(queryValue(httpRequest, "interactions_page"))
 				if err != nil || page > 1000000 {
@@ -168,9 +188,6 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 				likes, err := loadArticleLikes(solitudes.System.DB, &a, currentAccount(writer, httpRequest), mentions, page)
 				if err != nil {
 					return fmt.Errorf("failed to load article likes: %w", err)
-				}
-				if err := loadCommentLikes(solitudes.System.DB, &a, currentAccount(writer, httpRequest)); err != nil {
-					return err
 				}
 				data["likes"] = likes
 			}

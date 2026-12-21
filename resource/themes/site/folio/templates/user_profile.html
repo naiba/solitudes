@@ -10,6 +10,7 @@
     <img class="public-profile-avatar u-photo" src="{{generatedAvatarURL .Data.profile.ID}}" alt="" width="112" height="112" data-testid="profile-avatar">
     <div class="public-profile-identity">
       <h1 class="p-name">{{.Data.profile.Nickname}}</h1>
+      {{if and .Account (ne .Account.ID .Data.profile.ID)}}{{template "site/report_button" (dict "kind" "user" "context" .Data.profile.Nickname "id" .Data.profile.ID "label" (.Tr.T "user_report"))}}{{end}}
       <p class="public-profile-meta">{{if ne .Data.profile.Role "user"}}<span class="comment-role role-{{.Data.profile.Role}}">{{if eq .Data.profile.Role "admin"}}{{.Tr.T "role_admin"}}{{else if eq .Data.profile.Role "editor"}}{{.Tr.T "role_editor"}}{{end}}</span>{{end}}<span>{{.Tr.T "joined_at"}} <time datetime="{{iso8601 .Data.profile.CreatedAt}}">{{tf .Data.profile.CreatedAt (.Tr.T "date_format")}}</time></span><a href="/readers/" data-testid="profile-reader-circle">{{.Tr.T "reader_circle"}}</a>{{if and .Account (eq .Account.ID .Data.profile.ID)}}<a href="/account/profile" data-testid="profile-edit-link">{{.Tr.T "edit_profile"}}</a>{{end}}</p>
     </div>
   </header>

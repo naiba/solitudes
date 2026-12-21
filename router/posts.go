@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"log"
 	"net/http"
 	"net/url"
@@ -282,21 +283,29 @@ func publicFeedItems(articles []model.Article) []*feeds.Item {
 	for i := range articles {
 		// The feed has a shared singleflight key: never let an admin request
 		// publish private content to a concurrent anonymous subscriber.
-		articles[i].Content = articles[i].ContentFor(nil, nil)
+		articles[i].Content = articles[i].PublicPreview()
 		maskPrivateArticleContent(&articles[i], false)
 		authorName := articles[i].Author.Nickname
 		if authorName == "" {
 			authorName = solitudes.System.Config().Site.SpaceName
 		}
-		body := mdRender(articles[i].GetIndexID(), articles[i].Content)
-		body = mentionLinks(articles[i].MentionProfiles, body)
+		var body, description string
+		if articles[i].Public() && articles[i].ContentWarning != "" {
+			// Feed readers can render either field as HTML.
+			body = html.EscapeString(articles[i].Content)
+			description = body
+		} else {
+			body = mdRender(articles[i].GetIndexID(), articles[i].Content)
+			body = mentionLinks(articles[i].MentionProfiles, body)
+			description = mdExcerpt(articles[i].Content, 200)
+		}
 		// Never derive feed identity from mutable slugs or edit timestamps.
 		items = append(items, &feeds.Item{
 			Id: "urn:uuid:" + articles[i].ID, IsPermaLink: "false",
 			Title:       articles[i].Title,
 			Link:        &feeds.Link{Href: "https://" + solitudes.System.Config().Site.Domain + siteurl.ArticlePath(articles[i].Slug)},
 			Author:      &feeds.Author{Name: authorName},
-			Description: mdExcerpt(articles[i].Content, 200),
+			Description: description,
 			Content:     model.ResolveHTMLLinks(body, articleReference(&articles[i]), "", ""),
 			Created:     articles[i].CreatedAt,
 			Updated:     articles[i].UpdatedAt,

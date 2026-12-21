@@ -581,16 +581,13 @@ func TestPostgresAccountDestinations(t *testing.T) {
 					}
 				}
 			}
-			for _, active := range []string{"/account/note", accountStatusesPath} {
-				code, body, _ := s.page(t, "GET", active, "author-session", nil)
-				_, nav, found := strings.Cut(body, `data-testid="note-audiences"`)
-				nav, _, _ = strings.Cut(nav, "</nav>")
-				if code != 200 || !found || !strings.Contains(nav, `href="/account/note"`) ||
-					!strings.Contains(nav, `href="/account/statuses"`) || !strings.Contains(nav, `href="`+active+`" aria-current="page"`) {
-					t.Errorf("%s does not distinguish public and off-list posting", active)
-				}
-				if active == accountStatusesPath && (!strings.Contains(body, `id="statuses"`) || strings.Contains(body, `value="public"`)) {
-					t.Error("off-list composer must keep history accessible and cannot publish publicly")
+			code, composer, _ := s.page(t, "GET", "/account/note", "author-session", nil)
+			if code != 200 || !strings.Contains(composer, `href="/account/statuses"`) {
+				t.Errorf("composer history missing: %d", code)
+			}
+			for _, control := range []string{`data-theme-auto="`, `data-theme-light="`, `data-theme-dark="`, `id="noteContent"`, `id="statusWarning"`, `id="statusAudience"`, `value="public"`, `value="followers"`, `value="unlisted"`, `id="notePollDialog"`} {
+				if !strings.Contains(composer, control) {
+					t.Errorf("unified composer missing %s", control)
 				}
 			}
 			for _, tc := range []struct {
@@ -598,7 +595,7 @@ func TestPostgresAccountDestinations(t *testing.T) {
 				exclude    []string
 			}{
 				{libraryPath, `id="notifications"`, []string{`value="quote_policy"`, `value="publish_status"`, `value="approval"`, `value="tag"`, `type="file"`}},
-				{"/account/statuses", `value="publish_status"`, []string{`value="quote_policy"`, `class="following-tabs"`}},
+				{"/account/statuses", `id="statuses"`, []string{`value="publish_status"`, `id="noteContent"`, `value="quote_policy"`, `class="following-tabs"`}},
 				{"/account/interactions", `value="quote_policy"`, []string{`value="publish_status"`, `class="following-tabs"`}},
 				{"/following/saved", `id="saved"`, []string{`value="approval"`, `value="publish_status"`}},
 				{"/following/tags", `value="tag"`, []string{`value="approval"`, `value="publish_status"`}},
@@ -665,8 +662,8 @@ func TestPostgresReaderLibraryThemes(t *testing.T) {
 	for _, theme := range []string{"indie", "cactus", "folio"} {
 		t.Run(theme, func(t *testing.T) {
 			s := newFollowingTestSite(t, theme)
-			if code, body, _ := s.page(t, "GET", accountStatusesPath, "author-session", nil); code != 200 || !strings.Contains(body, "publish_status") {
-				t.Fatalf("status composer %d", code)
+			if code, body, _ := s.page(t, "GET", accountStatusesPath, "author-session", nil); code != 200 || !strings.Contains(body, `id="statuses"`) || !strings.Contains(body, `href="/account/note"`) {
+				t.Fatalf("status history %d", code)
 			}
 			if code, body, _ := s.page(t, "POST", libraryPath+"/import", "author-session", url.Values{"subscriptions": {"not-an-address"}}); code != 200 || !strings.Contains(body, "not-an-address") {
 				t.Fatalf("import failure hidden %d", code)

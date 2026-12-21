@@ -834,11 +834,6 @@ blockquote.pullquote {
   letter-spacing: 0.02em;
 }
 
-.comment-form h3 {
-  margin-bottom: 0.55rem;
-  font: 600 1.5rem/1.3 var(--font-heading);
-}
-
 .comment-form-status {
   min-height: 1.35rem;
   margin: 0 0 0.75rem;

@@ -1424,11 +1424,15 @@ test('modern admin drawer traps focus, closes predictably and preserves appearan
   await page.reload();
   await page.getByTestId('admin-theme-toggle').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(page.getByTestId('admin-theme-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('admin-theme-toggle')).toHaveAttribute('data-theme-state', 'dark');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByTestId('admin-theme-toggle').click();
+  await expect(page.getByTestId('admin-theme-toggle')).toHaveAttribute('data-theme-state', 'auto');
   await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.getByTestId('admin-theme-toggle').click();
+  expect(await page.evaluate(() => localStorage.getItem('solitudes_theme'))).toBe('light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
 
@@ -2721,7 +2725,7 @@ test('book reading contract covers nested chapters, roles, navigation and empty 
   }
 });
 
-test('Cactus publication dates wrap as complete labelled facts beside sharing', async ({browser}) => {
+test('Cactus publication dates wrap as complete labelled facts above the body', async ({browser}) => {
   test.skip(siteTheme !== 'cactus');
   test.setTimeout(90000);
   for (const locale of ['zh-CN','en']) {
@@ -2747,13 +2751,11 @@ test('Cactus publication dates wrap as complete labelled facts beside sharing', 
             expect(rect.x+rect.width).toBeLessThanOrEqual(bounds.x+bounds.width+1);
             expect(rect.height,'label and date stay on one line').toBeLessThanOrEqual(await group.evaluate(n=>parseFloat(getComputedStyle(n).lineHeight))+1);
           }
-          const share=page.getByTestId('article-byline').getByTestId('article-share');
-          if (width<900) {
-            await expect(share).toBeVisible();
-            const a=(await meta.boundingBox())!, b=(await share.boundingBox())!;
-            expect(a.x+a.width).toBeLessThanOrEqual(b.x);
-            expect(b.height).toBeGreaterThanOrEqual(44);
-          } else await expect(share).toBeHidden();
+          const share=page.locator('.article-actions').getByTestId('article-share');
+          await expect(share).toBeVisible();
+          const a=(await meta.boundingBox())!, b=(await share.boundingBox())!;
+          expect(a.y+a.height).toBeLessThanOrEqual(b.y);
+          expect(b.height).toBeGreaterThanOrEqual(44);
           if (process.env.SOLITUDES_DATE_SCREENSHOTS && width===390) {
             await page.getByTestId('article-author-link').evaluate((n,name)=>{n.textContent=name;},locale==='zh-CN' ? '作者' : 'Author');
             await page.screenshot({path:path.join(process.env.SOLITUDES_DATE_SCREENSHOTS,`${locale}-${route.slice(1)}.png`),animations:'disabled'});
@@ -2766,28 +2768,26 @@ test('Cactus publication dates wrap as complete labelled facts beside sharing', 
   }
 });
 
-test('sharing uses the desktop Cactus menu and inline metadata elsewhere for every role', async ({ page }) => {
+test('every role can share from the actions below the body and Cactus keeps its desktop shortcut', async ({ page }) => {
   test.skip(!articleSlug || !readerEmail || !editorEmail || !adminEmail, 'Requires isolated roles.');
   test.setTimeout(90000);
   const assertInlineShare = async () => {
-    const byline = page.getByTestId('article-byline');
-    const share = byline.getByTestId('article-share');
+    const actions = page.locator('.article-actions');
+    const share = actions.getByTestId('article-share');
+    await expect(page.getByTestId('article-byline').getByTestId('article-share')).toHaveCount(0);
+    await expect(actions.locator('a[href="#reply"]')).toHaveCount(0);
     if (siteTheme === 'cactus' && page.viewportSize()!.width >= 900) {
-      await expect(share).not.toBeVisible();
       await expect(articleShareTrigger(page)).toBeVisible();
-      return;
     }
     await expect(share).toBeVisible();
     const button = (await share.boundingBox())!;
-    const meta = (await byline.getByTestId('article-meta').boundingBox())!;
+    const body = (await page.locator('[data-reading-content]').boundingBox())!;
     expect(button.height).toBeGreaterThanOrEqual(44);
     expect(button.width).toBeLessThan(110);
-    expect(button.x).toBeGreaterThanOrEqual(meta.x + meta.width);
-    expect(button.y).toBeLessThan(meta.y + meta.height);
-    expect(button.y + button.height).toBeGreaterThan(meta.y);
+    expect(button.y).toBeGreaterThanOrEqual(body.y + body.height - 1);
     expect(await share.evaluate(node => getComputedStyle(node).borderTopWidth)).toBe('0px');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
-    await expect(page.locator('.article-actions')).toHaveCount(0);
+    await expect(actions).toHaveCount(1);
   };
   for (const role of ['guest', 'reader', 'editor', 'admin'] as const) {
     await page.context().clearCookies();
@@ -3002,10 +3002,10 @@ test('Cactus links underline only on hover and preserve explicit Markdown format
         await expect(content.locator('h3')).toHaveCSS('text-decoration-line','none');
       }
       if (route === '/deep-chapter-3-1' || route === '/visual-page') {
-        const heading=page.locator('#reply-list > h2');
+        const heading=page.locator('.discussion-heading h2');
         await expect(heading).toHaveCSS('font-size','24px');
         await expect(heading).toHaveCSS('font-weight','700');
-        await expect(heading).toHaveCSS('margin-bottom','16px');
+        await expect(page.locator('.discussion-heading')).toHaveCSS('margin-bottom','12px');
       }
     }
   }
@@ -3017,7 +3017,7 @@ test('Cactus desktop menu opens at the viewport corner with compact links and se
     await page.setViewportSize({width,height:900});
     for (const slug of ['visual-long-article','visual-book']) {
       await page.goto('/'+slug);
-      const inlineShare = page.getByTestId('article-byline').getByTestId('article-share');
+      const inlineShare = page.locator('.article-actions').getByTestId('article-share');
       if (width < 900) {
         await expect(inlineShare).toBeVisible();
         await expect(page.locator('#header-post #nav')).not.toBeVisible();
@@ -3026,7 +3026,7 @@ test('Cactus desktop menu opens at the viewport corner with compact links and se
       const toggle = page.locator('#menu-icon');
       await expect(toggle).toHaveClass(/active/);
       await expect(toggle).toHaveAttribute('aria-expanded','true');
-      await expect(inlineShare).not.toBeVisible();
+      await expect(inlineShare).toBeVisible();
       await expect(page.getByTestId('article-share-menu')).toBeVisible();
       const box = (await toggle.boundingBox())!;
       const clientWidth = await page.evaluate(()=>document.documentElement.getBoundingClientRect().width);
@@ -3100,7 +3100,7 @@ test('Cactus never lays the article menu over the text', async ({ page }) => {
       await page.locator('#menu-icon-tablet').click();
       await expect(toc).toBeVisible();
       expect(await toc.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
-      await expect(page.getByTestId('article-byline').getByTestId('article-share')).toBeVisible();
+      await expect(page.locator('.article-actions').getByTestId('article-share')).toBeVisible();
       continue;
     }
     const body = (await page.locator('[data-reading-content]').boundingBox())!;
@@ -5840,14 +5840,17 @@ test('each theme shows its own signature on the front page and in an article', a
     expect(parentColour).not.toBe(linkColour);
     expect(parentColour).not.toBe('rgba(0, 0, 0, 0)');
     expect(parentColour).not.toBe(await page.locator('.site-nav').evaluate(node => getComputedStyle(node).backgroundColor));
-    // The piece opens with a larger first paragraph and ends with its facts and the web's responses.
+    // The facts precede the larger opening paragraph. The action bar links to responses.
     const sizes = await page.locator('[data-reading-content]').evaluate(node => {
       const first = node.firstElementChild, later = Array.from(node.children).slice(1).find(child => child.tagName === 'P');
       return first?.tagName === 'P' && later ? [parseFloat(getComputedStyle(first).fontSize), parseFloat(getComputedStyle(later).fontSize)] : null;
     });
     if (sizes) expect(sizes[0]).toBeGreaterThan(sizes[1]!);
-    await expect(page.getByTestId('article-facts').locator('dt').first()).toBeVisible();
+    await expect(page.getByTestId('article-facts').locator('dd').first()).toBeVisible();
+    const submitLink = page.locator('#article-like a[href="#webmention-source"]');
+    await submitLink.click();
     await expect(page.getByTestId('webmention-form')).toBeVisible();
+    await expect(page.locator('#webmention-source')).toBeFocused();
   } else {
     await expect(current).toHaveCSS('color', await page.locator('.hero-featured .section-label').evaluate(node => getComputedStyle(node).color));
     // The nameplate is centred between rules, with the dateline beneath it.
@@ -5915,38 +5918,29 @@ test('inner pages, the end of an article and search keep the manner of each them
       await expect(page.locator('#main-content h1.page-title')).toHaveCSS('text-align', 'start');
       expect(title.x - main.x, `${route} title starts at the edge of the writing`).toBeLessThan(40);
     }
-    // An article ends with its facts, then the way to its neighbours.
+    // The facts introduce the article. Navigation follows the author card.
     await page.goto('/visual-long-article');
     const neighbours = page.getByTestId('article-neighbors');
     await expect(neighbours).toBeVisible();
     const facts = (await page.getByTestId('article-facts').boundingBox())!;
     const reading = (await page.locator('[data-reading-content]').boundingBox())!;
-    expect(facts.y, 'facts follow the text').toBeGreaterThanOrEqual(reading.y + reading.height - 1);
-    expect((await neighbours.boundingBox())!.y, 'neighbours follow the facts').toBeGreaterThanOrEqual(facts.y + facts.height - 1);
+    expect(facts.y + facts.height).toBeLessThanOrEqual(reading.y + 1);
+    const card = (await page.getByTestId('article-author-card').boundingBox())!;
+    const actions = (await page.locator('#article-like').boundingBox())!;
+    expect(actions.y).toBeGreaterThanOrEqual(reading.y + reading.height - 1);
+    expect(card.y).toBeGreaterThanOrEqual(actions.y + actions.height - 1);
+    expect((await neighbours.boundingBox())!.y).toBeGreaterThanOrEqual(card.y + card.height - 1);
     const info = page.getByTestId('article-facts');
-    const published = info.locator('dt').first();
-    const tags = info.locator('.facts-group:has(.article-tag) dt');
-    const reactions = page.getByTestId('article-reactions');
-    expect((await reactions.boundingBox())!.y).toBe((await published.boundingBox())!.y);
-    // On phones, keep the publication date beside the tags and pair the
-    // visible counts below them even when there are no external reactions.
+    // The definition terms stay available to screen readers. Visible values
+    // can wrap as needed when the article has many tags or a long history.
+    await expect(info.locator('dt').first()).toHaveClass(/sr-only/);
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
-      const date = (await published.boundingBox())!;
-      const label = (await tags.boundingBox())!;
-      expect(label.y).toBe(date.y);
-      expect(label.x).toBeGreaterThanOrEqual(date.x + date.width);
-      const counts = await reactions.locator('dd').evaluateAll(items => items.map(item => {
-        const { x, y } = item.getBoundingClientRect();
-        return { x, y };
-      }));
-      expect(counts.length).toBeGreaterThanOrEqual(2);
-      for (const [i, count] of counts.entries()) {
-        expect(count.x).toBeCloseTo(i % 2 ? label.x : date.x, 0);
-        if (i % 2) expect(count.y).toBe(counts[i - 1]!.y);
-        else if (i > 0) expect(count.y).toBeGreaterThan(counts[i - 2]!.y);
-      }
-      expect(await info.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual((await info.boundingBox())!.width + 1);
+      await expect(info.locator('.article-tag')).toBeVisible();
+      await expect(page.getByTestId('article-reactions').locator('dd').first()).toBeVisible();
+      const bounds = (await info.boundingBox())!;
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual((await page.locator('[data-reading-content]').boundingBox())!.y + 1);
+      expect(await info.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(bounds.width + 1);
     }
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto('/visual-chapter');
@@ -6026,7 +6020,7 @@ test('a piece says how long it is and who wrote it, in the face of its theme', a
     await expect(title).toHaveCSS('font-family', family);
     await expect(title).toHaveCSS('font-weight', '700');
     await expect(title).toHaveCSS('font-size', '32px');
-    await expect(title).toHaveCSS('color', await page.locator('#reply-list > h2').evaluate(node => getComputedStyle(node).color));
+    await expect(title).toHaveCSS('color', await page.locator('.discussion-heading h2').evaluate(node => getComputedStyle(node).color));
     // The contents mark where you are.
     await page.locator('[data-reading-content] h2').first().scrollIntoViewIfNeeded();
     await expect(page.locator('#header-post #toc a[aria-current="location"]')).toHaveCount(1);
@@ -6306,18 +6300,17 @@ test('Folio sets a piece in two scripts as one line and keeps its furniture out 
   await page.getByTestId('site-article').evaluate(node => node.classList.add('folio-note'));
   expect(await opening.evaluate(node => getComputedStyle(node, '::first-letter').cssFloat)).toBe('none');
 
-  // "Comments" outranks "Leave a comment"; with no comment yet only the form's heading shows.
+  // The same heading introduces the editor and the thread, even when empty.
   await page.goto('/visual-note-discussion');
-  const [comments, compose] = [page.locator('.comments-heading'), page.locator('.comment-form h3')];
-  expect(await page.getByTestId('comment-entry').count()).toBeGreaterThan(0);
-  const [commentsSize, composeSize] = [await comments.evaluate(node => parseFloat(getComputedStyle(node).fontSize)), await compose.evaluate(node => parseFloat(getComputedStyle(node).fontSize))];
-  expect(commentsSize).toBeGreaterThan(composeSize);
+  const comments = page.locator('.discussion-heading h2');
+  const compose = page.getByTestId('comment-form');
+  await expect(page.locator('.comments-section h2, .comment-form h3')).toHaveCount(1);
   expect((await style(comments)).weight).toBeGreaterThanOrEqual(600);
-  await page.locator('.comments-section').evaluate(section => {
-    for (const child of Array.from(section.children)) if (!child.matches('hr, .comments-heading, .comment-form')) child.remove();
-  });
-  expect((await comments.boundingBox())!.height, 'an empty "Comments" heading takes no room').toBeLessThanOrEqual(1);
-  await expect(page.locator('.comments-section > hr')).toBeHidden();
+  const editor = (await compose.boundingBox())!;
+  expect(editor.y).toBeGreaterThan((await comments.boundingBox())!.y);
+  expect(editor.y + editor.height).toBeLessThanOrEqual((await page.getByTestId('comment-entry').first().boundingBox())!.y + 1);
+  await page.locator('#comment-list').evaluate(section => section.replaceChildren());
+  await expect(comments).toBeVisible();
   await expect(compose).toBeVisible();
 
   // The archive is a ruled index: rows are parted by a rule and room, not 8px of nothing.

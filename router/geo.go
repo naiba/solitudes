@@ -145,9 +145,12 @@ func articleMachineContent(writer http.ResponseWriter, httpRequest *http.Request
 		return err
 	}
 	canonical := publicBaseURL() + "/" + url.PathEscape(a.Slug)
-	body, err := machineMarkdown(a.Content, canonical)
-	if err != nil {
-		return writeText(writer, 500, "Content unavailable")
+	body := markdownText(a.ContentWarning)
+	if a.ContentWarning == "" {
+		body, err = machineMarkdown(a.PublicPreview(), canonical)
+		if err != nil {
+			return writeText(writer, 500, "Content unavailable")
+		}
 	}
 	writer.Header().Set("Link", "<"+canonical+">; rel=\"canonical\", <"+publicBaseURL()+"/llms.txt>; rel=\"describedby\"")
 	var out strings.Builder
@@ -173,7 +176,7 @@ func llmsDirectory(writer http.ResponseWriter, httpRequest *http.Request) error 
 		return writeText(writer, 400, "Invalid page")
 	}
 	var articles []model.Article
-	if err := solitudes.System.DB.Select("id,title,slug,content,is_book").Where("visibility = ?", model.VisibilityPublic).Order("created_at DESC,id DESC").Offset((page - 1) * machinePageSize).Limit(machinePageSize + 1).Find(&articles).Error; err != nil {
+	if err := solitudes.System.DB.Select("id,title,slug,content,is_book,object_type,content_warning,visibility").Where("visibility = ?", model.VisibilityPublic).Order("created_at DESC,id DESC").Offset((page - 1) * machinePageSize).Limit(machinePageSize + 1).Find(&articles).Error; err != nil {
 		return err
 	}
 	if page > 1 && len(articles) == 0 {
@@ -193,7 +196,7 @@ func llmsDirectory(writer http.ResponseWriter, httpRequest *http.Request) error 
 		if a.IsBook {
 			kind = "Series. "
 		}
-		fmt.Fprintf(&out, "- [%s](<%s>): %s%s — [Original](<%s/%s>)\n", markdownText(a.Title), articleMarkdownURL(&a), kind, markdownText(content.Excerpt(a.Content, 140)), base, url.PathEscape(a.Slug))
+		fmt.Fprintf(&out, "- [%s](<%s>): %s%s — [Original](<%s/%s>)\n", markdownText(a.Title), articleMarkdownURL(&a), kind, markdownText(a.PublicExcerpt(140)), base, url.PathEscape(a.Slug))
 	}
 	if more || page > 1 {
 		out.WriteString("\n## Continue browsing\n\n")

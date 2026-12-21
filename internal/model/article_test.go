@@ -7,6 +7,19 @@ import (
 	"github.com/88250/lute"
 )
 
+func TestWarningKeepsHeadingsOutOfNavigation(t *testing.T) {
+	post := Article{ObjectType: ObjectNote, Content: "# Ending"}
+	post.GenTOC()
+	if len(post.Toc) != 1 {
+		t.Fatal("missing visible heading")
+	}
+	post.ContentWarning = "Spoilers"
+	post.GenTOC()
+	if len(post.Toc) != 0 {
+		t.Fatal("navigation reveals a collapsed heading")
+	}
+}
+
 func TestGenTOC(t *testing.T) {
 	var post = &Article{
 		Content: `这个端到端加密的工具

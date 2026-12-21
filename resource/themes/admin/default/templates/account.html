@@ -90,6 +90,9 @@
     </section>
     {{end}}
   </div>
+  {{if and .Data.reader_actor (or .Data.quotes .Data.quote_navigation.Previous)}}
+  <div class="reader-library account-card">{{template "admin/quote_requests" .}}</div>
+  {{end}}
 </div>
 {{template "admin/footer" .}}
 {{end}}

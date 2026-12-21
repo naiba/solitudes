@@ -26,8 +26,10 @@ type Config struct {
 	TrustedProxies          []string
 	ProxyHeader             string
 
-	TGBotToken string
-	TGChatID   string
+	TGBotToken             string
+	TGChatID               string
+	SystemEmailDisabled    bool `yaml:"system_email_disabled,omitempty"`
+	SystemTelegramDisabled bool `yaml:"system_telegram_disabled,omitempty"`
 
 	Database     string
 	DatabasePool DatabasePoolConfig `yaml:"database_pool"`

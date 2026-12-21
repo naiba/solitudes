@@ -230,8 +230,9 @@ func publicMediaArticles(q *gorm.DB, offset, limit int) ([]model.Article, error)
 		}
 		for i := range batch {
 			a := &batch[i]
-			a.Content = a.ContentFor(nil, nil)
-			if mdFirstImage(a.Content) == "" {
+			// Do not advertise hidden media or treat the warning as Markdown.
+			a.Content = a.PublicPreview()
+			if a.ContentWarning != "" || mdFirstImage(a.Content) == "" {
 				continue
 			}
 			if offset > 0 {

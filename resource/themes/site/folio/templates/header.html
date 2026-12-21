@@ -15,7 +15,7 @@
          changes the layout. Keep it before the theme styles in source order. */}}
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css"></noscript>
-    <link rel="stylesheet" href="/static/site/folio/css/style.css?v=public-profile">
+    <link rel="stylesheet" href="/static/site/folio/css/style.css?v=discussion">
     <link rel="stylesheet" href="/static/site/folio/css/editorial.css?v=2.3.0">
     <link rel="preconnect" href="https://fonts.googleapis.cn" crossorigin>
     <link rel="preconnect" href="https://fonts.gstatic.cn" crossorigin>
@@ -66,40 +66,29 @@
         // blocked (privacy settings, some private windows): read or written
         // unguarded, it threw there, the saved palette was never applied
         // and the theme button did nothing.
-        var solitudesThemeChoice = (function () {
-            try { return localStorage.getItem('solitudes_theme') || 'auto'; } catch (_) { return 'auto'; }
-        })();
-        function storeSolitudesThemeChoice(value) {
-            solitudesThemeChoice = value;
-            try { localStorage.setItem('solitudes_theme', value); } catch (_) { /* Session-only when storage is blocked. */ }
+        var solitudesThemeChoice = 'auto';
+        var systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+        function applyTheme(value) {
+            solitudesThemeChoice = ['dark','light'].includes(value) ? value : 'auto';
+            document.documentElement.classList.toggle('light', solitudesThemeChoice === 'light');
+            document.documentElement.classList.toggle('dark', solitudesThemeChoice === 'dark' ||
+                (solitudesThemeChoice === 'auto' && systemTheme.matches));
+            if (window.updateThemeIcons) window.updateThemeIcons();
         }
-        (function(){
-            var t = solitudesThemeChoice;
-            if (t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-                document.documentElement.classList.add('dark');
-            }
-            // 强制 light 模式时需要加 light class 以覆盖 prefers-color-scheme: dark 的 CSS media query
-            if (t === 'light') {
-                document.documentElement.classList.add('light');
-            }
-        })();
+        function readTheme() {
+            try { applyTheme(localStorage.getItem('solitudes_theme')); } catch (_) { applyTheme(solitudesThemeChoice); }
+        }
+        readTheme();
         window.toggleTheme = function() {
             var current = solitudesThemeChoice;
-            var next = current === 'auto' ? 'dark' : (current === 'dark' ? 'light' : 'auto');
-            storeSolitudesThemeChoice(next);
-            if (next === 'dark' || (next === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-                document.documentElement.classList.add('dark');
-            } else {
-                document.documentElement.classList.remove('dark');
-            }
-            // 强制 light 模式时需要加 light class 以覆盖 prefers-color-scheme: dark 的 CSS media query
-            if (next === 'light') {
-                document.documentElement.classList.add('light');
-            } else {
-                document.documentElement.classList.remove('light');
-            }
-            window.updateThemeIcons();
+            applyTheme(current === 'auto' ? 'light' : current === 'light' ? 'dark' : 'auto');
+            try { localStorage.setItem('solitudes_theme', solitudesThemeChoice); } catch (_) {}
         };
+        systemTheme.addEventListener('change', function() { applyTheme(solitudesThemeChoice); });
+        window.addEventListener('storage', function(event) {
+            if (event.key === 'solitudes_theme' || event.key === null) readTheme();
+        });
+        window.addEventListener('pageshow', function(event) { if (event.persisted) readTheme(); });
         window.updateThemeIcons = function() {
             var current = solitudesThemeChoice;
             var icons = document.querySelectorAll('.theme-icon');
@@ -112,6 +101,7 @@
             // for: the name of the current one is spoken, shown as the
             // tooltip, and written out in the phone menu.
             document.querySelectorAll('.theme-toggle-btn[data-theme-label]').forEach(function(button) {
+                button.dataset.themeState = current;
                 var state = button.getAttribute('data-theme-' + current) || '';
                 var label = button.getAttribute('data-theme-label') + (state ? ': ' + state : '');
                 button.setAttribute('aria-label', label);
@@ -124,15 +114,16 @@
     <link rel="stylesheet" href="/static/site/folio/css/reading.css?v=2.3.0">
     <link rel="stylesheet" href="/static/site/folio/css/layout.css?v=comments-closed">
     <link rel="stylesheet" href="/static/site/folio/css/community.css?v=publication-discovery">
-    <link rel="stylesheet" href="/static/site/folio/css/signature.css?v=current-page">
+    <link rel="stylesheet" href="/static/site/folio/css/signature.css?v=discussion">
     {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/folio/css/compare.css?v=2.3.0">{{end}}
     {{/* Other sites discover where to send replies (W3C Webmention). The
          article handler also sends this as an HTTP Link header. */}}
     {{if .Data.webmention_endpoint}}<link rel="webmention" href="{{.Data.webmention_endpoint}}">{{end}}
     {{if .Data.profile}}<link rel="stylesheet" href="/static/site/shared/profile-pin.css">{{end}}
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
+    <link rel="stylesheet" href="/static/site/shared/content-warning.css">
     <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
-    <link rel="stylesheet" href="/static/site/shared/reader-interactions.css?v=publication-discovery">
+    <link rel="stylesheet" href="/static/site/shared/reader-interactions.css?v=comment-actions">
 </head>
 
 <body class="folio-page">

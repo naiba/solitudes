@@ -3,8 +3,11 @@
 package solitudes
 
 import (
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/naiba/solitudes/internal/model"
 )
@@ -18,6 +21,11 @@ func TestPostgresNoteTitleUpgrade(t *testing.T) {
 		}
 	}
 	start()
+	// The old title heuristic also had to ignore a page mislabelled as
+	// a Note. Recreate that legacy state before the type check existed.
+	if err := db.Exec("ALTER TABLE articles DROP CONSTRAINT articles_publication_type_valid").Error; err != nil {
+		t.Fatal(err)
+	}
 	created := time.Date(2000, 2, 29, 12, 34, 56, 0, time.Local)
 	articles := []model.Article{
 		{Slug: "20000229123456", Title: "20000229123456", ObjectType: "Note", RawTags: "Diary"},
@@ -43,7 +51,9 @@ func TestPostgresNoteTitleUpgrade(t *testing.T) {
 	if err := db.Exec("ALTER TABLE articles DROP COLUMN IF EXISTS generated_note_title").Error; err != nil {
 		t.Fatal(err)
 	}
-	start()
+	if err := migrateNoteTitles(db); err != nil {
+		t.Fatal(err)
+	}
 	check := func(want int) {
 		t.Helper()
 		var slugs []string
@@ -55,6 +65,13 @@ func TestPostgresNoteTitleUpgrade(t *testing.T) {
 		}
 	}
 	check(2)
+	var pg *pgconn.PgError
+	if err := initializeDatabase(db); !errors.As(err, &pg) || pg.Code != "23514" || pg.ConstraintName != "articles_publication_type_valid" {
+		t.Fatalf("expected startup to reject a page marked as a Note, got %v", err)
+	}
+	if err := db.Exec("UPDATE articles SET object_type='Article' WHERE template_id=?", PageTemplateID).Error; err != nil {
+		t.Fatal(err)
+	}
 	// A handwritten title can match the slug and publication time too.
 	// Once the source is recorded, startup must leave it alone.
 	if err := db.Model(&articles[0]).UpdateColumn("generated_note_title", false).Error; err != nil {

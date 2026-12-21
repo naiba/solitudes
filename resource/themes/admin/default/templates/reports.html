@@ -1,0 +1,44 @@
+{{define "admin/reports"}}
+{{template "admin/header" .}}
+<div class="admin-container reports-page">
+  <div class="page-header">
+    <h1 class="page-title">{{.Tr.T "article_reports"}}</h1>
+    <p class="page-subtitle">{{.Tr.T "report_queue_help"}}</p>
+  </div>
+  <nav class="comment-filter-bar" aria-label="{{.Tr.T "status"}}">
+    <a href="/admin/reports" class="comment-filter-link{{if eq .Data.status "pending"}} active{{end}}" {{if eq .Data.status "pending"}}aria-current="page"{{end}}>{{.Tr.T "report_pending"}} <span>{{.Data.pending_reports}}</span></a>
+    <a href="?status=resolved" class="comment-filter-link{{if eq .Data.status "resolved"}} active{{end}}" {{if eq .Data.status "resolved"}}aria-current="page"{{end}}>{{.Tr.T "report_resolved"}} <span>{{.Data.resolved}}</span></a>
+  </nav>
+  {{range .Data.reports}}
+  <article class="wf-card report-record" data-report-record="{{.Kind}}">
+    <header>
+      <span class="report-kind">{{if eq .Kind "user"}}{{$.Tr.T "report_user"}}{{else if eq .Kind "comment"}}{{$.Tr.T "report_comment"}}{{else if eq .Kind "note"}}{{$.Tr.T "report_note"}}{{else}}{{$.Tr.T "article"}}{{end}}</span>
+      {{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">{{or .Nickname .Title .Slug ($.Tr.T "report_comment")}} ↗</a>{{else}}<span>{{$.Tr.T "report_unavailable"}}</span>{{end}}
+      <time>{{tf .CreatedAt "2006-01-02 15:04"}}</time>
+    </header>
+    <p class="report-text">{{.Reason}}</p>
+    <p class="report-attribution">{{$.Tr.T "report_by"}} · {{if .Reporter}}<a href="/admin/users/{{.ReporterID}}">{{.Reporter}}</a>{{else}}{{$.Tr.T "report_missing_account"}}{{end}}</p>
+    {{if .ResolvedAt}}
+    <div class="report-decision">
+      <strong>{{if eq .Result "handled"}}{{$.Tr.T "report_handled"}}{{else}}{{$.Tr.T "report_dismissed"}}{{end}}</strong>
+      {{$.Tr.T "report_processed_by"}} · {{or .Moderator ($.Tr.T "report_missing_account")}} · {{tf .ResolvedAt "2006-01-02 15:04"}}
+      {{if .Note}}<p class="report-text">{{.Note}}</p>{{end}}
+    </div>
+    {{else}}
+    <details>
+      <summary>{{$.Tr.T "report_review"}}</summary>
+      <form method="post" action="/admin/reports/resolve">
+        <input type="hidden" name="id" value="{{.ID}}">
+        <input type="hidden" name="page" value="{{$.Data.navigation.Page}}">
+        <label>{{$.Tr.T "report_internal"}}<textarea class="form-control" rows="2" name="note" maxlength="1000"></textarea></label>
+        <button class="admin-button primary" name="result" value="handled">{{$.Tr.T "resolve_report"}}</button>
+        <button class="admin-button" name="result" value="dismissed">{{$.Tr.T "report_dismissed"}}</button>
+      </form>
+    </details>
+    {{end}}
+  </article>
+  {{else}}<div class="wf-card report-record">{{.Tr.T "report_empty"}}</div>{{end}}
+  {{template "admin/pagination" (dict "nav" .Data.navigation "tr" .Tr)}}
+</div>
+{{template "admin/footer" .}}
+{{end}}

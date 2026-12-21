@@ -102,13 +102,9 @@ func comments(writer http.ResponseWriter, httpRequest *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var reports []model.ArticleAction
-	if err := solitudes.System.DB.Preload("Article").Where("kind='report'").Order("created_at,id").Limit(30).Find(&reports).Error; err != nil {
-		return err
-	}
 	return renderPage(writer, httpRequest, http.StatusOK, "admin/comments", injectSiteData(writer, httpRequest, viewData{
-		"title":   tr.T("site_comments"),
-		"reports": reports, "comments": cs,
+		"title":             tr.T("site_comments"),
+		"comments":          cs,
 		"page":              pg,
 		"navigation":        paginatorNavigation(writer, httpRequest, "page", pg, ""),
 		"status":            status,
@@ -317,7 +313,7 @@ func removeCommentUnderLock(cm model.Comment, work *outgoingWork, blankEdit *pub
 		// Locked after its article (see the lock order): locked first, a
 		// remote deletion and a member answering the comment, or a
 		// moderator hiding it, each waited for the other.
-		current, err := lockComment(tx, id, "reply_to", "is_spam", "held_while_closed", "remote_updated_at")
+		current, err := lockComment(tx, id, "reply_to", "is_spam", "held_while_closed", "remote_updated_at", "private")
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil
@@ -343,15 +339,29 @@ func removeCommentUnderLock(cm model.Comment, work *outgoingWork, blankEdit *pub
 		cm.ArticleID, cm.ReplyTo, cm.IsSpam, cm.HeldWhileClosed = current.ArticleID, current.ReplyTo, current.IsSpam, current.HeldWhileClosed
 		if cm.ArticleID != nil {
 			articleID = *cm.ArticleID
+			// Children are promoted on deletion and retain their own Note IDs.
+			if cm.Source == "" && !cm.Private && work != nil {
+				if err := withdrawCommentInteractions(tx, work, tx.Model(&model.Comment{}).Where("comments.id=?", cm.ID)); err != nil {
+					return err
+				}
+			}
 		}
 		var promotedVisibleChildren int64
-		if cm.ReplyTo == nil {
+		if cm.ReplyTo == nil || current.IsSpam {
 			// A held reply is not counted until comments open again.
 			if err := tx.Model(&model.Comment{}).
 				Where("reply_to = ? AND is_spam = ? AND held_while_closed = ?", id, false, false).
 				Count(&promotedVisibleChildren).Error; err != nil {
 				return fmt.Errorf("failed to count promoted child comments: %w", err)
 			}
+		}
+
+		// Removing a hidden parent can expose a previously hidden branch.
+		if promotedVisibleChildren > 0 {
+			current.IsSpam = false
+		}
+		if err := refreshArticleWebmentions(tx, nil, &current); err != nil {
+			return err
 		}
 
 		// Validate the original tree and advance generations before reparenting.
@@ -492,7 +502,7 @@ func setCommentSpamOnce(cm model.Comment, spam bool, referer string, record mode
 		// comment it answered was removed is a root comment by then, and
 		// hiding it left it in the article's count. Its spam state is read
 		// here too: the caller's copy said whether there was anything to do.
-		current, err := lockComment(tx, cm.ID, "reply_to", "is_spam", "held_while_closed")
+		current, err := lockComment(tx, cm.ID, "reply_to", "is_spam", "held_while_closed", "private", "webmention_id")
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil
@@ -509,6 +519,17 @@ func setCommentSpamOnce(cm model.Comment, spam bool, referer string, record mode
 		}
 		if result.RowsAffected == 0 {
 			return nil
+		}
+		// On hide use the previously visible comment, on approval the
+		// newly visible one. A hidden ancestor suppresses both.
+		current.IsSpam = false
+		if err := refreshArticleWebmentions(tx, nil, &current); err != nil {
+			return err
+		}
+		if !spam && current.WebmentionID != nil {
+			work.notify(func(tx *gorm.DB) error {
+				return syncWebmentionReplies(tx, "comments.id=?", current.ID, true)
+			})
 		}
 		changed = true
 		switch {
@@ -682,6 +703,15 @@ func prepareModeratedReplies(work *outgoingWork, root *model.Comment, spam, dele
 			if current[i].ID != replies[i].ID || commentFingerprint(&current[i]) != commentFingerprint(&replies[i]) || current[i].Content != replies[i].Content {
 				return errChangedMeanwhile
 			}
+		}
+		if spam && root.ArticleID != nil {
+			// A hidden parent withdraws every visible descendant. Restoring the
+			// branch assigns fresh IDs and must never revive previous consents.
+			ids := []string{root.ID}
+			for i := range current {
+				ids = append(ids, current[i].ID)
+			}
+			return withdrawCommentInteractions(tx, work, tx.Model(&model.Comment{}).Where("comments.id IN ?", ids))
 		}
 		if len(renew) > 0 {
 			return tx.Model(&model.Comment{}).Where("id IN ?", renew).UpdateColumn("federation_generation", gorm.Expr("federation_generation+1")).Error

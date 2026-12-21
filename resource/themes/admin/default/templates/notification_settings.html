@@ -1,0 +1,44 @@
+{{define "admin/notification_settings"}}
+{{template "admin/header" .}}
+<div id="main-content" class="account-center notice-settings">
+  <header class="account-heading"><h1 class="page-title">{{.Tr.T "notification_settings"}}</h1></header>
+  <p class="notice-help">{{.Tr.T "notification_help"}}</p>
+  {{if .Data.saved}}<p role="status">{{.Tr.T "notification_saved"}}</p>{{end}}
+  <section class="notice-destinations" aria-label="{{.Tr.T "notification_channels"}}">
+    <div><h2><i class="fa-regular fa-envelope" aria-hidden="true"></i> {{.Tr.T "notice_mail"}}</h2>
+      <p>{{.Account.Email}}</p>
+      <small>{{if .Data.mail_ready}}{{.Tr.T "notice_verified"}}{{else}}{{.Tr.T "notice_no_mail"}}{{end}}</small>
+    </div>
+    <div><h2><i class="fa-brands fa-telegram" aria-hidden="true"></i> Telegram</h2>
+      {{if .Data.link_error}}<p role="alert">{{.Tr.T "telegram_error"}}</p>{{end}}
+      <form method="post" action="/account/notifications">
+      {{if .Data.bound}}<p>{{.Tr.T "notice_linked"}}</p><button name="action" value="unlink">{{.Tr.T "notice_unlink"}}</button>
+      {{else if .Data.start_url}}<p>{{.Tr.T "notice_start_help"}}</p>
+        <a class="admin-button primary" href="{{.Data.start_url}}" target="_blank" rel="noopener noreferrer">{{.Tr.T "notice_open_bot"}}</a>
+        <a href="/account/notifications">{{.Tr.T "notice_refresh"}}</a>
+        <button name="action" value="unlink">{{.Tr.T "notice_cancel"}}</button>
+      {{else}}
+        {{if .Account.TelegramChatID}}<p>{{.Tr.T "notice_expired"}}</p><button name="action" value="unlink">{{.Tr.T "notice_unlink"}}</button>
+        {{else if .Data.pending_link}}<p>{{.Tr.T "notice_pending"}}</p><button name="action" value="unlink">{{.Tr.T "notice_cancel"}}</button>
+        {{else if .Data.bot_ready}}<p>{{.Tr.T "notice_private"}}</p>
+        {{else}}<p>{{.Tr.T "notice_no_bot"}}</p>{{end}}
+        {{if .Data.bot_ready}}<button name="action" value="link">{{.Tr.T "notice_link"}}</button>{{end}}
+      {{end}}
+      </form>
+    </div>
+  </section>
+  <form method="post" action="/account/notifications">
+    <table class="notice-events">
+      <thead><tr><th scope="col">{{.Tr.T "notice_event"}}</th><th scope="col">{{.Tr.T "notice_mail"}}</th><th scope="col">Telegram</th></tr></thead>
+      <tbody>{{range .Data.options}}
+        <tr><th scope="row">{{.Label}}</th>
+          <td><label><input type="checkbox" name="channels" value="email:{{.Kind}}" aria-label="{{.Label}} · {{$.Tr.T "notice_mail"}}" {{if .Email}}checked{{end}}></label></td>
+          <td><label><input type="checkbox" name="channels" value="telegram:{{.Kind}}" aria-label="{{.Label}} · Telegram" {{if .Telegram}}checked{{end}}></label></td>
+        </tr>
+      {{end}}</tbody>
+    </table>
+    <div class="notice-save"><button name="action" value="save">{{.Tr.T "save_changes"}}</button><small>{{.Tr.T "notice_security"}}</small></div>
+  </form>
+</div>
+{{template "admin/footer" .}}
+{{end}}

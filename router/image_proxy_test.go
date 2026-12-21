@@ -118,6 +118,35 @@ func TestImageProxyFetchesThroughTheProxyAndCaches(t *testing.T) {
 	}
 }
 
+func TestImageProxyConcurrentReadersShareOneFetch(t *testing.T) {
+	host, hits := imageHost(t)
+	app := imageProxyApp(t)
+	egresstest.Use(t, nil, nil)
+	path := proxiedImageURL(host.URL + "/cat.png")
+	want := pngBytes(t)
+	start := make(chan struct{})
+	results := make(chan *httptest.ResponseRecorder, 24)
+	for range cap(results) {
+		go func() {
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodGet, path, nil)
+			<-start
+			app.ServeHTTP(w, r)
+			results <- w
+		}()
+	}
+	close(start)
+	for range cap(results) {
+		w := <-results
+		if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), want) {
+			t.Errorf("concurrent response: status %d, bytes %d", w.Code, w.Body.Len())
+		}
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("one image was requested %d times", hits.Load())
+	}
+}
+
 // Only signed addresses are fetched: the proxy is not open to anyone.
 func TestImageProxyRefusesUnsignedAddresses(t *testing.T) {
 	host, hits := imageHost(t)
@@ -832,5 +861,70 @@ func TestImageProxyColdFailureCooldown(t *testing.T) {
 				t.Errorf("stale failure %+v, %v", fresh, err)
 			}
 		})
+	}
+}
+
+func TestImageCacheSharesBytesWithIndependentLifetimes(t *testing.T) {
+	imageProxyApp(t)
+	data := pngBytes(t)
+	var entries []*imageCacheEntry
+	for _, address := range []string{"https://example.test/a.png", "https://cdn.test/alias.png", "https://other.test/image.png"} {
+		entries = append(entries, &imageCacheEntry{Name: imageCacheName(address), URL: address})
+	}
+	outcomes := make(chan error, len(entries))
+	for _, entry := range entries {
+		go func() { outcomes <- storeFetchedImage(entry, "image/png", data) }()
+	}
+	for range entries {
+		if err := <-outcomes; err != nil {
+			t.Fatal(err)
+		}
+	}
+	info := func(e *imageCacheEntry) os.FileInfo {
+		t.Helper()
+		st, err := os.Stat(imageDataPath(e.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	want := int64(len(data))
+	for _, entry := range entries {
+		if !os.SameFile(info(entries[0]), info(entry)) {
+			t.Error("same image stored multiple times")
+		}
+		meta, err := os.Stat(imageMetaPath(entry.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want += meta.Size()
+	}
+	if items, used, err := listImageCache(); err != nil || len(items) != 3 || used != want {
+		t.Errorf("cache %d items, %d bytes, want 3 URLs sharing %d bytes: %v", len(items), used, want, err)
+	}
+	if err := removeImageCacheEntry(entries[0].Name, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := storeFetchedImage(entries[1], "image/png", append(data, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if os.SameFile(info(entries[1]), info(entries[2])) {
+		t.Error("refresh modified an alias")
+	}
+	if body, err := os.ReadFile(imageDataPath(entries[2].Name)); err != nil || !bytes.Equal(body, data) {
+		t.Fatalf("other address lost original data after block/refresh: %v", err)
+	}
+	if err := storeFetchedImage(entries[0], "image/png", data); !errors.Is(err, errImageBlocked) {
+		t.Fatalf("shared data bypassed moderation: %v", err)
+	}
+	// Cleanup must rebuild the index from the remaining, unblocked copy.
+	pruneImageCache()
+	raw := "https://new.example.test/alias.png"
+	alias := &imageCacheEntry{Name: imageCacheName(raw), URL: raw}
+	if err := storeFetchedImage(alias, "image/png", data); err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(info(alias), info(entries[2])) {
+		t.Error("a new alias after cleanup did not reuse the surviving copy")
 	}
 }

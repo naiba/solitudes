@@ -343,36 +343,94 @@ test('edits during a save survive a conflict and a successful close cannot be su
   await expect(close).toBeDisabled();
 });
 
+for (const mode of ['sv', 'ir', 'wysiwyg']) {
+  test(`${mode} spoiler replaces the selection once and leaves replies outside the warning`, async ({ page }) => {
+    await openEditor(page, '/account/note');
+    await page.locator('#statusWarning').fill('Story spoilers');
+    await page.evaluate(() => vditor.setValue('Start\n\nThe ending\n\nCredits'));
+    await page.locator('[data-type=edit-mode]').click();
+    await page.locator(`[data-mode="${mode}"]`).click();
+    if (mode === 'sv') {
+      const source = page.locator('#noteContent textarea.vditor-sv');
+      await expect(source).toBeVisible();
+      await source.evaluate((el: HTMLTextAreaElement) => {
+        el.focus();
+        const start = el.value.indexOf('The ending');
+        el.setSelectionRange(start, start + 'The ending'.length);
+      });
+    } else {
+      const editor = page.locator(`#noteContent .vditor-${mode} [contenteditable=true]`).first();
+      await expect(editor).toBeVisible();
+      await editor.evaluate(el => {
+        el.focus();
+        const range = document.createRange();
+        range.selectNodeContents(el.querySelectorAll('p')[1]!);
+        const selection = window.getSelection()!;
+        selection.removeAllRanges();
+        selection.addRange(range);
+      });
+    }
+    await page.locator('[data-type=spoiler]').click();
+    await expect(page.locator('#accessLevel')).toBeHidden();
+    await expect(page.locator('#accessContent')).toHaveValue('The ending');
+    await page.locator('#insertAccess').click();
+    const md = await page.evaluate(() => vditor.getValue());
+    expect(md.split('The ending')).toHaveLength(2);
+    expect(md).toContain('```spoiler\nThe ending\n```');
+    await page.getByTestId('note-publish-submit').click();
+    const warning = page.locator('article details.content-warning');
+    await expect(warning.locator('#article-body')).toBeHidden();
+    await expect(page.locator('#article-like')).toBeVisible();
+    await expect(page.locator('.remote-object-link')).toHaveCount(1);
+    const remote = page.locator('#article-like .remote-like');
+    const entry = remote.locator('summary');
+    await expect(entry).toBeVisible();
+    await expect(entry).toHaveText(/like or comment on Mastodon/i);
+    await expect.poll(() => entry.locator('svg use').evaluate(icon => (icon as SVGUseElement).getBBox().width)).toBeGreaterThan(0);
+    await entry.click();
+    const address = await remote.locator('code').textContent();
+    expect(address).toBeTruthy();
+    await expect(remote.locator('button')).toHaveAttribute('data-copy-text', address!);
+    await expect(remote.locator('code')).toBeVisible();
+    await entry.click();
+    await expect(page.locator('#article-like a[href="#reply"]')).toHaveCount(0);
+    await expect(page.locator('.article-actions [data-testid=article-share]')).toBeVisible();
+    await expect(page.locator('#reply-list > #reply + #comment-list')).toHaveCount(1);
+    await expect(page.locator('.discussion-heading button[value=mute]')).toBeVisible();
+    await expect(page.locator('button[data-report-kind=note]')).toHaveCount(0);
+    await expect(warning.locator('#article-body')).toBeHidden();
+    await page.locator('#article-like a[href="#webmention-source"]').click();
+    await expect(page.locator('#webmention-source')).toBeFocused();
+    await warning.locator(':scope > summary').click();
+    await expect(warning.locator('#article-body')).toContainText('Start');
+    await expect(warning.locator('.spoiler p')).toBeHidden();
+    await warning.locator('.spoiler > summary').click();
+    await expect(warning.locator('.spoiler p')).toHaveText('The ending');
+  });
+}
+
 test('a plain status excludes a cancelled poll and retains the selected audience and warning', async ({ page }) => {
-  await page.goto('/account/statuses');
-  const editor = page.locator('#compose');
-  const audience = editor.locator('[name=audience]');
-  const warning = editor.locator('[name=cw]');
-  const poll = editor.locator('[aria-controls=statusPoll]');
-  const choices = editor.locator('[name=choices]');
-  await expect(audience).toHaveValue('followers');
-  await expect(warning).toBeHidden();
-  await expect(choices).toBeHidden();
-  await expect(choices).toBeDisabled();
+  await openEditor(page, '/account/note');
+  const audience = page.locator('#statusAudience');
+  await expect(audience).toHaveValue('public');
   await audience.selectOption('unlisted');
-  await expect(editor.locator('#statusAudienceHint span:visible')).toHaveText(/anyone with the link/);
-  await editor.locator('[aria-controls=statusWarning]').click();
-  await warning.fill('Spoilers');
-  await editor.locator('[name=body]').fill('The last scene');
-  await poll.click();
-  await choices.fill('Yes\nNo');
-  await editor.locator('[name=multiple]').check();
-  await editor.locator('[name=poll_duration]').fill('0');
-  await poll.click();
-  await expect(choices).toBeDisabled();
-  await poll.click();
-  await expect(choices).toHaveValue('Yes\nNo');
-  await poll.click();
+  await expect(page.locator('#statusAudienceHint')).toContainText(/anyone with the link/);
+  await expect(page.locator('[data-type=restricted-content]')).toBeHidden();
+  await page.locator('#statusWarning').fill('Spoilers');
+  await page.evaluate(() => vditor.setValue('The last scene'));
+  await page.locator('[data-type=note-poll]').click();
+  const choices = page.locator('.note-poll-options input');
+  await choices.first().fill('Yes');
+  await choices.last().fill('No');
+  await page.locator('#notePollMultiple').selectOption('multiple');
+  await page.locator('#applyNotePoll').click();
+  await page.locator('#removeNotePoll').click();
+  await expect(page.locator('#notePollSummary')).toBeHidden();
   const save = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/following/library'));
-  await editor.locator('button[value=publish_status]').click();
+  await page.getByTestId('note-publish-submit').click();
   const form = new URLSearchParams((await save).postData()!);
   expect(Object.fromEntries(form)).toEqual({
-    action: 'publish_status', audience: 'unlisted', cw: 'Spoilers', body: 'The last scene',
+    action: 'publish_status', format: 'markdown', audience: 'unlisted', cw: 'Spoilers', body: 'The last scene',
   });
   await expect(page).toHaveURL(/\/account\/statuses#statuses$/);
   await page.locator('#statuses details > summary').filter({ hasText: 'Spoilers' }).click();
@@ -381,35 +439,39 @@ test('a plain status excludes a cancelled poll and retains the selected audience
 
 test('library selectors reserve space for the arrow on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 760 });
-  await page.goto('/account');
-  await page.getByTestId('admin-nav-toggle').click();
-  await page.getByTestId('personal-nav-note').click();
-  await page.getByTestId('note-audiences').locator('a[href="/account/statuses"]').click();
-  await page.locator('[aria-controls=statusPoll]').click();
-  for (const selector of ['#statusAudience', '#statusPollUnit', '#quotes select']) {
+  await openEditor(page, '/account/note');
+  for (const selector of ['#statusAudience', '#notePollDuration', '#quotes select']) {
+    if (selector === '#notePollDuration') await page.locator('[data-type=note-poll]').click();
     if (selector === '#quotes select') {
+      await page.locator('#cancelNotePoll').click();
       await page.getByTestId('admin-nav-toggle').click();
       await page.locator('#admin-navigation a[href="/account/interactions"]').click();
     }
     const select = page.locator(selector);
     await expect(select).toBeVisible();
-    const { padding, inset, right } = await select.evaluate(el => ({
-      padding: parseFloat(getComputedStyle(el).paddingInlineEnd),
-      inset: parseFloat(getComputedStyle(el.parentElement!, '::after').insetInlineEnd),
-      right: el.getBoundingClientRect().right,
-    }));
+    const { padding, inset, right } = await select.evaluate(el => {
+      const style = getComputedStyle(el);
+      const background = style.backgroundPositionX.match(/- (\d+)px\)$/);
+      return {
+        padding: parseFloat(style.paddingInlineEnd),
+        inset: background ? Number(background[1]) : parseFloat(getComputedStyle(el.parentElement!, '::after').insetInlineEnd),
+        right: el.getBoundingClientRect().right,
+      };
+    });
     expect(inset).toBeGreaterThanOrEqual(8);
     expect(padding).toBeGreaterThanOrEqual(inset + 12);
     expect(right).toBeLessThanOrEqual(320);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 test('federated post duration controls submit only the chosen unit and closing retains the results', async ({ page }) => {
-  await page.goto('/account/statuses');
-  await page.locator('[aria-controls=statusPoll]').click();
-  const unit = page.locator('#statusPollUnit');
-  const amount = page.locator('#compose [name=poll_duration]');
+  await openEditor(page, '/account/note');
+  await page.locator('#statusAudience').selectOption('followers');
+  await page.evaluate(() => vditor.setValue('A walk tomorrow?'));
+  await page.locator('[data-type=note-poll]').click();
+  const unit = page.locator('#notePollDuration');
+  const amount = page.locator('#notePollLength');
   await expect(unit).toHaveValue('hours');
   await expect(amount).toHaveValue('24');
   for (const [name, min, max] of [['minutes', 5, 43829], ['hours', 1, 730], ['days', 1, 30]] as const) {
@@ -427,11 +489,14 @@ test('federated post duration controls submit only the chosen unit and closing r
     await expect(amount).toBeHidden();
     expect(await amount.evaluate((el: HTMLInputElement) => el.checkValidity())).toBe(true);
   }
-  await page.locator('#compose [name=body]').fill('A walk tomorrow?');
-  await page.locator('#compose [name=choices]').fill('Yes\nNo');
+  const choices = page.locator('.note-poll-options input');
+  await choices.first().fill('Yes');
+  await choices.last().fill('No');
+  await page.locator('#applyNotePoll').click();
   const save = page.waitForRequest(r => r.method() === 'POST');
-  await page.locator('#compose button[value=publish_status]').click();
+  await page.getByTestId('note-publish-submit').click();
   const form = new URLSearchParams((await save).postData()!);
+  expect(form.get('audience')).toBe('followers');
   expect(form.get('poll_unit')).toBe('unlimited');
   expect(form.has('poll_duration')).toBe(false);
   await expect(page).toHaveURL(/\/account\/statuses#statuses$/);
@@ -443,4 +508,200 @@ test('federated post duration controls submit only the chosen unit and closing r
   await expect(page.locator('#statuses')).toContainText('A walk tomorrow?');
   await expect(page.locator('#statuses')).toContainText('Yes · 0');
   await expect(page.locator('#statuses')).toContainText('No · 0');
+});
+
+test('Indie keeps the current section in reach while reading past a poll', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 840 });
+  await openEditor(page);
+  await page.locator('#inputTitle').fill('Walking the coast');
+  await page.locator('#inputSlug').fill('coastal-walk');
+  const paragraph = 'The path follows the coastline. '.repeat(65);
+  const article = [
+    'A winter walk.', '## Departure', paragraph,
+    `[Poll](/read/${process.env.E2E_POLL_EDIT_ID}/poll)`, '### 海边退潮时的近路', paragraph, '#### High tide', '##### Hidden from outline', '## 2. Lighthouse', paragraph,
+  ].join('\n\n');
+  await page.evaluate(text => vditor.setValue(text), article);
+  await page.getByTestId('publish-submit').click();
+  await expect(page).toHaveURL(/\/coastal-walk$/);
+  const toc = page.getByTestId('article-toc');
+  const body = page.locator('#article-body');
+  await expect(body.locator('.note-poll')).toHaveCount(1);
+  const links = toc.getByRole('link');
+  await expect(links).toHaveText(['Departure', '海边退潮时的近路', 'High tide', '2. Lighthouse']);
+  await expect(body.getByRole('heading', { name: 'Hidden from outline' })).toBeVisible();
+  const prose = (await body.boundingBox())!;
+  expect((await toc.boundingBox())!.x).toBeGreaterThan(prose.x + prose.width);
+  expect((await links.nth(1).boundingBox())!.x).toBeGreaterThan((await links.first().boundingBox())!.x);
+  await expect(toc.locator('.toc-number')).toHaveCount(0);
+  const current = toc.locator('[aria-current="location"] .toc-text');
+  const heading = body.getByRole('heading', { name: /海边/ });
+  await heading.evaluate(node => node.scrollIntoView());
+  await expect(current).toHaveText('海边退潮时的近路');
+  await expect(toc).toBeInViewport();
+  await page.setViewportSize({ width: 390, height: 780 });
+  const toggle = toc.locator('summary');
+  await expect(toggle).toBeInViewport();
+  await expect(toc.locator('ol.toc')).toBeHidden();
+  await toggle.click();
+  await expect(links).toHaveCount(4);
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+  await expect(toc.locator('ol.toc')).toBeHidden();
+  await page.keyboard.press('Tab');
+  // Tab can move back to the first heading. Start inside the prose,
+  // past the point where the contents bar sticks to the viewport.
+  await body.locator('h2').first().evaluate(node => node.scrollIntoView());
+  await expect(current).toHaveText('Departure');
+  await page.evaluate(() => window.scrollBy(0, 320));
+  await expect(toggle).not.toBeInViewport();
+  await page.evaluate(() => window.scrollBy(0, -100));
+  await expect(toggle).toBeInViewport();
+  for (const [index, title] of [[3, '2. Lighthouse'], [1, '海边退潮时的近路']] as const) {
+    await toggle.click();
+    await links.nth(index).click();
+    await expect(toc.locator('ol.toc')).toBeHidden();
+    await expect(toggle).toContainText(title);
+    await expect(current).toHaveText(title);
+    const target = body.getByRole('heading', { name: new RegExp(title) });
+    await expect(target).toBeInViewport();
+    expect(decodeURIComponent(new URL(page.url()).hash.slice(1))).toBe(await target.getAttribute('id'));
+    await expect(toggle).toBeInViewport();
+    const bar = (await toggle.boundingBox())!;
+    expect((await target.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  }
+  const interactions = page.locator('#article-like');
+  await interactions.evaluate(node => node.scrollIntoView());
+  const mastodon = interactions.locator('.remote-like');
+  await mastodon.locator('summary').click();
+  const instructions = (await mastodon.locator('.interaction-panel').boundingBox())!;
+  const blogLink = (await interactions.locator('a[href="#webmention-source"]').boundingBox())!;
+  expect(blogLink.y).toBeGreaterThanOrEqual(instructions.y + instructions.height);
+  await expect(toggle).not.toBeInViewport();
+  await page.goto('/survey-1');
+  await expect(toc).toHaveCount(0);
+});
+
+test('answer a verified blog reply on a poll and switch destinations without losing the draft', async ({page}) => {
+  await signIn(page, 'reader');
+  await page.goto('/survey-1');
+  const reply = page.locator('#webmentions .webmention-reply');
+  const parent = await reply.getAttribute('data-webmention-id');
+  const field = page.getByTestId('comment-content');
+  const choice = page.locator('#comment_reply_target');
+  await reply.click();
+  await expect(field).toBeFocused();
+  await expect(choice).toContainText('Tea journal');
+  await expect(page.locator('#webmentions li:not(.h-cite) > #reply')).toBeVisible();
+  await field.fill('Would you like lemon?');
+  const request = page.waitForRequest(r => r.url().endsWith('/api/comment'));
+  await page.getByTestId('comment-submit').click();
+  const sent = (await request).postDataJSON();
+  expect(sent.webmention_id).toBe(parent);
+  expect(sent.reply_to).toBeUndefined();
+  await expect(page).toHaveURL(/\?thread=.*#comment-/);
+  const answer = page.getByTestId('comment-entry').filter({hasText: 'Would you like lemon?'});
+  await field.fill('One more thought');
+  await answer.getByTestId('comment-reply').click();
+  await expect(page.locator('#id_reply_to')).not.toHaveValue('');
+  await expect(page.locator('[data-testid=comment-entry] + #reply')).toBeVisible();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('@Reader One more thought');
+  await reply.click();
+  await expect(page.locator('#id_reply_to')).toHaveValue('');
+  await expect(field).toHaveValue('One more thought');
+  await choice.locator('button').click();
+  await expect(choice).toBeHidden();
+  await expect(page.getByTestId('comment-form')).toHaveCount(1);
+  await expect(page.locator('#reply-list > #reply + #comment-list')).toBeVisible();
+  await expect(choice).not.toHaveAttribute('data-webmention-id');
+  await expect(field).toHaveValue('One more thought');
+  await answer.locator('.comment-reply-context a').click();
+  await expect(page.locator('.h-entry .u-in-reply-to')).toHaveAttribute('href', 'https://writer.example/tea');
+  await expect(page.locator('.h-entry .e-content')).toHaveText('Would you like lemon?');
+});
+
+test('readers report a public poll privately and only administrators record a decision', async ({page}) => {
+  await signIn(page, 'reader');
+  await page.goto('/survey-2');
+  const trigger = page.locator('.article-byline button[data-report-kind=note]');
+  const menu = page.locator('#report-menu');
+  const dialog = page.locator('#report-dialog');
+  await trigger.click();
+  await expect(menu).toHaveText('Report this note');
+  await trigger.click();
+  await expect(menu).toBeHidden();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  for (const status of [201, 200]) {
+    await trigger.click();
+    await menu.locator('button').click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Only this site');
+    const reason = dialog.locator('textarea');
+    await expect(reason).toBeFocused();
+    await reason.fill('  ');
+    await dialog.locator('[type=submit]').click();
+    await expect(dialog.locator('[role=alert]')).toBeVisible();
+    await reason.fill(status === 201 ? 'Suspicious outbound link' : 'Duplicate message');
+    const response = page.waitForResponse(r => r.url().endsWith('/api/reports'));
+    await dialog.locator('[type=submit]').click();
+    expect((await response).status()).toBe(status);
+    await expect(dialog.locator('[role=status]')).toContainText(status === 201 ? 'Report sent' : 'still awaiting review');
+    await dialog.locator('[data-confirmation] button').click();
+    await expect(trigger).toBeFocused();
+  }
+  await signIn(page, 'author');
+  await page.goto('/admin/reports');
+  const record = page.locator('[data-report-record=note]');
+  await expect(record).toHaveCount(1);
+  await expect(record).toContainText('Suspicious outbound link');
+  await expect(record.locator('header a')).toHaveAttribute('href', '/survey-2');
+  await expect(record).not.toContainText('Duplicate message');
+  await record.locator('summary').click();
+  await record.locator('textarea').fill('Checked the destination');
+  await record.locator('button[value=handled]').click();
+  await expect(record).toHaveCount(0);
+  await page.locator('a[href="?status=resolved"]').click();
+  await expect(record.locator('.report-decision')).toContainText('Checked the destination');
+  await page.goto('/survey-2');
+  await expect(page.locator('body')).not.toContainText('Suspicious outbound link');
+  await expect(page.locator('body')).not.toContainText('Checked the destination');
+});
+
+test('save a comment privately, undo a boost and quote the comment in a public note', async ({page}) => {
+  await signIn(page, 'reader');
+  await page.goto('/survey-3');
+  const entry = page.getByTestId('comment-entry').filter({hasText: 'A comment on the poll'});
+  const actions = entry.locator('.comment-actions');
+  await expect(actions.locator('button[value=announce_comment], details.comment-quote')).toHaveCount(0);
+  await actions.locator('button[value=save_comment]').click();
+  await expect(actions.locator('button[value=unsave_comment]')).toHaveAttribute('aria-pressed', 'true');
+  const target = new URL(page.url());
+  await page.goto('/following/saved');
+  const saved = page.getByTestId('saved-comment');
+  await expect(saved.locator('a')).toHaveAttribute('href', target.pathname + target.search + target.hash);
+  await saved.locator('button[value=unsave_comment]').click();
+  await expect(page).toHaveURL(/\/following\/saved$/);
+  await expect(saved).toHaveCount(0);
+  await signIn(page, 'author');
+  await page.goto(target.href);
+  await actions.locator('button[value=announce_comment]').click();
+  await expect(actions.getByTestId('comment-share-count')).toHaveText('1');
+  await actions.locator('button[value=unannounce_comment]').click();
+  await expect(actions.locator('button[value=announce_comment]')).toHaveAttribute('aria-pressed','false');
+  await actions.locator('.comment-quote summary').click();
+  const compose = actions.locator('.comment-quote textarea');
+  await compose.fill('Here is my public response');
+  const reply = actions.getByTestId('comment-reply');
+  expect((await compose.boundingBox())!.y).toBeGreaterThan((await reply.boundingBox())!.y);
+  await actions.locator('button[value=quote_comment]').click();
+  await expect(page.locator('#article-body')).toContainText('Here is my public response');
+  await expect(page.locator('.quoted-post')).toContainText('A comment on the poll');
+  await expect(page.locator('.quoted-post a').last()).toHaveAttribute('href', target.pathname + target.search + target.hash);
+  await page.goto(target.href);
+  await expect(actions.getByTestId('comment-quote-count')).toHaveText('1');
 });

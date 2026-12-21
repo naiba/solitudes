@@ -114,7 +114,7 @@ func remoteReadClient(ctx context.Context) *http.Client {
 	return &c
 }
 
-// A reader actor can sign public article replies and vote. It never
+// A reader actor can sign public replies, consent to quotes and vote. It never
 // grants publishing, follow, messaging or timeline permissions.
 func hasActorIdentity(a *model.Account) bool {
 	return accountFederates(a) || a != nil && a.Role == model.RoleUser && a.ReaderIdentity && a.EmailVerifiedAt != nil && a.DisabledAt == nil && derefOrEmpty(a.Username) != ""
@@ -1071,6 +1071,11 @@ func commentObject(comment *model.Comment, article *model.Article) (map[string]a
 		"to":           []string{activitypub.PublicAudience},
 		"cc":           cc,
 	}
+	policy := *comment.Account
+	if article.DisableComment || !hasActorIdentity(&policy) {
+		policy.QuotePolicy = "none"
+	}
+	articleQuotePolicy(object, policy)
 	if replyMention != nil && replyMention.handle != "" {
 		object["tag"] = []any{replyMention.tag()}
 	}
@@ -1122,7 +1127,7 @@ func fediverseComment(writer http.ResponseWriter, httpRequest *http.Request) err
 	if err := addCommentCollections(solitudes.System.DB.WithContext(httpRequest.Context()), comment, article, object); err != nil {
 		return outboxUnavailable(writer)
 	}
-	return writeActivityJSON(writer, http.StatusOK, withContext(object))
+	return writeActivityJSON(writer, http.StatusOK, withQuoteContext(object))
 }
 
 // publishedNow reports whether a local object a queued Create or Update

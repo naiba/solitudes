@@ -5,9 +5,12 @@
 {{$comments := .Queries.Comments .article.ID 5}}
 {{/* Fediverse replies carry their own label; they used to read as guests. */}}
     <div class="note-entry" data-testid="note-entry" data-note-slug="{{.article.Slug}}">
-        <div class="note-card" data-testid="note-bubble"><div class="note-content app-prose" data-testid="note-content" data-author-markdown>{{if .article.IsBook}}<i class="fa-solid fa-book"></i> {{end}}{{if not .article.Public}}<i class="fa-solid fa-shield-dog"></i> {{end}}{{(md .article.ID .article.Content)|mentionLinks .article.MentionProfiles|localEmojiHTML}}</div>
+        <div class="note-card" data-testid="note-bubble">
+        {{with .article.ContentWarning}}<details class="content-warning"><summary>{{.}}</summary>{{end}}
+        <div class="note-content app-prose" data-testid="note-content" data-author-markdown>{{if .article.IsBook}}<i class="fa-solid fa-book"></i> {{end}}{{if not .article.Public}}<i class="fa-solid fa-shield-dog"></i> {{end}}{{(noteHTML .article (.tr.T "spoiler_reveal"))|mentionLinks .article.MentionProfiles|localEmojiHTML}}</div>
         {{template "site/note_poll" .}}
         {{if and .article.Quote .article.Public}}{{template "site/quoted_post" (dict "quote" .article.OutgoingQuote "Queries" .Queries "tr" .tr)}}{{end}}
+        {{if .article.ContentWarning}}</details>{{end}}
         {{if $comments}}
         <ul class="note-comments-preview" role="list" data-testid="note-comments">
             {{range $comments}}
@@ -40,7 +43,7 @@
 {{define "site/article_list_byline"}}
 <div class="article-card-meta{{if .article.IsShortPost}} note-byline{{end}}"{{if .article.IsShortPost}} data-testid="note-byline"{{end}}>
     {{if .article.Author.Nickname}}{{if .article.Author.ID}}<a href="{{profilePath .article.Author}}" rel="author" data-testid="article-author-link">{{if .article.IsShortPost}}<img class="note-author-avatar" src="{{generatedAvatarURL .article.Author.ID}}" alt="" width="22" height="22" loading="lazy">{{end}}{{.article.Author.Nickname}}</a>{{else}}<span>{{.article.Author.Nickname}}</span>{{end}}{{if not .article.IsShortPost}}<span aria-hidden="true">·</span>{{end}}{{end}}<time datetime="{{iso8601 .article.CreatedAt}}">{{tf .article.CreatedAt (.tr.T "date_format")}}</time>
-    {{if .article.IsShortPost}}<span class="note-inline-actions">{{with .article.InteractionTotals}}<a class="note-interaction-link" href="/{{pathEscape $.article.Slug}}#article-like" title="{{$.tr.T "article_interactions"}}"><span aria-hidden="true">☆</span> {{.Likes}} · <span aria-hidden="true">↻</span> {{.Shares}}</a>{{end}}{{if .article.ReadNum}}<span aria-label="{{.tr.T "views"}}"><i class="fa-regular fa-eye" aria-hidden="true"></i> {{.article.ReadNum}}</span>{{end}}{{if .article.CommentNum}}<span aria-label="{{.tr.T "comments"}}"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> {{.article.CommentNum}}</span>{{end}}<a href="https://{{.Conf.Site.Domain}}/notes/">{{.tr.T "notes"}}</a><a href="https://{{.Conf.Site.Domain}}/{{pathEscape .article.Slug}}" data-testid="note-reply-link">{{.tr.T "note_comment_action"}} →</a></span>{{end}}
+    {{if .article.IsShortPost}}<span class="note-inline-actions">{{with .article.InteractionTotals}}<a class="note-interaction-link" href="/{{pathEscape $.article.Slug}}#article-like" title="{{$.tr.T "article_interactions"}}"><span aria-hidden="true">☆</span> {{.Likes}} · <span aria-hidden="true">↻</span> {{.Shares}}</a>{{end}}{{if .article.ReadNum}}<span aria-label="{{.tr.T "views"}}"><i class="fa-regular fa-eye" aria-hidden="true"></i> {{.article.ReadNum}}</span>{{end}}{{if .article.CommentNum}}<span aria-label="{{.tr.T "comments"}}"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> {{.article.CommentNum}}</span>{{end}}<a href="https://{{.Conf.Site.Domain}}/notes/">{{.tr.T "notes"}}</a><a href="https://{{.Conf.Site.Domain}}/{{pathEscape .article.Slug}}" data-testid="note-reply-link">{{.tr.T "note_comment_action"}} →</a>{{template "site/report_post" (dict "post" .article "viewer" .viewer "tr" .tr)}}</span>{{end}}
     {{if and (not .article.IsShortPost) .article.ReadNum}}<small class="article-card-stats"><i class="fa-regular fa-eye" aria-hidden="true"></i> {{.article.ReadNum}}{{if .article.CommentNum}} · <i class="fa-regular fa-comment-dots" aria-hidden="true"></i> {{.article.CommentNum}}{{end}}</small>{{end}}
 </div>
 {{end}}

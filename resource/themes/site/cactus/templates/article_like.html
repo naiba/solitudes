@@ -1,68 +1,98 @@
+{{define "site/action_icon"}}<svg class="action-icon" width="20" height="20" aria-hidden="true"><use href="/static/site/shared/article-icons.svg?v=notifications#{{.}}"></use></svg>{{end}}
 {{define "site/interaction_target"}}
   <input type="hidden" name="id" value="{{.ID}}">
   <input type="hidden" name="generation" value="{{.FederationGeneration}}">
 {{end}}
 {{define "site/article_like"}}
 {{with .Data.likes}}
-<div id="article-like" class="article-like">
-  {{if or .Liked (not $.Data.article.DisableComment)}}
-    {{if $.Account}}
-      <form method="post" action="/api/article-like">
-        <input type="hidden" name="id" value="{{$.Data.article.ID}}">
-        <input type="hidden" name="generation" value="{{$.Data.article.FederationGeneration}}">
-        <button type="submit" name="action" value="{{if .Liked}}unlike{{else}}like{{end}}" aria-pressed="{{.Liked}}"><span aria-hidden="true">{{if .Liked}}★{{else}}☆{{end}}</span> {{if .Liked}}{{$.Tr.T "article_unlike"}}{{else}}{{$.Tr.T "article_like"}}{{end}}</button>
-      </form>
-    {{else}}
-      <a href="/login?return_to={{printf "/%s#article-like" (pathEscape $.Data.article.Slug)}}">{{$.Tr.T "article_like_login"}}</a>
+<div id="article-like" class="article-like" role="group" aria-label="{{$.Tr.T "article_interactions"}}">
+  <div class="article-actions">
+    {{if and $.Account (or .Liked (not $.Data.article.DisableComment))}}
+    <form method="post" action="/api/article-like">
+      {{template "site/interaction_target" $.Data.article}}
+      <button type="submit" name="action" value="{{if .Liked}}unlike{{else}}like{{end}}" aria-pressed="{{.Liked}}">
+        <span>{{template "site/action_icon" "like"}}{{if .Total}}<strong data-testid="article-like-count">{{.Total}}</strong>{{end}}</span>
+        {{if .Liked}}{{$.Tr.T "article_unlike"}}{{else}}{{$.Tr.T "article_like"}}{{end}}
+      </button>
+    </form>
+    {{else if and (not $.Account) (not $.Data.article.DisableComment)}}
+    <a href="/login?return_to={{printf "/%s#article-like" (pathEscape $.Data.article.Slug)}}">
+      <span>{{template "site/action_icon" "like"}}{{if .Total}}<strong data-testid="article-like-count">{{.Total}}</strong>{{end}}</span>
+      {{$.Tr.T "article_like_login"}}
+    </a>
+    {{else if .Total}}
+    <span><strong data-testid="article-like-count">{{.Total}}</strong> {{if eq .Total 1}}{{$.Tr.T "article_like_one"}}{{else}}{{$.Tr.T "article_like_total"}}{{end}}</span>
     {{end}}
-  {{end}}
-  <span><strong data-testid="article-like-count">{{.Total}}</strong> {{if eq .Total 1}}{{$.Tr.T "article_like_one"}}{{else}}{{$.Tr.T "article_like_total"}}{{end}}</span>
-  {{if $.Account}}
-  <form method="post" action="/api/article-interaction" class="article-buttons">
-    {{template "site/interaction_target" $.Data.article}}
-    <button name="action" value="{{if .Saved}}unsave{{else}}save{{end}}" aria-pressed="{{.Saved}}">{{if .Saved}}{{$.Tr.T "article_unsave"}}{{else}}{{$.Tr.T "article_save"}}{{end}}</button>
-    {{if .CanAnnounce}}<button name="action" value="{{if .Announced}}unannounce{{else}}announce{{end}}" aria-pressed="{{.Announced}}">{{if .Announced}}{{$.Tr.T "article_unannounce"}}{{else}}{{$.Tr.T "article_announce"}}{{end}}</button>{{end}}
-  </form>
-  {{if .QuoteMode}}
-  <details>
-    <summary>{{$.Tr.T "article_quote"}}</summary>
-    <form method="post" action="/api/article-interaction">
+    {{if $.Account}}
+    <form method="post" action="/api/article-interaction" class="article-buttons">
       {{template "site/interaction_target" $.Data.article}}
-      {{if eq .QuoteMode "manual"}}<p>{{$.Tr.T "article_quote_manual"}}</p>{{end}}
-      <label>{{$.Tr.T "article_quote_body"}}<textarea name="body" rows="3" required maxlength="5000"></textarea></label>
-      <button name="action" value="quote">{{$.Tr.T "article_publish_quote"}}</button>
+      <button name="action" value="{{if .Saved}}unsave{{else}}save{{end}}" aria-pressed="{{.Saved}}">
+        {{template "site/action_icon" "save"}}{{if .Saved}}{{$.Tr.T "article_unsave"}}{{else}}{{$.Tr.T "article_save"}}{{end}}
+      </button>
+      {{if .CanAnnounce}}
+      <button name="action" value="{{if .Announced}}unannounce{{else}}announce{{end}}" aria-pressed="{{.Announced}}">
+        <span>{{template "site/action_icon" "repost"}}{{if .Shares}}<strong data-testid="article-share-count">{{.Shares}}</strong>{{end}}</span>
+        {{if .Announced}}{{$.Tr.T "article_unannounce"}}{{else}}{{$.Tr.T "article_announce"}}{{end}}
+      </button>
+      {{end}}
     </form>
-  </details>
-  {{end}}
-  <details>
-    <summary>{{$.Tr.T "article_more"}}</summary>
-    <form method="post" action="/api/article-interaction">
-      {{template "site/interaction_target" $.Data.article}}
-      <button name="action" value="{{if .Muted}}unmute{{else}}mute{{end}}" aria-pressed="{{.Muted}}">{{if .Muted}}{{$.Tr.T "article_unmute"}}{{else}}{{$.Tr.T "article_mute"}}{{end}}</button>
-    </form>
-    {{if .Reported}}<p>{{$.Tr.T "article_reported"}}</p>{{else}}
-    <form method="post" action="/api/article-interaction">
-      {{template "site/interaction_target" $.Data.article}}
-      <label>{{$.Tr.T "article_reason"}}<textarea name="reason" rows="2" required maxlength="1000"></textarea></label>
-      <button name="action" value="report">{{$.Tr.T "article_report"}}</button>
-    </form>{{end}}
-  </details>
-  {{end}}
-  <details class="article-interactions" {{if gt .Page 1}}open{{end}}>
-    <summary aria-label="{{$.Tr.T "article_interactions"}}"><strong data-testid="article-share-count">{{.Shares}}</strong> {{$.Tr.T "article_shares"}} · <strong data-testid="article-quote-count">{{.QuoteCount}}</strong> {{$.Tr.T "article_quotes"}}</summary>
-    <p>{{$.Tr.T "liked_by"}} · {{.Total}} {{range .LikedBy}}<a href="{{.Link}}" rel="nofollow ugc">{{.Label}}</a> {{end}}</p>
-    <p>{{$.Tr.T "reposted_by"}} · {{.Shares}} {{range .SharedBy}}<a href="{{.Link}}" rel="nofollow ugc">{{.Label}}</a> {{end}}</p>
-    {{range .Quotes}}<p><a href="{{.Link}}" rel="nofollow ugc">{{.Label}}</a></p>{{end}}
-    {{if .Previous}}<a href="?interactions_page={{.Previous}}#article-like">{{$.Tr.T "previous_page"}}</a>{{end}}
-    {{if .Next}}<a href="?interactions_page={{.Next}}#article-like">{{$.Tr.T "next_page"}}</a>{{end}}
-  </details>
-  {{with .ObjectURL}}
-    <details>
-      <summary>{{$.Tr.T "article_like_remote"}}</summary>
-      <p>{{$.Tr.T "article_like_search"}}</p>
-      <code dir="ltr">{{.}}</code>
+    {{if .QuoteMode}}
+    <details class="article-quote">
+      <summary><span>{{template "site/action_icon" "quote"}}{{if .QuoteCount}}<strong data-testid="article-quote-count">{{.QuoteCount}}</strong>{{end}}</span>{{$.Tr.T "article_quote"}}</summary>
+      <form method="post" action="/api/article-interaction" class="interaction-panel">
+        {{template "site/interaction_target" $.Data.article}}
+        {{if eq .QuoteMode "manual"}}<p>{{$.Tr.T "article_quote_manual"}}</p>{{end}}
+        <label>{{$.Tr.T "article_quote_body"}}<textarea name="body" rows="3" required maxlength="5000"></textarea></label>
+        <button name="action" value="quote">{{$.Tr.T "article_publish_quote"}}</button>
+      </form>
     </details>
-  {{end}}
+    {{end}}
+    {{end}}
+    {{template "site/share_button" $}}
+  </div>
+  {{/* Liking and replying use the same post URL. Give guests and members
+       one place to copy it, outside the local comment form. */}}
+  <div class="article-links">
+    {{if .ObjectURL}}
+    <details class="remote-like">
+      <summary>{{template "site/action_icon" "globe"}}{{$.Tr.T "article_like_remote"}}</summary>
+      <div class="interaction-panel">
+        <p>{{$.Tr.T "article_like_search"}}</p>
+        <div class="remote-object-link">
+          <code dir="ltr">{{.ObjectURL}}</code>
+          <button type="button" data-copy-text="{{.ObjectURL}}" data-copy-failed-label="{{$.Tr.T "copy_link_hint"}}" data-copied-label="{{$.Tr.T "copied"}}" aria-live="polite">{{$.Tr.T "reading_copy"}}</button>
+        </div>
+      </div>
+    </details>
+    {{end}}
+    {{if $.Data.webmention_form}}
+    <a href="#webmention-source">{{template "site/action_icon" "link"}}{{$.Tr.T "article_blog_reply"}}</a>
+    {{end}}
+    {{if or .Total .Shares .QuoteCount}}
+    <details class="article-interactions" {{if gt .Page 1}}open{{end}}>
+      <summary>{{$.Tr.T "article_interactions"}}{{if and .Shares (not .CanAnnounce)}} · <strong data-testid="article-share-count">{{.Shares}}</strong> {{$.Tr.T "article_shares"}}{{end}}{{if and .QuoteCount (not .QuoteMode)}} · <strong data-testid="article-quote-count">{{.QuoteCount}}</strong> {{$.Tr.T "article_quotes"}}{{end}}</summary>
+      <div class="interaction-panel">
+        {{if .Total}}<p>{{$.Tr.T "liked_by"}} · {{.Total}} {{range .LikedBy}}<a href="{{.Link}}" rel="nofollow ugc">{{.Label}}</a> {{end}}</p>{{end}}
+        {{if .Shares}}<p>{{$.Tr.T "reposted_by"}} · {{.Shares}} {{range .SharedBy}}<a href="{{.Link}}" rel="nofollow ugc">{{.Label}}</a> {{end}}</p>{{end}}
+        {{range .Quotes}}<p><a href="{{.Link}}" rel="nofollow ugc">{{.Label}}</a></p>{{end}}
+        {{if .Previous}}<a href="?interactions_page={{.Previous}}#article-like">{{$.Tr.T "previous_page"}}</a>{{end}}
+        {{if .Next}}<a href="?interactions_page={{.Next}}#article-like">{{$.Tr.T "next_page"}}</a>{{end}}
+      </div>
+    </details>
+    {{end}}
+  </div>
 </div>
+{{end}}
+{{end}}
+{{define "site/discussion_tools"}}
+{{if and .Account .Data.likes}}
+{{with .Data.likes}}
+<div class="discussion-tools" id="discussion-tools">
+  <form method="post" action="/api/article-interaction">
+    {{template "site/interaction_target" $.Data.article}}
+    <button name="action" value="{{if .Muted}}unmute{{else}}mute{{end}}" aria-pressed="{{.Muted}}">{{if .Muted}}{{template "site/action_icon" "bell-off"}}{{else}}{{template "site/action_icon" "bell"}}{{end}}{{if .Muted}}{{$.Tr.T "article_unmute"}}{{else}}{{$.Tr.T "article_mute"}}{{end}}</button>
+  </form>
+</div>
+{{end}}
 {{end}}
 {{end}}

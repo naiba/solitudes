@@ -253,7 +253,7 @@ func (q *TemplateQueries) QuotedPost(quote model.OutgoingQuote) (*remotePostView
 	if quote.QuoteAuthorization == "" || quote.Rejected {
 		return nil, nil
 	}
-	if strings.HasPrefix(quote.Quote, articleObjectID("")) {
+	if localQuoteReference(quote.Quote) {
 		return localQuotedPost(q.db, quote)
 	}
 	var p model.RemotePost

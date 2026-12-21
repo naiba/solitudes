@@ -496,6 +496,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 	app.Get("/ap/users/{id}/recommendations/{member}", serveEndpoint(requireActivityPub, featureReference))
 	app.Get("/ap/users/{id}/recommendations/{member}/authorization", serveEndpoint(requireActivityPub, featureReference))
 	app.Post("/ap/users/{id}/inbox", serveEndpoint(requireActivityPub, fediverseInbox))
+	app.Post(telegramWebhookPath, serveEndpoint(telegramWebhook))
 	app.Post("/inbox", serveEndpoint(requireActivityPub, fediverseInbox))
 	app.Get("/ap/articles/{id}", serveEndpoint(requireActivityPub, fediverseArticle))
 	app.Get("/ap/articles/{id}/{generation}", serveEndpoint(requireActivityPub, fediverseArticle))
@@ -571,6 +572,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Get("/read/{id}/poll", serveEndpoint(readNotePoll))
 		site.Post("/logout", serveEndpoint(requireAccount, logoutHandler))
 		site.Get("/captcha", serveEndpoint(generateCaptcha))
+		site.Post("/api/reports", serveEndpoint(requireAccount, submitContentReport))
 		site.Post("/api/article-interaction", serveEndpoint(requireAccount, changeArticleInteraction))
 		site.Post("/api/article-like", serveEndpoint(requireAccount, changeArticleLike))
 		site.Post("/api/note-vote", serveEndpoint(requireAccount, voteOnNote))
@@ -593,6 +595,8 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Get("/account/profile", serveEndpoint(requireAccount, accountProfilePage))
 		site.Get("/account/security", serveEndpoint(requireAccount, accountSecurityPage))
 		site.Get(accountStatusesPath, serveEndpoint(requireAccount, accountStatusesPage))
+		site.Get(notificationSettingsPath, serveEndpoint(requireAccount, notificationSettings))
+		site.Post(notificationSettingsPath, serveEndpoint(requireAccount, notificationSettings))
 		site.Get(interactionSettingsPath, serveEndpoint(requireAccount, interactionSettingsPage))
 		site.Post("/account/poll", serveEndpoint(requireAccount, openReaderPoll))
 		site.Post("/account/profile", serveEndpoint(requireAccount, updateAccountProfile))
@@ -661,7 +665,8 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 			admin.Post("/oidc/keys/rotate", serveEndpoint(rotateOIDCKeys))
 			admin.Post("/rebuild-full-text-search", serveEndpoint(rebuildFullTextSearch))
 			admin.Post("/fetch", serveEndpoint(fetch))
-			admin.Post("/comments/reports/resolve", serveEndpoint(resolveArticleReport))
+			admin.Get("/reports", serveEndpoint(contentReports))
+			admin.Post("/reports/resolve", serveEndpoint(resolveContentReport))
 			admin.Get("/comments", serveEndpoint(comments))
 			admin.Get("/webmentions", serveEndpoint(webmentionsPage))
 			admin.Get("/webmentions/outgoing", serveEndpoint(outgoingWebmentionsPage))
@@ -701,6 +706,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 			admin.Delete("/media", serveEndpoint(mediaHandler))
 			admin.Get("/settings", serveEndpoint(settings))
 			admin.Post("/settings", serveEndpoint(settingsHandler))
+			admin.Post("/settings/telegram", serveEndpoint(configureTelegram))
 			admin.Post("/settings/egress-test", serveEndpoint(testEgressProxy))
 			admin.Get("/redirects", serveEndpoint(redirectManagement))
 			admin.Post("/batch/{kind}", serveEndpoint(batchHandler))
@@ -1040,6 +1046,8 @@ func setFuncMap(engine *html.Engine) {
 		"profileLinkLabel":   profileLinkLabel,
 		"articleArchivePath": articleArchivePath,
 		"articleMarkdown":    articleMarkdown,
+		"noteHTML":           noteHTML, "publicationHTML": publicationHTML,
+		"statusHTML":         func(p model.FederatedStatus, label string) string { body, _ := statusHTML(&p, label); return body },
 		"mentionLinks":       mentionLinks,
 		"articleMarkdownURL": articleMarkdownURL,
 		"randomIndices":      randomIndices,
@@ -1094,6 +1102,7 @@ func setFuncMap(engine *html.Engine) {
 		"mdExcerpt":       mdExcerpt,
 		"hasPrefix":       strings.HasPrefix,
 		"tocHeadingCount": tocHeadingCount,
+		"tocThroughDepth": tocThroughDepth,
 		"tocSelfNumbered": tocSelfNumbered,
 		"noteTitle":       noteTitle,
 		"urlencode": func(s string) string {
@@ -1291,6 +1300,18 @@ func injectSiteData(writer http.ResponseWriter, httpRequest *http.Request, data 
 		soli["Personal"] = true
 		soli["PersonalFederated"] = isFederated(account)
 		soli["WorkspaceRoot"] = "/account"
+	}
+	// Count only for the admin navigation. The report list already counted
+	// its filtered queues, and the sidebar must never expose them to editors.
+	if isWorkspacePath(path) && !isPersonalPath(path) && account != nil && account.Role.IsAdmin() {
+		if pending, ok := data["pending_reports"].(int64); ok {
+			soli["PendingReports"] = pending
+		} else if solitudes.System.DB != nil {
+			var count int64
+			if err := solitudes.System.DB.WithContext(httpRequest.Context()).Model(&model.ContentReport{}).Where("resolved_at IS NULL").Count(&count).Error; err == nil {
+				soli["PendingReports"] = count
+			}
+		}
 	}
 	soli["Now"] = time.Now()
 

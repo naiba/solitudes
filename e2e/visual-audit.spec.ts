@@ -332,7 +332,9 @@ test('modern admin workspace visual review', async ({ page }) => {
       ['users', '/admin/users'], ['user', '/admin/users/' + adminID], ['clients', '/admin/oidc/clients'],
       ['client', '/admin/oidc/clients/' + process.env.E2E_OIDC_CLIENT_ID], ['providers', '/admin/auth/providers'], ['audit', '/admin/audit'],
     ]) await capture(page, 'admin', String(width), 'modern-' + name, route);
-    await page.getByTestId('admin-theme-toggle').click();
+    const theme = page.getByTestId('admin-theme-toggle');
+    if (await theme.getAttribute('data-theme-state') === 'auto') await theme.click();
+    if (await theme.getAttribute('data-theme-state') === 'light') await theme.click();
     for (const [name, route] of [['users', '/admin/users'], ['publish', '/account/publish'], ['providers', '/admin/auth/providers']]) {
       await capture(page, 'admin', width + '-dark', 'modern-' + name, route);
     }

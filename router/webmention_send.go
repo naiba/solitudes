@@ -31,7 +31,13 @@ func articleOutboundLinks(article *model.Article) []string {
 	if !article.Public() {
 		return nil
 	}
-	rendered := mdRender(article.GetIndexID(), article.ContentFor(nil, accessNotice))
+	body := article.ContentFor(nil, accessNotice)
+	var rendered string
+	if article.IsShortPost() {
+		rendered, _ = renderNote(article.GetIndexID(), body, "")
+	} else {
+		rendered = mdRender(article.GetIndexID(), body)
+	}
 	document, err := goquery.NewDocumentFromReader(strings.NewReader(rendered))
 	if err != nil {
 		return nil
@@ -224,21 +230,30 @@ func prepareOutgoingWebmentions(source string, articleID, commentID *string, tar
 		}
 	}
 	return func(tx *gorm.DB) error {
-		now := time.Now()
+		rows := make([]model.OutgoingWebmention, 0, len(allowed))
 		for _, target := range allowed {
-			row := model.OutgoingWebmention{ArticleID: articleID, CommentID: commentID, Source: source, Target: target, Status: model.OutgoingWebmentionPending, NextAttemptAt: now}
-			// Queued again, it starts over (see outgoingWebmentionRestart).
-			again := outgoingWebmentionRestart()
-			again["article_id"], again["comment_id"], again["updated_at"] = articleID, commentID, now
-			if err := tx.Clauses(clause.OnConflict{
-				Columns:   []clause.Column{{Name: "source"}, {Name: "target"}},
-				DoUpdates: clause.Assignments(again),
-			}).Create(&row).Error; err != nil {
-				return fmt.Errorf("queue webmention from %s to %s: %w", source, target, err)
-			}
+			rows = append(rows, model.OutgoingWebmention{ArticleID: articleID, CommentID: commentID, Source: source, Target: target})
 		}
-		return nil
+		return storeOutgoingWebmentions(tx, rows)
 	}, nil
+}
+
+// A new notification supersedes any in-flight result without erasing
+// evidence that an earlier attempt reached the recipient.
+func storeOutgoingWebmentions(tx *gorm.DB, rows []model.OutgoingWebmention) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	now := time.Now()
+	for i := range rows {
+		rows[i].Status, rows[i].NextAttemptAt = model.OutgoingWebmentionPending, now
+	}
+	again := outgoingWebmentionRestart()
+	again["article_id"], again["comment_id"], again["updated_at"] = gorm.Expr("excluded.article_id"), gorm.Expr("excluded.comment_id"), now
+	return tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "source"}, {Name: "target"}},
+		DoUpdates: clause.Assignments(again),
+	}).CreateInBatches(rows, 100).Error
 }
 
 var outgoingWebmentionWake = make(chan struct{}, 1)

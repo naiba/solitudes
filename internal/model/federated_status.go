@@ -15,6 +15,7 @@ type FederatedStatus struct {
 	Audience  string
 	Body      string
 	Warning   string
+	Markdown  bool `gorm:"not null;default:false"`
 	Poll
 	OutgoingQuote
 	// Published quotes keep their own audience when permission changes.

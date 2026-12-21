@@ -48,9 +48,41 @@ func MigrateDatabasePolicy(db *gorm.DB) error {
 		if err := tx.Exec(`SET LOCAL lock_timeout = '5s'`).Error; err != nil {
 			return err
 		}
+		// The old array was newest first. Only live posts can be saved.
+		// Preserve order even when two strings represented the same UUID,
+		// and remove the array in this transaction so unsaves stay final.
+		if err := tx.Exec(`DO $saved$ BEGIN
+			IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema=current_schema()
+				AND table_name='accounts' AND column_name='saved_posts') THEN
+				LOCK TABLE accounts IN ACCESS EXCLUSIVE MODE;
+				INSERT INTO saved_remote_posts(account_id,post_id,saved_at)
+					SELECT a.id,p.id,now() - min(s.position) * interval '1 microsecond'
+					FROM accounts a CROSS JOIN LATERAL unnest(a.saved_posts) WITH ORDINALITY AS s(id,position)
+					JOIN remote_posts p ON p.id=s.id::uuid AND p.deleted_at IS NULL
+					GROUP BY a.id,p.id;
+				ALTER TABLE accounts DROP COLUMN saved_posts;
+			END IF;
+		END $saved$`).Error; err != nil {
+			return fmt.Errorf("migrate saved remote posts: %w", err)
+		}
 		for _, item := range []struct{ table, name, definition string }{
 			{"accounts", "accounts_role_valid", "CHECK (role IN ('admin', 'editor', 'user'))"},
 			{"articles", "articles_visibility_valid", "CHECK (visibility IN ('public', 'members', 'editors', 'private'))"},
+			// Sections can themselves be books. Only Article can use this
+			// hierarchy or a page template. NULL must not bypass the check.
+			{"articles", "articles_publication_type_valid", `CHECK (object_type = 'Article' OR
+				(object_type IN ('Note','Question') AND template_id IS NOT DISTINCT FROM 1
+				AND is_book IS NOT TRUE AND book_refer IS NULL))`},
+			// Poll rendering indexes Counts by the position in Choices.
+			// Absent polls have historically used both SQL and JSON null.
+			{"articles", "articles_poll_valid", `CHECK (CASE
+				WHEN object_type <> 'Question' THEN note_poll IS NULL OR note_poll = 'null'::jsonb
+				WHEN jsonb_typeof(note_poll->'Choices')='array' AND jsonb_typeof(note_poll->'Counts')='array'
+				THEN jsonb_array_length(note_poll->'Choices') >= 2
+					AND jsonb_array_length(note_poll->'Choices') = jsonb_array_length(note_poll->'Counts')
+				ELSE false END)`},
+			// A standalone direct message has neither target.
+			{"comments", "comments_single_target", "CHECK (article_id IS NULL OR remote_post_id IS NULL)"},
 			{"article_histories", "history_editor_account", "FOREIGN KEY (editor_id) REFERENCES accounts(id) ON DELETE RESTRICT"},
 			{"article_histories", "history_updated_by_account", "FOREIGN KEY (updated_by_id) REFERENCES accounts(id) ON DELETE RESTRICT"},
 			{"login_sessions", "session_account", "FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE"},

@@ -17,12 +17,20 @@ import (
 
 func quoteStamp(id string) string { return publicBaseURL() + "/ap/quote-authorizations/" + id }
 
-// The policy is a hint for clients. Authorization always requires a separate
-// decision on the exact post and the current generation of the article.
+// Readers cannot set a publishing policy. An automatic identity must never
+// silently opt them into the default automatic approval for authors.
+func effectiveQuotePolicy(author *model.Account) string {
+	if isReaderActor(author) && author.QuotePolicy != "none" {
+		return "manual"
+	}
+	return author.QuotePolicy
+}
+
+// Policy is a hint. Each grant is bound to the exact public object generation.
 func articleQuotePolicy(obj map[string]any, author model.Account) {
 	actor := activitypub.ID(obj["attributedTo"])
 	policy := map[string]any{"automaticApproval": []string{activitypub.PublicAudience}}
-	switch author.QuotePolicy {
+	switch effectiveQuotePolicy(&author) {
 	case "followers":
 		policy["automaticApproval"] = []string{actor + "/followers"}
 	case "manual":
@@ -78,14 +86,14 @@ func receiveQuoteRequest(ctx context.Context, a activitypub.Object, sender *mode
 		return rejectActivity("invalid quote request")
 	}
 	db := solitudes.System.DB
-	article, err := quotedArticle(db, target, false)
+	article, err := readLocalSubject(db, target, false)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if recipient != nil && recipient.ID != article.Author.ID || personalBlock(&article.Author, sender.ID) {
+	if recipient != nil && recipient.ID != article.Author.ID || article.blocks(sender.ID) || article.comment != nil && article.article.DisableComment {
 		return nil
 	}
 	post := a.Embedded("instrument")
@@ -117,21 +125,21 @@ func receiveQuoteRequest(ctx context.Context, a activitypub.Object, sender *mode
 		if err := tx.Clauses(lockForUpdate).Take(&owner, "id=?", grant.AccountID).Error; err != nil {
 			return err
 		}
-		current, err := quotedArticle(tx, target, true)
+		current, err := readLocalSubject(tx, target, true)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if current.Author.ID != owner.ID || personalBlock(&owner, sender.ID) {
+		if current.Author.ID != owner.ID || current.blocks(sender.ID) || current.comment != nil && current.article.DisableComment {
 			return nil
 		}
 		blocks, err := readFediverseBlocks(tx)
 		if err != nil || blocks.actor(sender.ID) {
 			return err
 		}
-		switch owner.QuotePolicy {
+		switch effectiveQuotePolicy(&owner) {
 		case "public":
 			grant.State = "approved"
 		case "followers":
@@ -201,6 +209,19 @@ func queueQuoteDecision(tx *gorm.DB, work *outgoingWork, g *model.QuoteGrant) er
 	return nil
 }
 
+// A former publisher may still own article grants. Only their current,
+// publicly addressable reader replies are manageable with reader rights.
+func ownedQuoteGrants(db *gorm.DB, a *model.Account) *gorm.DB {
+	scope := db.Model(&model.QuoteGrant{}).Where("account_id=?", a.ID)
+	if isReaderActor(a) {
+		targets := publicCommentRows(db).Joins("JOIN articles a ON a.id=comments.article_id").
+			Where("comments.account_id=? AND comments.reader_reply AND comments.source='' AND NOT comments.local_only AND a.visibility='public' AND a.template_id=?", a.ID, solitudes.ArticleTemplateID).
+			Select("?||"+commentObjectSuffix, commentObjectID(""))
+		scope = scope.Where("target IN (?)", targets)
+	}
+	return scope
+}
+
 func decideQuote(a *model.Account, id, action string) error {
 	if action == "quote_policy" {
 		switch id {
@@ -220,7 +241,10 @@ func decideQuote(a *model.Account, id, action string) error {
 			return err
 		}
 		var g model.QuoteGrant
-		err := tx.Take(&g, "id=? AND account_id=?", id, a.ID).Error
+		if !isFederated(&owner) && !isReaderActor(&owner) {
+			return newHTTPError(403)
+		}
+		err := ownedQuoteGrants(tx, &owner).Take(&g, "id=?", id).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return newHTTPError(404)
 		}
@@ -232,14 +256,14 @@ func decideQuote(a *model.Account, id, action string) error {
 		case "quote_revoke":
 			from, to = "approved", "revoked"
 		case "quote_approve":
-			article, err := quotedArticle(tx, g.Target, true)
+			article, err := readLocalSubject(tx, g.Target, true)
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return newHTTPError(409)
 			}
 			if err != nil {
 				return err
 			}
-			if personalBlock(&owner, g.Actor) || article.Author.ID != owner.ID {
+			if article.blocks(g.Actor) || article.Author.ID != owner.ID || article.comment != nil && article.article.DisableComment {
 				return newHTTPError(409)
 			}
 			to = "approved"
@@ -294,11 +318,11 @@ func activeQuoteGrant(db *gorm.DB, id string) (*model.QuoteGrant, error) {
 	if blocks.actor(g.Actor) {
 		return nil, gorm.ErrRecordNotFound
 	}
-	article, err := quotedArticle(db, g.Target, false)
+	article, err := readLocalSubject(db, g.Target, false)
 	if err != nil {
 		return nil, err
 	}
-	if article.Author.ID != g.AccountID || personalBlock(&article.Author, g.Actor) {
+	if article.Author.ID != g.AccountID || article.blocks(g.Actor) {
 		return nil, gorm.ErrRecordNotFound
 	}
 	return &g, nil

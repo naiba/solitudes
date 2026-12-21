@@ -687,8 +687,8 @@ func TestPostgresFollowingAFeedRepliesWithAWebmention(t *testing.T) {
 		t.Fatalf("entry stored as %+v", post)
 	}
 
-	// The reply goes out as a Webmention from the reply page to the entry.
-	status, _, location = site.page(t, http.MethodPost, "/following/posts/"+post.ID+"/reply", "reader-session", url.Values{"content": {"Lovely gardens."}})
+	// Only the entry is the reply target. Links in the reply are not.
+	status, _, location = site.page(t, http.MethodPost, "/following/posts/"+post.ID+"/reply", "reader-session", url.Values{"content": {"Lovely gardens. [More flowers](" + feedServer.URL + "/flowers)"}})
 	if status != http.StatusSeeOther {
 		t.Fatalf("reply: %d", status)
 	}
@@ -697,6 +697,10 @@ func TestPostgresFollowingAFeedRepliesWithAWebmention(t *testing.T) {
 		t.Errorf("query: %v", err)
 	}
 	var mention model.OutgoingWebmention
+	var queued int64
+	if err := site.db.Model(&model.OutgoingWebmention{}).Where("comment_id = ?", reply.ID).Count(&queued).Error; err != nil || queued != 1 {
+		t.Fatalf("expected only the original entry to be notified, got %d jobs: %v", queued, err)
+	}
 	if err := site.db.Take(&mention, "comment_id = ?", reply.ID).Error; err != nil {
 		t.Fatalf("no Webmention queued: %v", err)
 	}

@@ -10,12 +10,20 @@
         </select>
         <label for="accessContent">Markdown</label>
         <textarea id="accessContent" rows="7" data-testid="access-content"></textarea>
-        <p>{{.Tr.T "access_help"}}</p>
+        <p id="accessHelp">{{.Tr.T "access_help"}}</p>
+        <p id="spoilerHelp" hidden>{{.Tr.T "spoiler_help"}}</p>
         <div class="access-dialog-actions">
             <button value="cancel" class="admin-button">{{.Tr.T "cancel"}}</button>
             <button type="button" id="insertAccess" data-testid="access-insert" class="admin-button primary">{{.Tr.T "access_insert"}}</button>
         </div>
     </form>
 </dialog>
-<script src="/static/admin/default/access-editor.js?v2026101001"></script>
+<script src="/static/admin/default/access-editor.js?v=spoiler"></script>
+{{end}}
+
+{{define "admin/note_warning"}}
+<div class="note-warning">
+    <label for="statusWarning">{{.Tr.T "status_add_warning"}}</label>
+    <input id="statusWarning" name="cw" type="text" maxlength="300" placeholder="{{.Tr.T "status_warning"}}" value="{{with .Data.article}}{{.ContentWarning}}{{end}}">
+</div>
 {{end}}

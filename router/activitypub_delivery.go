@@ -340,7 +340,7 @@ func federateArticle(article *model.Article, kind string) error {
 // Mastodon delivers the post and its edits to the quoted author independently
 // of the consent request. This is a silent recipient, not a visible @mention.
 func quotedRecipient(a *model.Article) string {
-	if strings.HasPrefix(a.Quote, articleObjectID("")) || a.Quote == "" || a.Rejected || personalBlock(&a.Author, a.QuoteAuthor) {
+	if localQuoteReference(a.Quote) || a.Quote == "" || a.Rejected || personalBlock(&a.Author, a.QuoteAuthor) {
 		return ""
 	}
 	return a.QuoteAuthor
@@ -686,7 +686,7 @@ func commentActivityOf(comment *model.Comment, article *model.Article, kind stri
 	}
 	activity := map[string]any{"@context": "https://www.w3.org/ns/activitystreams", "id": newActivityID(comment.Account.ID),
 		"type": kind, "actor": actorID(comment.Account.ID), "to": object["to"], "cc": object["cc"], "object": object}
-	if object["tag"] != nil && kind != "Delete" {
+	if (object["tag"] != nil || object["interactionPolicy"] != nil) && kind != "Delete" {
 		withQuoteContext(activity)
 	}
 	if kind == "Delete" {
@@ -1153,6 +1153,18 @@ func (c *passChecks) maySend(delivery *model.FediverseDelivery) (bool, error) {
 		}
 		c.senders[delivery.AccountID] = state
 	}
+	// Accept is otherwise forbidden for readers (in particular Accept Follow).
+	// Validate the actual request and grant again at the network boundary.
+	if state == senderReader && delivery.Activity == "Accept QuoteRequest" {
+		var activity activitypub.Object
+		if err := json.Unmarshal([]byte(delivery.Payload), &activity); err != nil {
+			return false, err
+		}
+		if !strings.HasPrefix(activitypub.ID(activity.Embedded("object")["object"]), commentObjectID("")) {
+			return false, nil
+		}
+		return quoteAcceptanceAllowed(delivery, activity)
+	}
 	if !state.maySend(delivery.Activity) {
 		return false, nil
 	}
@@ -1187,6 +1199,23 @@ func (c *passChecks) maySend(delivery *model.FediverseDelivery) (bool, error) {
 	return published, nil
 }
 
+func quoteAcceptanceAllowed(delivery *model.FediverseDelivery, activity activitypub.Object) (bool, error) {
+	request := activity.Embedded("object")
+	if activity.Type() != "Accept" || request.Type() != "QuoteRequest" || activitypub.ID(activity["actor"]) != actorID(delivery.AccountID) {
+		return false, nil
+	}
+	g, err := activeQuoteGrant(solitudes.System.DB, strings.TrimPrefix(delivery.ObjectID, quoteStamp("")))
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return g.AccountID == delivery.AccountID && delivery.ObjectID == quoteStamp(g.ID) && activitypub.ID(activity["result"]) == delivery.ObjectID &&
+		request.String("id") == g.RequestID && activitypub.ID(request["actor"]) == g.Actor && activitypub.ID(request["object"]) == g.Target &&
+		activitypub.ID(request["instrument"]) == g.Quote && sameHost(g.Actor, delivery.Inbox), nil
+}
+
 func interactionStillAllowed(delivery *model.FediverseDelivery) (bool, error) {
 	// Queue rows, including restored failures, are not authority to
 	// repeat a superseded Follow or an interaction with a withdrawn post.
@@ -1203,6 +1232,19 @@ func interactionStillAllowed(delivery *model.FediverseDelivery) (bool, error) {
 	if activity.Type() == "Follow" {
 		err := db.Model(&model.FollowedSource{}).Where("kind='fediverse' AND account_id=? AND target=? AND follow_activity_id=? AND state=?", delivery.AccountID, delivery.ObjectID, id, model.FollowStatePending).Count(&count).Error
 		return count > 0, err
+	}
+	if activity.Type() == "Announce" && strings.HasPrefix(delivery.ObjectID, commentObjectID("")) {
+		subject, err := readLocalSubject(db, delivery.ObjectID, false)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		var sender model.Account
+		err = db.Model(&model.Account{}).Select("accounts.*").Joins("JOIN comment_reactions r ON r.account_id=accounts.id").
+			Where("r.account_id=? AND r.comment_id=? AND r.kind='announce' AND r.source=? AND r.target=?", delivery.AccountID, subject.comment.ID, id, delivery.ObjectID).Limit(1).Find(&sender).Error
+		return canShareComment(subject.article, subject.comment, subject.Author, &sender), err
 	}
 	if activity.Type() == "Announce" && strings.HasPrefix(delivery.ObjectID, articleObjectID("")) {
 		source, err := quotedArticle(db, delivery.ObjectID, false)

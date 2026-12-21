@@ -48,7 +48,7 @@ func TestOnlyAuthorMarkdownIsRenderedInThePage(t *testing.T) {
 	}
 	// With embedded polls the handler has already rendered the Markdown
 	// around each poll. Those blocks need the same scope as a plain article.
-	authorMarkdown := regexp.MustCompile(`\(md |\(articleMarkdown |\.HTML\s*\|\s*localEmojiHTML`)
+	authorMarkdown := regexp.MustCompile(`\(md |\(articleMarkdown |\(noteHTML |\(publicationHTML |\.HTML\s*\|\s*localEmojiHTML`)
 	for _, dir := range themes {
 		footer, err := os.ReadFile(filepath.Join(dir, "footer.html"))
 		if err != nil {

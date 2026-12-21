@@ -68,15 +68,14 @@
                 <span class="meta-separator">·</span>
                 <span class="reading-time" data-testid="article-reading-time">{{.Tr.T "reading_minutes" (int2str (readingMinutes .Data.article.Content))}} · {{.Tr.T "reading_words" (int2str (readingWords .Data.article.Content))}}</span>
                 {{end}}
-                <span class="meta-separator">·</span>
-                <span>v{{.Data.article.Version}}</span>
+                {{if gt .Data.article.Version 1}}<span class="meta-separator">·</span><span>v{{.Data.article.Version}}</span>{{end}}
                 {{if .Data.article.ReadNum}}
                 <span class="meta-separator">·</span>
-                <span><i class="fa-regular fa-eye"></i> <span class="read-count">{{.Data.article.ReadNum}}</span>{{if .Data.article.CommentNum}} · <i class="fa-regular fa-comment-dots"></i> {{.Data.article.CommentNum}}{{end}}</span>
+                <span><i class="fa-regular fa-eye"></i> <span class="read-count">{{.Data.article.ReadNum}}</span></span>
                 {{end}}
                 {{if and .Login (or .Account.Role.IsAdmin (eq .Account.ID .Data.article.Author.ID))}}<a href="/account/publish?id={{.Data.article.ID}}" class="edit-link" data-testid="article-edit-link">{{.Tr.T "edit_post"}}</a>{{end}}
             </div>
-            {{template "site/share_button" .}}
+            {{if .Data.likes}}{{template "site/report_post" (dict "post" .Data.article "tr" .Tr "viewer" .Account)}}{{else}}{{template "site/share_button" .}}{{end}}
             </div>
             {{if .Data.article.RawTags}}
             <div class="article-tags">
@@ -108,29 +107,20 @@
 
         <!-- Article content -->
         <a class="u-url" href="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}" hidden aria-hidden="true" tabindex="-1"></a>
+        {{with .Data.article.ContentWarning}}<details class="content-warning folio-narrow"><summary>{{.}}</summary>{{end}}
         <div class="app-prose folio-narrow reading-content e-content" data-reading-content data-author-markdown id="article-body">
             {{/* Keep both Markdown paths in the same author-only rendering scope. */}}
             {{with .Data.article_blocks}}
                 {{range .}}{{if .Poll}}{{template "site/note_poll" (dict "article" .Poll "tr" $.Tr "reference" .)}}{{else}}{{.HTML|localEmojiHTML}}{{end}}{{end}}
             {{else}}
-                {{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|mentionLinks .Data.article.MentionProfiles|localEmojiHTML}}
+                {{(publicationHTML .Data.article (.Tr.T "spoiler_reveal"))|mentionLinks .Data.article.MentionProfiles|localEmojiHTML}}
             {{end}}
 
         </div>
         {{if .Data.article.NotePoll}}<div class="folio-narrow">{{template "site/note_poll" (dict "article" .Data.article "Queries" .Queries "tr" .Tr)}}</div>{{end}}
         {{if .Data.article.Quote}}{{template "site/quoted_post" (dict "quote" .Data.article.OutgoingQuote "Queries" .Queries "tr" .Tr)}}{{end}}
-
-        {{/* The contributor's note a journal prints under a piece. */}}
-        {{if .Data.article.Author.ID}}
-        <aside class="author-card folio-narrow" data-testid="article-author-card" aria-label="{{.Tr.T "about_author"}}">
-            <img class="author-card-avatar" src="{{generatedAvatarURL .Data.article.Author.ID}}" alt="" width="64" height="64" loading="lazy">
-            <div class="author-card-body">
-                <p class="section-label">{{.Tr.T "about_author"}}</p>
-                <a class="author-card-name" href="{{profilePath .Data.article.Author}}">{{.Data.article.Author.Nickname}}</a>
-                {{if .Data.article.Author.Bio}}<p class="author-card-bio">{{bioSummary .Data.article.Author.Bio}}</p>{{end}}
-            </div>
-        </aside>
-        {{end}}
+        {{if .Data.article.ContentWarning}}</details>{{end}}
+        {{template "site/article_like" .}}
 
         {{if .Data.article.IsBook}}
         <section class="book-section folio-narrow" data-testid="book-section" aria-labelledby="book-chapters-title">
@@ -139,87 +129,55 @@
         </section>
         {{end}}
 
-        <!-- Book navigation (if article belongs to a book) -->
-        {{if .Data.article.Book}}
-        <nav class="book-nav folio-narrow" aria-labelledby="book-parent-title" data-testid="book-navigation">
-            <p class="section-label book-context">{{.Tr.T "book_context"}}</p>
-            <h2 id="book-parent-title"><a href="/{{pathEscape .Data.article.Book.Slug}}" data-testid="book-parent" aria-label="{{.Tr.T "back_to_book"}}: {{.Data.article.Book.Title}}">{{.Data.article.Book.Title}}</a></h2>
-            {{if or .Data.article.SibilingArticle.Prev.ID .Data.article.SibilingArticle.Next.ID}}
-            <div class="book-neighbors">
-                {{if .Data.article.SibilingArticle.Next.ID}}
-                <a class="book-continue" href="/{{pathEscape .Data.article.SibilingArticle.Next.Slug}}" data-testid="book-next"><span class="section-label">{{.Tr.T "book_continue"}} · {{.Tr.T "next_chapter"}}</span><span class="continue-arrow" aria-hidden="true">→</span><span class="sibling-title">{{.Data.article.SibilingArticle.Next.Title}}</span></a>
-                {{end}}
-                {{if .Data.article.SibilingArticle.Prev.ID}}
-                <a class="book-previous" href="/{{pathEscape .Data.article.SibilingArticle.Prev.Slug}}" data-testid="book-previous"><span class="section-label">{{.Tr.T "prev_chapter"}}</span><span class="sibling-title">{{.Data.article.SibilingArticle.Prev.Title}}</span></a>
-                {{end}}
-            </div>
-            {{end}}
-        </nav>
-        {{end}}
-
-        <!-- Sibling article navigation (prev/next) -->
-        {{if and (not .Data.article.Book) (or .Data.article.SibilingArticle.Prev.ID .Data.article.SibilingArticle.Next.ID)}}
-        <nav class="sibling-nav folio-narrow" aria-label="Article navigation">
-            {{if .Data.article.SibilingArticle.Prev.ID}}
-            <a href="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.SibilingArticle.Prev.Slug}}" class="sibling-prev">
-                <span class="section-label">{{.Tr.T "previous"}}</span>
-                <span class="sibling-title">{{.Data.article.SibilingArticle.Prev.Title}}</span>
-            </a>
-            {{else}}<span></span>{{end}}
-            {{if .Data.article.SibilingArticle.Next.ID}}
-            <a href="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.SibilingArticle.Next.Slug}}" class="sibling-next">
-                <span class="section-label">{{.Tr.T "next"}}</span>
-                <span class="sibling-title">{{.Data.article.SibilingArticle.Next.Title}}</span>
-            </a>
-            {{else}}<span></span>{{end}}
-        </nav>
-        {{end}}
     </article>
-
-    {{template "site/article_like" .}}
-    {{template "site/webmentions" .}}
-    <!-- Comments section -->
-    {{if or (not .Data.article.DisableComment) (gt .Data.article.CommentNum 0)}}
-    <section class="comments-section folio-narrow" id="comments">
-        <hr>
-        <h2 class="comments-heading">{{.Tr.T "comments"}}</h2>
-
-{{template "site/comment_navigation" .}}
-{{template "site/comments_entry" (dict "comments" .Data.article.Comments "tr" .Tr "Conf" $.Conf "thread" .Data.thread "closed" .Data.article.DisableComment)}}
-{{if .Data.article.DisableComment}}<p class="comments-closed" data-testid="comments-closed">{{with .Data.article.CommentsClosedDate}}{{if not .IsZero}}{{$.Tr.T "comments_closed_on" (tf . ($.Tr.T "date_format"))}}{{else}}{{$.Tr.T "comments_closed"}}{{end}}{{end}}</p>{{end}}
-
-        {{template "site/pagination" (dict "nav" .Data.comment_navigation "tr" .Tr)}}
-
-        {{if not .Data.article.DisableComment}}
-        <form class="comment-form" id="reply" data-testid="comment-form" novalidate>
-            <h3>{{.Tr.T "leave_a_comment"}}</h3>
-{{/* Encode the inner path first; html/template escapes the complete return_to query value once. */}}
-{{if .Account}}<p class="comment-identity">{{.Tr.T "comment_as"}} <a href="{{profilePath .Account}}">{{.Account.Nickname}}</a> · {{.Tr.T "verified_member"}}</p>{{else}}<div class="comment-identity comment-guest-prompt"><p>{{.Tr.T "sign_in_to_comment_hint"}}</p><div class="comment-auth-actions"><a class="comment-auth-login" href="/login?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-sign-in">{{.Tr.T "sign_in"}}</a><a class="comment-auth-register" href="/register?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-register">{{.Tr.T "create_account"}}</a></div></div>{{end}}
-            {{/* Guest commenting was removed: only signed-in accounts see the form. */}}
-            {{if .Account}}
-            <p class="comment-form-hint" id="comment-reply-hint">{{.Tr.T "comment_reply_notification_hint"}}{{if .Data.reader_reply}} {{.Tr.T "reader_reply_notice"}}{{end}}</p>
-            <p class="comment-form-status" id="comment_form_status" data-testid="comment-pending" role="status" aria-live="polite"></p>
-            <div class="comment-reply-target" id="comment_reply_target" hidden>
-                <span id="comment_reply_target_text"></span>
-                <button type="button" class="comment-reply-cancel" onclick="clearReplyTarget()">{{.Tr.T "cancel"}}</button>
-            </div>
-            <label for="id_content">{{.Tr.T "comment_content"}}</label>
-            <div class="comment-editor">
-                {{template "site/comment_markdown_tools" .}}
-                <textarea id="id_content" name="content" data-testid="comment-content" rows="6" placeholder="{{.Tr.T "comment_placeholder"}}" aria-describedby="comment-reply-hint comment_content_error" aria-invalid="false"></textarea>
-            </div>
-            <p class="comment-form-error" id="comment_content_error" role="alert"></p>
-            {{template "site/comment_preview" .}}
-            <input type="hidden" maxlength="64" id="id_nickname" name="nickname" autocomplete="nickname">
-            <button type="submit" class="folio-btn" id="comment_submit_btn" data-testid="comment-submit">{{.Tr.T "submit_comment"}}</button>
-            <input type="hidden" value="{{.Data.article.Slug}}" id="id_slug">
-            <input type="hidden" id="id_reply_to" value="">
-            {{end}}
-        </form>
-        {{end}}
-    </section>
+    {{if .Data.article.Author.ID}}
+    <aside class="author-card folio-narrow" data-testid="article-author-card" aria-label="{{.Tr.T "about_author"}}">
+        <img class="author-card-avatar" src="{{generatedAvatarURL .Data.article.Author.ID}}" alt="" width="64" height="64" loading="lazy">
+        <div class="author-card-body">
+            <a class="author-card-name" href="{{profilePath .Data.article.Author}}">{{.Data.article.Author.Nickname}}</a>
+            {{if .Data.article.Author.Bio}}<p class="author-card-bio">{{bioSummary .Data.article.Author.Bio}}</p>{{end}}
+        </div>
+    </aside>
     {{end}}
+
+    <!-- Book navigation (if article belongs to a book) -->
+    {{if .Data.article.Book}}
+    <nav class="book-nav folio-narrow" aria-labelledby="book-parent-title" data-testid="book-navigation">
+        <p class="section-label book-context">{{.Tr.T "book_context"}}</p>
+        <h2 id="book-parent-title"><a href="/{{pathEscape .Data.article.Book.Slug}}" data-testid="book-parent" aria-label="{{.Tr.T "back_to_book"}}: {{.Data.article.Book.Title}}">{{.Data.article.Book.Title}}</a></h2>
+        {{if or .Data.article.SibilingArticle.Prev.ID .Data.article.SibilingArticle.Next.ID}}
+        <div class="book-neighbors">
+            {{if .Data.article.SibilingArticle.Next.ID}}
+            <a class="book-continue" href="/{{pathEscape .Data.article.SibilingArticle.Next.Slug}}" data-testid="book-next"><span class="section-label">{{.Tr.T "book_continue"}} · {{.Tr.T "next_chapter"}}</span><span class="continue-arrow" aria-hidden="true">→</span><span class="sibling-title">{{.Data.article.SibilingArticle.Next.Title}}</span></a>
+            {{end}}
+            {{if .Data.article.SibilingArticle.Prev.ID}}
+            <a class="book-previous" href="/{{pathEscape .Data.article.SibilingArticle.Prev.Slug}}" data-testid="book-previous"><span class="section-label">{{.Tr.T "prev_chapter"}}</span><span class="sibling-title">{{.Data.article.SibilingArticle.Prev.Title}}</span></a>
+            {{end}}
+        </div>
+        {{end}}
+    </nav>
+    {{end}}
+
+    <!-- Sibling article navigation (prev/next) -->
+    {{if and (not .Data.article.Book) (or .Data.article.SibilingArticle.Prev.ID .Data.article.SibilingArticle.Next.ID)}}
+    <nav class="sibling-nav folio-narrow" data-testid="article-neighbors" aria-label="Article navigation">
+        {{if .Data.article.SibilingArticle.Prev.ID}}
+        <a href="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.SibilingArticle.Prev.Slug}}" class="sibling-prev">
+            <span class="section-label">{{.Tr.T "previous"}}</span>
+            <span class="sibling-title">{{.Data.article.SibilingArticle.Prev.Title}}</span>
+        </a>
+        {{else}}<span></span>{{end}}
+        {{if .Data.article.SibilingArticle.Next.ID}}
+        <a href="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.SibilingArticle.Next.Slug}}" class="sibling-next">
+            <span class="section-label">{{.Tr.T "next"}}</span>
+            <span class="sibling-title">{{.Data.article.SibilingArticle.Next.Title}}</span>
+        </a>
+        {{else}}<span></span>{{end}}
+    </nav>
+    {{end}}
+    {{template "site/discussion" .}}
 </main>
+    <script defer src="/static/site/shared/comment-reply.js?v=inline"></script>
 
 <script>
     (function () {
@@ -241,43 +199,6 @@
         var statusElement = document.querySelector('#comment_form_status');
         if (!statusElement) return;
         statusElement.textContent = statusMessage;
-    }
-
-    function clearReplyTarget() {
-        var replyToInput = document.querySelector('#id_reply_to');
-        var replyTarget = document.querySelector('#comment_reply_target');
-        var replyTargetText = document.querySelector('#comment_reply_target_text');
-        if (replyToInput) replyToInput.value = '';
-        if (replyTargetText) replyTargetText.textContent = '';
-        if (replyTarget) replyTarget.hidden = true;
-    }
-
-    function replyToComment(button) {
-        var cid = button.getAttribute('data-comment-id');
-        var nickname = button.getAttribute('data-comment-nickname');
-        var idContent = document.querySelector("#id_content");
-        var replyTarget = document.querySelector('#comment_reply_target');
-        var replyTargetText = document.querySelector('#comment_reply_target_text');
-        if (!idContent) {
-            // Signed out: replying needs an account, so lead to the sign-in link.
-            var signIn = document.querySelector('.comment-auth-login');
-            if (signIn) { signIn.scrollIntoView({ block: 'center' }); signIn.focus(); }
-            return;
-        }
-        if (!cid || !nickname) return;
-
-        if (!idContent.value.startsWith('@' + nickname + ' ')) {
-            idContent.value = '@' + nickname + ' ' + idContent.value;
-        }
-        document.querySelector("#id_reply_to").value = cid;
-        if (replyTargetText) {
-            replyTargetText.textContent = '{{.Tr.T "replying_to"}} @' + nickname;
-        }
-        if (replyTarget) {
-            replyTarget.hidden = false;
-        }
-        idContent.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        idContent.focus();
     }
 
     function comment(btn) {
@@ -308,13 +229,15 @@
 
         btn.disabled = true;
         btn.textContent = '{{.Tr.T "submitting"}}';
-        var cm_nickname = nicknameValue;
         var data = {
             content: contentValue,
             version: parseInt('{{.Data.article.Version}}'),
             slug: document.querySelector('#id_slug').value
         };
-        if (document.querySelector('#id_reply_to').value) {
+        const webmention = document.getElementById('comment_reply_target').dataset.webmentionId;
+        if (webmention) {
+            data.webmention_id = webmention;
+        } else if (document.querySelector('#id_reply_to').value) {
             data.reply_to = document.querySelector('#id_reply_to').value;
         }
         fetch("/api/comment", {
@@ -325,8 +248,7 @@
             if (resp.status === 200) { return resp.json().then(function(result) {
                         // A held comment has no visible thread to navigate to.
                         if (result.pending) {
-                            document.querySelector('#id_content').value = '';
-                            document.querySelector('#id_content').dispatchEvent(new Event('input'));
+                            document.getElementById('id_content').dispatchEvent(new Event('comment-pending'));
                             document.querySelector('#comment_form_status').textContent = '{{.Tr.T "comment_pending_review"}}';
                             return;
                         }

@@ -1,16 +1,8 @@
 {{define "site/article_title_item"}}
-{{range $k, $v := .Items}}
-{{$label := printf "%s%d." $.Prefix (add $k 1)}}
-<li class="toc-item toc-level-{{$v.Level}}">
-    <a class="toc-link" href="#{{$v.Slug}}">
-        {{/* Plain: the author numbered the headings by hand, so the outline adds no counter of its own. */}}
-        {{if not $.Plain}}<span class="toc-number">{{$label}}</span> {{end}}<span class="toc-text">{{$v.Title}}</span>
-    </a>
-    {{if $v.SubTitles}}
-    <ol class="toc-child">
-        {{template "site/article_title_item" (dict "Items" $v.SubTitles "Prefix" $label "Plain" $.Plain)}}
-    </ol>
-    {{end}}
+{{range .}}
+<li class="toc-item toc-level-{{.Level}}">
+    <a class="toc-link" href="#{{.Slug}}"><span class="toc-text">{{.Title}}</span></a>
+    {{if .SubTitles}}<ol class="toc-child">{{template "site/article_title_item" .SubTitles}}</ol>{{end}}
 </li>
 {{end}}
 {{end}}

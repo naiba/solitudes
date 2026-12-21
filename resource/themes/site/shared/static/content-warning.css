@@ -1,0 +1,11 @@
+details.content-warning, details.spoiler {
+  margin-block: .75em; padding: .65em 1em; min-width: 0;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: .6em; overflow-wrap: anywhere;
+}
+details.spoiler { background: color-mix(in srgb, currentColor 4%, transparent); }
+:is(details.content-warning, details.spoiler) > summary {
+  display: list-item; list-style: revert; cursor: pointer; font-weight: 600; line-height: 1.6;
+}
+:is(details.content-warning, details.spoiler)[open] > summary { margin-bottom: .7em; }
+:is(details.content-warning, details.spoiler) > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

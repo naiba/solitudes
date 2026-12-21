@@ -123,3 +123,41 @@ func TestSettingsCannotModifyCurrentAccount(t *testing.T) {
 		})
 	}
 }
+
+func TestSystemNotificationSettings(t *testing.T) {
+	app, cfg, account := settingsAccountFixture(t)
+	for _, tc := range []struct {
+		body                  string
+		emailOff, telegramOff bool
+	}{
+		{"site_title=Site", false, false},
+		{"system_email=false&system_telegram=true", true, false},
+		{"site_title=Site", true, false},
+		{"system_telegram=false", true, true},
+		{"system_email=true", false, true},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/admin/settings", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp, err := testRequest(app, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("settings save failed: %d", resp.StatusCode)
+		}
+		data, err := os.ReadFile(cfg.ConfigFilePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var saved model.Config
+		if err := yaml.Unmarshal(data, &saved); err != nil {
+			t.Fatal(err)
+		}
+		for _, value := range []*model.Config{&saved, solitudes.System.Config()} {
+			if value.SystemEmailDisabled != tc.emailOff || value.SystemTelegramDisabled != tc.telegramOff || account.NotificationChannels != nil {
+				t.Errorf("system switches lost or changed personal settings after %q", tc.body)
+			}
+		}
+	}
+}

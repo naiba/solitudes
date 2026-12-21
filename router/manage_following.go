@@ -178,7 +178,7 @@ func remotePostsPageQuery(db, filtered *gorm.DB, page int) *gorm.DB {
 		"(SELECT count(*) FROM remote_post_recipients x WHERE x.post_id = p.id AND x.held_as_spam) AS held_for, " +
 		// A private post is seen by its recipients, whatever follows exist.
 		"CASE WHEN p.visibility IN ('followers', 'direct') THEN (SELECT count(*) FROM remote_post_recipients x WHERE x.post_id = p.id) " +
-		"ELSE (SELECT count(DISTINCT f.account_id) FROM remote_post_origins o JOIN followed_sources f ON f.target = o.source JOIN remote_posts origin ON origin.id=o.post_id WHERE o.post_id IN (p.id, p.thread_root_id) AND " + feedAccess("origin") + ") END AS followers").
+		"ELSE (SELECT count(DISTINCT f.account_id) FROM remote_post_origins o JOIN followed_sources f ON f.target = o.source JOIN remote_posts origin ON origin.id=o.post_id WHERE o.post_id IN (p.id, p.thread_root_id) AND " + model.OriginAccessSQL("origin") + ") END AS followers").
 		Order("p.published_at DESC, p.id")
 }
 
@@ -218,7 +218,7 @@ func remotePostsPage(writer http.ResponseWriter, httpRequest *http.Request) erro
 	if accountID != "" {
 		// Only public replies inherit the root audience. A private child
 		// belongs exclusively to its own recipients.
-		query = query.Where(`(p.visibility IN ('public','unlisted') AND EXISTS (SELECT 1 FROM remote_post_origins o JOIN followed_sources f ON f.target = o.source JOIN remote_posts origin ON origin.id=o.post_id WHERE o.post_id IN (p.id, p.thread_root_id) AND `+feedAccess("origin")+` AND f.account_id = ?))
+		query = query.Where(`(p.visibility IN ('public','unlisted') AND EXISTS (SELECT 1 FROM remote_post_origins o JOIN followed_sources f ON f.target = o.source JOIN remote_posts origin ON origin.id=o.post_id WHERE o.post_id IN (p.id, p.thread_root_id) AND `+model.OriginAccessSQL("origin")+` AND f.account_id = ?))
 			OR EXISTS (SELECT 1 FROM remote_post_recipients x WHERE x.post_id = p.id AND x.account_id = ?)`, accountID, accountID)
 	}
 	if held {

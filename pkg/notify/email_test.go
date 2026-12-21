@@ -1,6 +1,14 @@
 package notify
 
 import (
+	"bufio"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/textproto"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -311,6 +319,53 @@ func TestGetDefaultLogoURL(t *testing.T) {
 			got := getDefaultLogoURL(tt.domain)
 			if got != tt.want {
 				t.Errorf("getDefaultLogoURL(%q) = %q, want %q", tt.domain, got, tt.want)
+			}
+		})
+	}
+}
+
+// The acknowledgement of DATA decides delivery. A server may close the
+// connection before replying to QUIT even when it accepted the message.
+func TestSMTPDeliveryAcknowledgement(t *testing.T) {
+	old := DialSMTP
+	t.Cleanup(func() { DialSMTP = old })
+	for _, ack := range []string{"250 Queued", "450 Busy", "550 Rejected"} {
+		t.Run(ack, func(t *testing.T) {
+			conn, server := net.Pipe()
+			DialSMTP = func(context.Context, string, string) (net.Conn, error) { return conn, nil }
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				defer server.Close()
+				r := textproto.NewReader(bufio.NewReader(server))
+				io.WriteString(server, "220 localhost ready\r\n")
+				for {
+					line, err := r.ReadLine()
+					if err != nil {
+						return
+					}
+					switch {
+					case line == "DATA":
+						io.WriteString(server, "354 Send body\r\n")
+						if _, err = r.ReadDotBytes(); err != nil {
+							t.Error(err)
+							return
+						}
+						io.WriteString(server, ack+"\r\n")
+						return
+					case strings.HasPrefix(line, "EHLO "), strings.HasPrefix(line, "MAIL FROM:"), strings.HasPrefix(line, "RCPT TO:"):
+						io.WriteString(server, "250 OK\r\n")
+					default:
+						t.Errorf("unexpected command %s", line)
+						return
+					}
+				}
+			}()
+			err := deliverMail("localhost", 25, "", "", false, "from@example.test", []string{"to@example.test"}, strings.NewReader("Subject: notice\r\n\r\nHello"))
+			<-done
+			var status *textproto.Error
+			if ack == "250 Queued" && err != nil || ack != "250 Queued" && (!errors.As(err, &status) || strconv.Itoa(status.Code)+" "+status.Msg != ack) {
+				t.Fatalf("after DATA %q, got %v", ack, err)
 			}
 		})
 	}

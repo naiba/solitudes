@@ -1,4 +1,5 @@
 {{define "site/footer"}}
+{{if .Account}}{{template "site/report_dialog" .}}{{end}}
     </div><!-- /.folio-container .folio-body -->
 
     <footer class="folio-footer">

@@ -288,7 +288,6 @@ html { font-synthesis-style: none; }
 .author-card { display: flex; align-items: flex-start; gap: 1.25rem; margin-top: 2rem; padding: 1.5rem 0 .5rem; border-top: 3px double var(--rule-strong); }
 .author-card-avatar { width: 64px; height: 64px; flex: none; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); }
 .author-card-body { min-width: 0; }
-.author-card .section-label { margin: 0; color: var(--muted); }
 .author-card-name { display: inline-block; margin: .15rem 0 .1rem; color: var(--text); font: 600 1.6rem/1.25 var(--font-heading); background-image: linear-gradient(var(--accent), var(--accent)); background-repeat: no-repeat; background-position: 0 100%; background-size: 0 1px; transition: background-size .35s var(--ease), color .2s ease; }
 .author-card-name:hover { color: var(--accent); background-size: 100% 1px; }
 .author-card-bio { margin: .25rem 0 0; color: var(--muted); font: 400 1rem/1.6 var(--font-prose); overflow-wrap: anywhere; }
@@ -322,12 +321,7 @@ html { font-synthesis-style: none; }
 .sibling-title { color: var(--text); font: 600 1.15rem/1.4 var(--font-heading); transition: color .2s var(--ease); }
 .sibling-nav a:hover .sibling-title { color: var(--accent); }
 
-/* "Comments" and "Leave a comment" were the same size, the first lighter than
-   the second. With no comment yet the first has nothing under it and only
-   the form's heading shows. */
 .comments-heading { font-size: 1.6rem; }
-.comment-form h3 { font-size: 1.25rem; }
-.comments-heading:has(+ .comment-form) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* The archive is a ruled index like the front page's list. Its rows were
    8px apart with nothing between them: an excerpt ran into the next title. */
@@ -349,4 +343,3 @@ html { font-synthesis-style: none; }
 
 /* A search result's passage is prose, like every other excerpt. */
 .search-result-excerpt { font-family: var(--font-prose); font-size: .95rem; }
-.comments-section > hr:has(+ .comments-heading + .comment-form) { display: none; }

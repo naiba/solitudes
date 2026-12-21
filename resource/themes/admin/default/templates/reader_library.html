@@ -14,26 +14,7 @@
     </form>{{end}}
   </section>
   {{end}}
-  {{if or .Data.quotes .Data.quote_navigation.Previous}}
-  <section id="quotes">
-    <h2>{{.Tr.T "quote_requests"}}</h2>
-    {{range .Data.quotes}}
-    <form method="post" action="/following/library">
-      <input type="hidden" name="id" value="{{.ID}}">
-      <a href="{{externalLink .Actor}}">{{.Actor}}</a>
-      <a href="{{.Target}}">{{$.Tr.T "quote_original"}}</a>
-      {{if eq .State "pending"}}
-      {{if .Excerpt}}<p>{{.Excerpt}}</p>{{end}}
-      <button name="action" value="quote_approve">{{$.Tr.T "follow_accept"}}</button>
-      <button name="action" value="quote_reject">{{$.Tr.T "follow_reject"}}</button>
-      {{else}}
-      <a href="{{externalLink .Quote}}">{{$.Tr.T "quote_post"}}</a>
-      <button name="action" value="quote_revoke">{{$.Tr.T "quote_revoke"}}</button>
-      {{end}}
-    </form>{{end}}
-    {{template "admin/pagination" (dict "nav" .Data.quote_navigation "tr" .Tr "class" "following-pagination" "label" (.Tr.T "quote_requests"))}}
-  </section>
-  {{end}}
+  {{template "admin/quote_requests" .}}
   <section id="notifications">
     <h2>{{.Tr.T "reader_activity"}}</h2>
     {{range .Data.notices}}
@@ -60,12 +41,24 @@
     </form>
     {{end}}
     {{template "admin/pagination" (dict "nav" .Data.local_navigation "tr" .Tr "class" "following-pagination" "label" (.Tr.T "saved_reading"))}}
+    {{range .Data.saved_comments}}
+    <form method="post" action="/api/article-interaction" data-testid="saved-comment">
+      <input name="id" type="hidden" value="{{.ArticleID}}">
+      <input name="generation" type="hidden" value="{{.Generation}}">
+      <input name="comment" type="hidden" value="{{.ID}}">
+      <input name="comment_generation" type="hidden" value="{{.CommentGeneration}}">
+      <input name="library" type="hidden" value="1">
+      <a href="/{{pathEscape .Slug}}?thread={{.ID}}#comment-{{.ID}}"><strong>{{.Nickname}}</strong> · {{commentExcerpt .Content .Markdown .Source .RemoteEmojis 120}}</a>
+      <button name="action" value="unsave_comment">{{$.Tr.T "unsave_reading"}}</button>
+    </form>
+    {{end}}
+    {{template "admin/pagination" (dict "nav" .Data.comment_navigation "tr" .Tr "class" "following-pagination" "label" (.Tr.T "saved_reading"))}}
     {{range .Data.saved}}
     <form method="post" action="/following/library">
       <input name="id" type="hidden" value="{{.Post.ID}}">
       {{if .Post.Kind}}<a href="/following/posts/{{.Post.ID}}">{{or .Post.Title .Post.AuthorName .Post.AuthorHandle .Host}} · {{tf .Post.PublishedAt "2006-01-02"}}</a>{{else}}{{$.Tr.T "post_unavailable"}}{{end}}
       <button name="action" value="unsave">{{$.Tr.T "unsave_reading"}}</button>
-    </form>{{end}}{{if not (or .Data.local_saved .Data.saved)}}<p class="library-empty">{{.Tr.T "empty_saved"}}</p>{{end}}
+    </form>{{end}}{{if not (or .Data.local_saved .Data.saved_comments .Data.saved)}}<p class="library-empty">{{.Tr.T "empty_saved"}}</p>{{end}}
     {{template "admin/pagination" (dict "nav" .Data.navigation "tr" .Tr "class" "following-pagination" "label" (.Tr.T "saved_reading"))}}
   </section>
 </div>
@@ -98,4 +91,34 @@
 {{template "admin/footer" .}}
 {{end}}
 
-{{define "admin/notice_text"}}{{.Name}} {{if eq .Kind "follow"}}{{$.Tr.T "notice_follow"}}{{else if eq .Kind "comment_like"}}{{$.Tr.T "notice_comment_like"}}{{else if eq .Kind "quote"}}{{$.Tr.T "notice_public_quote"}}{{else if eq .Kind "like"}}{{$.Tr.T "notice_like"}}{{else if eq .Kind "repost"}}{{$.Tr.T "notice_repost"}}{{else if eq .Kind "reply"}}{{$.Tr.T "notice_reply"}}{{else}}{{$.Tr.T "notice_mention"}}{{end}}{{end}}
+{{define "admin/notice_text"}}{{.Name}} {{if eq .Kind "follow"}}{{$.Tr.T "notice_follow"}}{{else if eq .Kind "comment_like"}}{{$.Tr.T "notice_comment_like"}}{{else if eq .Kind "quote"}}{{$.Tr.T "notice_public_quote"}}{{else if eq .Kind "like"}}{{$.Tr.T "notice_like"}}{{else if eq .Kind "repost"}}{{$.Tr.T "notice_repost"}}{{else if eq .Kind "comment"}}{{$.Tr.T "notice_comment"}}{{else if eq .Kind "message"}}{{$.Tr.T "notice_message"}}{{else if eq .Kind "reply"}}{{$.Tr.T "notice_reply"}}{{else}}{{$.Tr.T "notice_mention"}}{{end}}{{end}}
+
+{{define "admin/quote_requests"}}
+  {{if or .Data.quotes .Data.quote_navigation.Previous}}
+  <section id="quotes">
+    <h2>{{.Tr.T "quote_requests"}}</h2>
+    {{range .Data.quotes}}
+    <form method="post" action="/following/library">
+      <input type="hidden" name="id" value="{{.ID}}">
+      <div class="quote-source">
+        <a href="{{externalLink .Actor}}">{{.Actor}}</a>
+        <a href="{{.Target}}">{{$.Tr.T "quote_original"}}</a>
+        {{if eq .State "pending"}}
+          {{if .Excerpt}}<p>{{.Excerpt}}</p>{{end}}
+        {{else}}
+          <a href="{{externalLink .Quote}}">{{$.Tr.T "quote_post"}}</a>
+        {{end}}
+      </div>
+      <div class="quote-decisions">
+        {{if eq .State "pending"}}
+        <button name="action" value="quote_approve">{{$.Tr.T "follow_accept"}}</button>
+        <button name="action" value="quote_reject">{{$.Tr.T "follow_reject"}}</button>
+        {{else}}
+        <button name="action" value="quote_revoke">{{$.Tr.T "quote_revoke"}}</button>
+        {{end}}
+      </div>
+    </form>{{end}}
+    {{template "admin/pagination" (dict "nav" .Data.quote_navigation "tr" .Tr "class" "following-pagination" "label" (.Tr.T "quote_requests"))}}
+  </section>
+  {{end}}
+{{end}}

@@ -5,37 +5,221 @@ a[rel="author"] .note-author-avatar {
   display:inline-block; width:1.5rem; height:1.5rem; margin:0 .375rem 0 0;
   vertical-align:middle; border-radius:50%; object-fit:cover;
 }
+/* Readers can choose a local action or a named external route without
+   opening an unrelated menu. Size these independently of the prose scale. */
+.article-like, .discussion-tools {
+  --action-tint:color-mix(in srgb,currentColor 6%,transparent);
+  --action-rule:color-mix(in srgb,currentColor 16%,transparent);
+  font:400 clamp(15px,.8em,17px)/1.5 system-ui,sans-serif;
+  min-width:0;
+}
+.article-like, #discussion-tools, #reply, #comments, #webmentions { scroll-margin-top:80px; }
+#webmention-source { scroll-margin-top:10em; }
 .article-like {
-  display:flex; flex-wrap:wrap; align-items:baseline; gap:.25rem .875rem;
-  margin:1.25rem 0; font-size:.9rem; scroll-margin-top:5rem;
+  container-type:inline-size;
+  margin-block:28px 20px;
+  padding-block:12px;
+  border-block:1px solid var(--action-rule);
 }
-.article-like form { margin:0; }
-.article-like button, .article-like > a {
-  display:inline-flex; gap:.35rem; align-items:center; color:inherit; background:none;
-  font:inherit; min-height:2.625rem; padding:.4rem .875rem; cursor:pointer;
-  border:1px solid color-mix(in srgb,currentColor 35%,transparent); border-radius:2rem;
+.article-like:not(:has(button,a,summary,strong)) { display:none; }
+.article-actions, .article-links, .discussion-tools {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px;
 }
-.article-like button[aria-pressed=true], .article-like button:hover, .article-like > a:hover {
-  background:color-mix(in srgb,currentColor 9%,transparent); border-color:currentColor;
+.article-links, .discussion-tools { gap:0 16px; font-size:15px; }
+.article-actions .article-buttons { display:contents; }
+.article-like form, .discussion-tools form { margin:0; }
+.action-icon {
+  display:block; flex:none; width:1.2em; height:1.2em;
+  stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; fill:none;
 }
-.article-like button[aria-pressed=true] span { color:#c68106; }
-.article-like details { min-width:0; }
-.article-like summary { cursor:pointer; padding:.625rem 0; }
-.article-like details p { margin:0 0 .5rem; }
-.article-like details code { user-select:all; white-space:normal; overflow-wrap:anywhere; }
-.article-like .article-buttons { display:flex; flex-wrap:wrap; gap:.5rem; }
+:is(.article-like,.discussion-tools) :is(button,summary),
+.article-actions > a, .article-links > a {
+  display:inline-flex; gap:6px; align-items:center; justify-content:center;
+  box-sizing:border-box; max-width:100%; min-height:44px; margin:0; padding:6px 4px;
+  font:inherit; cursor:pointer; color:inherit; text-decoration:none; letter-spacing:normal;
+  background:none; border:0; border-radius:7px; box-shadow:none; list-style:none;
+}
+.article-actions :is(button,summary), .article-actions > a {
+  font-weight:500; padding-inline:12px; background:var(--action-tint);
+}
+.article-actions span { display:inline-flex; align-items:center; gap:4px; }
+@container (min-width: 566px) {
+  .article-actions :is(button,a,summary) > span { display:contents; }
+  .article-actions strong { order:1; }
+}
+.article-like strong { font-variant-numeric:tabular-nums; font-size:.9em; }
+.article-actions button[aria-pressed=true] { box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 29%,transparent); }
+.article-actions button[value=unlike] svg { fill:#e8a626; stroke:#986406; }
+.article-actions button[value=unsave] svg { fill:currentColor; }
+:is(.article-like,.discussion-tools) :is(button,summary):hover,
+.article-actions > a:hover, .article-links > a:hover,
+.article-like details[open] > summary {
+  color:inherit; background:color-mix(in srgb,currentColor 11%,transparent);
+}
+:is(.article-like,.discussion-tools) :is(button,summary,a):focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.article-like details { min-width:0; max-width:100%; }
+.article-like summary::-webkit-details-marker { display:none; }
+.article-links summary::after {
+  content:""; width:.4em; height:.4em; flex:none; border:solid currentColor;
+  border-width:0 1.5px 1.5px 0; transform:translateY(-.12em) rotate(45deg); margin:0 3px;
+}
+.article-links details[open] > summary::after { transform:translateY(.1em) rotate(225deg); }
+.article-links > a { text-decoration:underline; text-decoration-color:color-mix(in srgb,currentColor 40%,transparent); text-underline-offset:3px; }
+.article-links .article-interactions > summary { flex-wrap:wrap; }
+.article-interactions, .article-interactions > summary { margin-inline-start:auto; }
 .article-like details[open] { flex-basis:100%; overflow-wrap:anywhere; }
-.article-like details form { margin:.5rem 0; }
+/* Keep the disclosure in place as its panel opens under the entire row.
+   Older engines keep native details on their own line. */
+@supports selector(details::details-content) {
+  .article-like details[open] { display:contents; }
+  .article-like details[open]::details-content { flex:1 0 100%; order:1; min-width:0; }
+}
+.article-like .interaction-panel {
+  box-sizing:border-box; padding:14px 16px; border-radius:8px; background:var(--action-tint);
+  font-size:16px; line-height:1.6; overflow-wrap:anywhere;
+}
+.article-like .interaction-panel { margin:4px 0 8px; }
+.article-like .interaction-panel p { margin:0 0 8px; font:inherit; }
+.article-like .interaction-panel p:last-child { margin-bottom:0; }
 .article-like textarea {
-  box-sizing:border-box; display:block; width:100%; margin:.4rem 0; padding:.65rem .8rem;
-  font:inherit; color:inherit; background:transparent; border:1px solid currentColor; border-radius:.5rem;
+  box-sizing:border-box; display:block; width:100%; margin:6px 0 10px; padding:10px 12px;
+  font:inherit; color:inherit; background:transparent; border:1px solid currentColor; border-radius:6px;
 }
-.comment-actions .comment-like { display:inline-flex; margin:0; font-size:inherit; align-items:center; }
-.comment-actions .comment-like button {
-  font:inherit; cursor:pointer; color:inherit; margin:0; padding:.375rem .65rem;
-  border-radius:1rem; border:0; background:color-mix(in srgb,currentColor 7%,transparent);
+:is(.interaction-panel,.remote-object-link) button {
+  padding:6px 14px; font-weight:600; background:var(--action-tint); border:1px solid var(--action-rule);
 }
-.comment-actions .comment-like button[aria-pressed=true] { font-weight:700; background:color-mix(in srgb,currentColor 15%,transparent); }
+.remote-object-link { display:flex; align-items:center; gap:10px; }
+.remote-object-link code {
+  flex:1; min-width:0; overflow-x:auto; white-space:nowrap; user-select:all; color:inherit;
+  padding:8px; font:14px/1.55 ui-monospace,monospace;
+  border:1px solid var(--action-rule); border-radius:6px;
+}
+/* One heading for the count and the per-discussion notification switch. */
+.discussion-heading { display:flex; align-items:center; flex-wrap:wrap; gap:0 12px; margin-block:24px 12px; }
+.discussion-heading #comments-title { display:flex; align-items:center; gap:.4em; margin:0; }
+.discussion-heading #comments-title span { font:500 .8em/1.5 system-ui,sans-serif; opacity:.75; }
+.discussion-tools { margin-inline-start:auto; justify-content:flex-end; }
+#reply-list > #reply { margin-block:0 24px; }
+#comment-list #reply, #webmentions #reply { margin-block:14px 24px; text-align:start; }
+#comment-list .comment-actions { align-items:center; }
+.article-actions .article-share { text-decoration:none; }
+
+/* A shared popover stays above long threads and clipped bylines. */
+button.report-trigger, #report-menu button, #report-dialog button {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px; box-sizing:border-box;
+  min-height:44px; margin:0; padding:6px 14px; border:none; border-radius:8px;
+  font:500 16px/1.4 system-ui,sans-serif; color:inherit; background:none; cursor:pointer;
+}
+button.report-trigger { min-width:40px; min-height:36px; padding:6px; flex:none; vertical-align:middle; }
+@media (pointer:coarse) { button.report-trigger { min-width:44px; min-height:44px; } }
+.public-profile-identity:has(.report-trigger) { position:relative; }
+.public-profile-identity:has(.report-trigger) h1 { padding-inline-end:48px; }
+.public-profile-identity > .report-trigger { position:absolute; inset-block-start:0; inset-inline-end:0; }
+button.report-trigger[hidden], #report-menu[hidden], #report-dialog [hidden] { display:none !important; }
+button.report-trigger:is(:hover,[aria-expanded=true]), #report-menu button:hover, #report-dialog button:hover {
+  background:color-mix(in srgb,currentColor 9%,transparent);
+}
+button.report-trigger:focus-visible, :is(#report-dialog,#report-menu) :is(button,textarea):focus-visible {
+  outline:2px solid currentColor; outline-offset:2px;
+}
+#report-menu, #report-dialog {
+  color:var(--ink,var(--reader-text,CanvasText)); background:var(--page,var(--reader-bg,Canvas));
+  font:400 16px/1.6 system-ui,sans-serif; box-sizing:border-box;
+  border:1px solid color-mix(in srgb,currentColor 18%,transparent); border-radius:12px;
+  box-shadow:0 6px 28px #0002; overflow-wrap:anywhere;
+}
+#report-menu { position:fixed; inset:auto; margin:0; padding:4px; }
+#report-dialog { margin:auto; width:min(440px,100% - 28px); max-height:90dvh; padding:22px; }
+#report-dialog::backdrop { background:rgba(0,0,0,.46); }
+#report-dialog h2 { font:650 21px/1.4 system-ui,sans-serif; color:inherit; margin:0; }
+#report-dialog p { font:inherit; margin:10px 0 18px; }
+#report-dialog p:empty { display:none; }
+#report-dialog #report-context { margin:2px 0; max-height:3.2em; overflow:auto; }
+#report-dialog #report-privacy { opacity:.8; font-size:15px; }
+#report-dialog form { margin:0; }
+#report-dialog label { font:500 15px/1.5 system-ui,sans-serif; }
+#report-dialog textarea {
+  display:block; box-sizing:border-box; width:100%; margin:8px 0 18px; padding:10px;
+  border:1px solid color-mix(in srgb,currentColor 48%,transparent); border-radius:6px;
+  background:transparent; color:inherit; resize:vertical; font:400 16px/1.55 system-ui,sans-serif;
+}
+.report-buttons { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
+#report-dialog .report-buttons button:last-child {
+  background:var(--ink,var(--reader-text,CanvasText)); color:var(--page,var(--reader-bg,Canvas));
+}
+#report-dialog .report-buttons button:disabled { opacity:.65; cursor:progress; }
+#report-dialog .report-buttons button:last-child:focus-visible { outline-color:var(--ink,var(--reader-text,CanvasText)); }
+@container (max-width: 565px) {
+  .article-actions { gap:4px; justify-content:space-between; font-size:14px; }
+  .article-actions :is(button,summary), .article-actions > a {
+    flex-direction:column; gap:4px; min-width:46px; padding:7px 5px;
+    background:none;
+  }
+  .article-actions .action-icon { width:20px; height:20px; }
+  .article-actions:not(:has(.article-quote)) { justify-content:flex-start; gap:8px; }
+  .article-links { gap:0 8px; font-size:14px; }
+  .article-links :is(a,summary) { gap:4px; padding-inline:2px; }
+  /* Keep the panel and its summary in one flex item on phones. Otherwise
+     display:contents moves the instructions below the blog reply link. */
+  .article-links details.remote-like { flex-basis:100%; }
+  .article-links details.remote-like[open] { display:block; }
+}
+@media (max-width: 540px) {
+  .discussion-tools { font-size:14px; gap:6px; }
+  .remote-object-link { flex-wrap:wrap; }
+  .remote-object-link code { flex:1 0 100%; box-sizing:border-box; white-space:normal; overflow-wrap:anywhere; }
+}
+/* Quote forms expand below the whole row, including Reply and Report.
+   The controls keep their hit area in deeply indented mobile threads. */
+#comment-list .comment-actions {
+  gap:2px 4px; align-items:center; text-align:start; min-width:0;
+}
+.comment-actions .comment-buttons, .comment-actions .comment-quote { display:contents; }
+.comment-actions :is(.comment-buttons button,.comment-like,.comment-total,.comment-quote summary) {
+  display:inline-flex; align-items:center; justify-content:center; gap:4px; margin:0;
+  font:500 14px/1.4 system-ui,sans-serif; color:inherit; background:none;
+  border:0; box-shadow:none; border-radius:8px; list-style:none; box-sizing:border-box;
+}
+.comment-actions :is(.comment-buttons button,.comment-quote summary) {
+  cursor:pointer; padding:6px 8px; min-width:36px; min-height:36px;
+}
+.comment-actions :is(.comment-like,.comment-total):not(button) { padding-inline-end:6px; }
+.comment-actions .comment-quote summary::-webkit-details-marker { display:none; }
+.comment-actions .action-icon { width:18px; height:18px; }
+.comment-actions .comment-buttons button[aria-pressed=true],
+.comment-actions .comment-quote[open] summary {
+  color:var(--hyperlink,var(--color-accent-text,var(--accent,currentColor)));
+  background:color-mix(in srgb,currentColor 9%,transparent); font-weight:650;
+}
+.comment-actions button[aria-pressed=true]:is([value=unlike_comment],[value=unsave_comment]) .action-icon { fill:currentColor; }
+.comment-actions :is(.comment-buttons button,.comment-quote summary):hover { background:color-mix(in srgb,currentColor 14%,transparent); }
+.comment-actions :is(button,summary,textarea):focus-visible { outline:2px solid currentColor; outline-offset:1px; }
+#comment-list .comment-actions :is(.comment-reply-btn,.comment-thread-link) { padding-inline:6px; }
+.comment-actions .comment-quote[open]::details-content { flex:1 0 100%; min-width:0; order:1; }
+.comment-actions .comment-quote form {
+  box-sizing:border-box; flex:1 0 100%; min-width:0; order:1; margin:6px 0;
+  padding:14px; border-radius:10px; background:color-mix(in srgb,currentColor 5%,transparent);
+  font:400 15px/1.55 system-ui,sans-serif; color:inherit; overflow-wrap:anywhere;
+}
+.comment-actions .comment-quote label { display:block; font:inherit; color:inherit; }
+.comment-actions .comment-quote textarea {
+  display:block; width:100%; box-sizing:border-box; resize:vertical; margin:8px 0;
+  padding:8px; border:1px solid color-mix(in srgb,currentColor 30%,transparent);
+  border-radius:6px; background:transparent; color:inherit; font:400 16px/1.5 system-ui,sans-serif;
+}
+.comment-actions .comment-quote form p { font:inherit; margin:8px 0; }
+.comment-actions .comment-quote form button {
+  display:block; min-height:44px; padding:8px 16px; margin:6px 0 0 auto;
+  border:1px solid currentColor; color:inherit; border-radius:8px;
+  font:inherit; font-weight:600; background:none; cursor:pointer;
+}
+.comment-actions .comment-quote form button:hover { background:color-mix(in srgb,currentColor 10%,transparent); }
+@media (pointer:coarse), (max-width:540px) {
+  #comment-list .comment-actions { column-gap:0; }
+  .comment-actions :is(.comment-buttons button,.comment-quote summary,.comment-reply-btn) {
+    min-height:44px; min-width:44px;
+  }
+}
 
 /* Keep the timestamp, contributions and tags together when the feed wraps. */
 .reader-circle .circle-totals, .reader-contributions, .search-page-count {
@@ -122,3 +306,24 @@ a[rel="author"] .note-author-avatar {
   .search-filters select { min-height: 44px; }
   .search-result-meta { gap: .15rem .55rem; }
 }
+
+/* Leave the submission address one click away on an empty discussion. */
+#webmentions:has(.webmention-submission) { margin-top:1rem !important; }
+.webmention-submission summary {
+  cursor:pointer; min-height:44px; padding-block:10px; box-sizing:border-box;
+  font-size:1rem; font-weight:600; line-height:1.5;
+}
+.webmention-submission .webmention-form { margin-top:6px; }
+.webmention-form-row input[type="url"] { min-width:0; }
+#webmentions .webmention-reply, #reply .comment-reply-cancel {
+  display:inline-flex; align-items:center; width:auto; min-height:40px; margin:0;
+  background:none; border:0; color:inherit; padding:0 4px; cursor:pointer;
+  font:inherit; font-size:15px; text-decoration:underline; text-underline-offset:3px;
+}
+#reply .comment-reply-target:not([hidden]) {
+  display:flex; align-items:center; gap:.75rem; font-size:15px;
+  border-inline-start:2px solid currentColor; padding-inline-start:.75rem; overflow-wrap:anywhere;
+}
+#reply .comment-reply-target[hidden] { display:none; }
+#reply .comment-reply-cancel { flex:none; min-width:44px; min-height:44px; margin-inline-start:auto; }
+.comment-reply-context { font-size: .9em; margin-block: .25em; overflow-wrap: anywhere; }

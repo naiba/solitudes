@@ -500,11 +500,13 @@ func storeConversationReplyOnce(note activitypub.Object, sender *model.RemoteAct
 			return err
 		}
 		// Only a redundant public crawl copy belongs to this discussion.
-		// A private grant or an independent source survives deduplication.
+		// The saved link needs the stable post ID even after the inbox
+		// comment takes over display of the reply in the discussion.
 		return tx.Exec(`DELETE FROM remote_posts p WHERE p.object_id=? AND p.author_id=? AND p.visibility IN ('public','unlisted')
  AND p.thread_root_id=(SELECT COALESCE(thread_root_id,id) FROM remote_posts WHERE id=?)
  AND NOT EXISTS(SELECT 1 FROM remote_post_origins o WHERE o.post_id=p.id)
  AND NOT EXISTS(SELECT 1 FROM remote_post_recipients x WHERE x.post_id=p.id)
+ AND NOT EXISTS(SELECT 1 FROM saved_remote_posts s WHERE s.post_id=p.id)
  AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.remote_post_id=p.id) AND NOT EXISTS (SELECT 1 FROM remote_reactions r WHERE r.post_id=p.id)`, remoteID, sender.ID, parent.RemotePostID).Error
 	})
 }

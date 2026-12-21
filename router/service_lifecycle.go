@@ -117,6 +117,12 @@ func scheduledJobs(now time.Time) []scheduledJob {
 		remote("verify Webmention", webmentionWake, func() { verifyDueWebmentions(publicFetchClient()) }),
 		remote("send Webmention", outgoingWebmentionWake, func() { sendDueWebmentions(newFediverseClient()) }),
 		remote("deliver activities", deliveryWake, deliverDueActivities),
+		{name: "deliver notifications", interval: 10 * time.Second, work: func() {
+			if egress.Configured() {
+				deliverNotifications()
+			}
+		}},
+		{name: "notification maintenance", interval: time.Hour, work: cleanNotifications},
 		remote("discover mentions", nil, func() {
 			if activityPubEnabled() {
 				discoverDueMentions(time.Now())

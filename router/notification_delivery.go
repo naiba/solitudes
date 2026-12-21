@@ -1,0 +1,311 @@
+package router
+
+import (
+	"errors"
+	"log"
+	"net/textproto"
+	"slices"
+	"strconv"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/naiba/solitudes"
+	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/notify"
+)
+
+const maxNoticeAttempts = 6
+
+// Claims expire independently of process lifetime. Never hold a transaction
+// or a pooled database connection across SMTP or Telegram network I/O.
+func claimNotification(db *gorm.DB) (*model.NotificationDelivery, error) {
+	var d model.NotificationDelivery
+	result := db.Raw(`UPDATE notification_deliveries SET next_attempt_at=now()+interval '4 minutes',attempts=attempts+1
+ WHERE id=(SELECT id FROM notification_deliveries WHERE finished_at IS NULL AND next_attempt_at<=now()
+ ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`).Scan(&d)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return nil, result.Error
+	}
+	return &d, nil
+}
+
+func deliverNotifications() {
+	db := solitudes.System.DB
+	for range 100 {
+		if draining.Load() {
+			return
+		}
+		// Wait for a remote slot before starting the lease. A shutdown or
+		// a busy proxy must not spend an attempt on an unstarted delivery.
+		var claimed bool
+		if !runRemoteJob(func() {
+			d, err := claimNotification(db)
+			if err != nil {
+				log.Print("notification queue unavailable")
+				return
+			}
+			if d == nil {
+				return
+			}
+			claimed = true
+			sent, err := sendNotification(db, d)
+			if finishErr := finishNotification(db, d, sent, err); finishErr != nil {
+				log.Print("notification outcome unavailable")
+			}
+		}) || !claimed {
+			return
+		}
+	}
+}
+
+func finishNotification(db *gorm.DB, d *model.NotificationDelivery, sent bool, sendErr error) error {
+	now := time.Now()
+	outcome := "skipped"
+	if sent {
+		outcome = "sent"
+	}
+	if sendErr != nil {
+		var smtpErr *textproto.Error
+		permanent := errors.Is(sendErr, notify.ErrRejected) || errors.As(sendErr, &smtpErr) && smtpErr.Code >= 500
+		if !permanent && d.Attempts < maxNoticeAttempts {
+			outcome = ""
+		} else {
+			outcome = "failed"
+		}
+	}
+	values := map[string]any{"outcome": outcome, "finished_at": now}
+	if outcome == "" {
+		values = map[string]any{"next_attempt_at": now.Add(time.Minute << (d.Attempts - 1))}
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		// A late completion cannot overwrite a subsequent lease.
+		result := tx.Model(d).Where("attempts=? AND finished_at IS NULL", d.Attempts).Updates(values)
+		if result.Error != nil || result.RowsAffected == 0 {
+			return result.Error
+		}
+		if outcome == "failed" {
+			log.Printf("notification delivery failed (%s, %s)", d.Channel, d.Kind)
+			// A broken mail server must not generate an endless alert loop.
+			if d.Kind != "notification_failure" {
+				return tx.Exec("SELECT queue_system_notice(current_date::text,'notification_failure')").Error
+			}
+		}
+		return nil
+	})
+}
+
+func cleanNotifications() {
+	db := solitudes.System.DB
+	// The sender pauses when no proxy is configured. Expire stale work
+	// independently, leaving active leases to finish on their own.
+	if err := db.Exec(`UPDATE notification_deliveries SET finished_at=now(),outcome='skipped'
+ WHERE id IN (SELECT id FROM notification_deliveries
+ WHERE finished_at IS NULL AND next_attempt_at<=now() AND created_at<now()-interval '24 hours'
+ ORDER BY next_attempt_at LIMIT 5000 FOR UPDATE SKIP LOCKED)`).Error; err != nil {
+		log.Print("expired notification cleanup failed")
+	}
+	if err := db.Exec("DELETE FROM notification_deliveries WHERE id IN (SELECT id FROM notification_deliveries WHERE finished_at<now()-interval '30 days' LIMIT 5000)").Error; err != nil {
+		log.Print("notification cleanup failed")
+	}
+	if err := db.Model(&model.Account{}).Where("telegram_link_expires_at<=now()").UpdateColumns(map[string]any{"telegram_link_hash": nil, "telegram_link_expires_at": nil}).Error; err != nil {
+		log.Print("expired Telegram link cleanup failed")
+	}
+}
+
+type noticeText struct{ zh, en string }
+
+var notificationText = map[string]noticeText{
+	"comment":              {"你的文章或动态有新评论", "New comment on your post"},
+	"reply":                {"有人回复了你的评论", "New reply to your comment"},
+	"mention":              {"有人提到了你", "You were mentioned"},
+	"message":              {"你收到了一条私信", "New direct message"},
+	"follow_request":       {"有人申请关注你", "New follow request"},
+	"quote_request":        {"有人申请引用你的内容", "New quote request"},
+	"follow":               {"你有一位新关注者", "New follower"},
+	"like":                 {"有人赞了你的内容", "New like"},
+	"repost":               {"有人转发了你的内容", "New repost"},
+	"webmention":           {"其他网站引用或回复了你的文章", "New Webmention"},
+	"report":               {"有新举报待处理", "New report to review"},
+	"moderation":           {"有评论待审核", "Comment awaiting review"},
+	"activity_failure":     {"联邦消息投递失败，请检查队列", "Check failed ActivityPub deliveries"},
+	"webmention_failure":   {"站外通知投递失败，请检查队列", "Check failed Webmention deliveries"},
+	"notification_failure": {"通知发送失败，请检查通知配置", "Check notification delivery settings"},
+}
+
+var sendNotificationTelegram = notify.SendTelegram
+
+func sendNotification(db *gorm.DB, d *model.NotificationDelivery) (bool, error) {
+	if d.Attempts > maxNoticeAttempts || time.Since(d.CreatedAt) > 24*time.Hour {
+		return false, nil
+	}
+	cfg := solitudes.System.Config()
+	if !validSiteDomain() {
+		return false, nil
+	}
+	system := systemNotification(d.Kind)
+	var a model.Account
+	if d.Recipient != "system" {
+		if err := db.Take(&a, "id=? AND disabled_at IS NULL AND email_verified_at IS NOT NULL", d.Recipient).Error; err != nil {
+			return false, noticeLookupError(err)
+		}
+		if system && !a.Role.IsAdmin() {
+			return false, nil
+		}
+		if !system && !slices.Contains(a.NotificationChoices(), d.Channel+":"+d.Kind) {
+			return false, nil
+		}
+	} else if !system {
+		return false, nil
+	}
+	var chat string
+	switch d.Channel {
+	case "email":
+		if a.Email == "" || cfg.Email.Host == "" || cfg.Email.User == "" || system && cfg.SystemEmailDisabled {
+			return false, nil
+		}
+	case "telegram":
+		if system {
+			if cfg.SystemTelegramDisabled || cfg.TGBotToken == "" || cfg.TGChatID == "" {
+				return false, nil
+			}
+			chat = cfg.TGChatID
+		} else {
+			if !telegramBound(&a, cfg.TGBotToken) || a.TelegramBoundAt.After(d.CreatedAt) {
+				return false, nil
+			}
+			chat = strconv.FormatInt(*a.TelegramChatID, 10)
+		}
+	default:
+		return false, nil
+	}
+	path, err := notificationPath(db, &a, d)
+	if err != nil || path == "" {
+		return false, noticeLookupError(err)
+	}
+	text, ok := notificationText[d.Kind]
+	if !ok {
+		return false, nil
+	}
+	subject := text.zh + " / " + text.en
+	if a.NotificationLanguage == "en" {
+		subject = text.en
+	} else if a.NotificationLanguage == "zh" {
+		subject = text.zh
+	}
+	link := "https://" + cfg.Site.Domain + path
+	if d.Channel == "telegram" {
+		err = sendNotificationTelegram(cfg.TGBotToken, chat, subject+"\n"+link)
+	} else if d.Origin == "article" && d.Kind == "reply" {
+		return sendArticleReplyNotice(db, &a, d, subject, link)
+	} else {
+		err = notify.SendNotice(a.Email, subject, link)
+	}
+	return err == nil, err
+}
+
+func noticeLookupError(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	return err
+}
+
+func sendArticleReplyNotice(db *gorm.DB, a *model.Account, d *model.NotificationDelivery, subject, link string) (bool, error) {
+	var c, parent model.Comment
+	if err := db.Select("id,account_id,reply_to,email_tracking_token").Take(&c, "id=?", d.EventID).Error; err != nil || c.ReplyTo == nil {
+		return false, noticeLookupError(err)
+	}
+	// Remote replies carry no local receipt token.
+	if c.EmailTrackingToken == nil {
+		err := notify.SendNotice(a.Email, subject, link)
+		return err == nil, err
+	}
+	if err := db.Select("article_id,account_id,content,user_agent").Take(&parent, "id=? AND account_id=?", *c.ReplyTo, a.ID).Error; err != nil {
+		return false, noticeLookupError(err)
+	}
+	recipient, err := replyNotificationRecipient(&parent)
+	if err != nil || recipient == nil || commentAuthorIsRecipient(&c, recipient) {
+		return false, noticeLookupError(err)
+	}
+	if err = notify.SendReplyNotice(recipient, *c.EmailTrackingToken, a.NotificationLanguage); err != nil {
+		return false, err
+	}
+	// The mailbox may load the receipt before acknowledging SMTP DATA.
+	if err = db.Model(&c).Where("email_read_status IS NULL").UpdateColumn("email_read_status", "unread").Error; err != nil {
+		log.Print("could not save private email receipt")
+	}
+	return true, nil
+}
+
+func systemNotification(kind string) bool {
+	switch kind {
+	case "report", "moderation", "activity_failure", "webmention_failure", "notification_failure":
+		return true
+	}
+	return false
+}
+
+// All links stay on this site. Private notices never contain a sender,
+// snippet, external actor URL, title or the reason supplied by a reporter.
+func notificationPath(db *gorm.DB, a *model.Account, d *model.NotificationDelivery) (string, error) {
+	var count int64
+	switch d.Origin {
+	case "report":
+		err := db.Model(&model.ContentReport{}).Where("id=? AND resolved_at IS NULL", d.EventID).Count(&count).Error
+		if err != nil || count == 0 {
+			return "", err
+		}
+		return "/admin/reports", nil
+	case "moderation":
+		err := db.Model(&model.Comment{}).Where("id=? AND is_spam AND NOT private AND NOT held_while_closed", d.EventID).Count(&count).Error
+		if err != nil || count == 0 {
+			return "", err
+		}
+		return "/admin/comments", nil
+	case "activity_failure":
+		return "/admin/fediverse/deliveries", nil
+	case "webmention_failure":
+		return "/admin/webmentions/outgoing", nil
+	case "notification_failure":
+		return "/admin/settings#telegram", nil
+	case "follow_request":
+		if !isFederated(a) {
+			return "", nil
+		}
+		err := pendingFollowRequests(db, a).Where(model.FollowNoticeKey+"=?", d.EventID).Count(&count).Error
+		if err != nil || count == 0 {
+			return "", err
+		}
+		return libraryPath + "#requests", nil
+	case "quote_request":
+		if !isFederated(a) && !isReaderActor(a) {
+			return "", nil
+		}
+		var g model.QuoteGrant
+		if err := visibleQuoteRequests(db, a).Where("id=? AND state='pending'", d.EventID).Take(&g).Error; err != nil {
+			return "", err
+		}
+		subject, err := readLocalSubject(db, g.Target, false)
+		if err != nil || subject.Author.ID != a.ID || subject.blocks(g.Actor) || g.Actor == actorID(a.ID) {
+			return "", err
+		}
+		// Quote approval is an authorization decision. A muted discussion
+		// suppresses its replies and reactions, not consent requests.
+		if isReaderActor(a) {
+			return "/account#quotes", nil
+		}
+		return libraryPath + "#quotes", nil
+	}
+	notices, err := matchingNotifications(db, a, d)
+	if err != nil || len(notices) != 1 {
+		return "", err
+	}
+	if d.Origin == "follow" {
+		return libraryPath + "#notifications", nil
+	}
+	if d.Kind == "message" {
+		return "/following/private", nil
+	}
+	return notices[0].Link, nil
+}

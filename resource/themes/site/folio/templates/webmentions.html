@@ -5,14 +5,18 @@
      other outbound link; the markup stays h-cite for IndieWeb readers.
      Every response shows a face: the author's photo when the source has
      one (served by the site's image proxy, so the visitor's browser never
-     contacts that site), otherwise a generated avatar. Only a real photo is marked u-photo,
-     so IndieWeb readers never take the generated one for the author's. */}}
+     contacts that site), otherwise the site icon. Only a real photo is marked u-photo,
+     so IndieWeb readers never take the site icon for the author's. */}}
 {{$mentions := .Data.webmentions}}
 {{if or .Data.webmention_form (and $mentions $mentions.Count)}}
 <section class="webmentions folio-narrow" id="webmentions" data-testid="webmentions" aria-labelledby="webmentions-title">
+    {{$empty := not (and $mentions $mentions.Count)}}
+    {{if $empty}}
+    <details class="webmention-submission"><summary id="webmentions-title">{{.Tr.T "webmentions"}}</summary>
+    {{else}}
     <hr>
     <h2 class="webmentions-heading" id="webmentions-title">{{.Tr.T "webmentions"}}</h2>
-    {{if $mentions}}
+    {{end}}
     {{template "site/webmention_faces" (dict "kind" "likes" "label" (.Tr.T "liked_by") "items" $mentions.Likes)}}
     {{template "site/webmention_faces" (dict "kind" "reposts" "label" (.Tr.T "reposted_by") "items" $mentions.Reposts)}}
     {{template "site/webmention_faces" (dict "kind" "bookmarks" "label" (.Tr.T "bookmarked_by") "items" $mentions.Bookmarks)}}
@@ -22,10 +26,12 @@
         <li class="response webmention p-comment h-cite" id="webmention-{{.ID}}" data-testid="webmention">
             <p class="response-byline"><a class="response-author p-author h-card u-url" href="{{externalLink (or .AuthorURL .URL)}}" target="_blank" rel="nofollow ugc noopener noreferrer" data-testid="webmention-author"><img{{if proxiedImage .AuthorPhoto}} class="u-photo" src="{{proxiedImage .AuthorPhoto}}"{{else}} src="{{generatedAvatarURL (or .AuthorURL .Source)}}"{{end}} alt="" width="24" height="24" loading="lazy" referrerpolicy="no-referrer" data-testid="webmention-avatar"><span class="p-name">{{.AuthorName}}</span></a><a class="response-permalink u-url" href="{{externalLink .URL}}" target="_blank" rel="nofollow ugc noopener noreferrer"><time class="dt-published" datetime="{{iso8601 .Date}}">{{tf .Date ($.Tr.T "date_format")}}</time></a><span class="response-kind">{{if eq .Type "reply"}}{{$.Tr.T "webmention_replied"}}{{else}}{{$.Tr.T "webmention_mentioned"}}{{end}}</span></p>
             {{if .Content}}<p class="response-text p-content">{{.Content}}</p>{{end}}
+            {{if and $.Data.webmention_form (eq .Type "reply") (not .RemoteActorID)}}
+            <button type="button" class="webmention-reply" data-webmention-id="{{.ID}}" data-reply-label="{{$.Tr.T "webmention_reply_notice" .AuthorName}}">{{$.Tr.T "reply"}}</button>
+            {{end}}
         </li>
         {{end}}
     </ol>
-    {{end}}
     {{end}}
     {{if .Data.webmention_form}}
     {{/* Anyone may answer from their own site: link to this page, then tell
@@ -40,6 +46,7 @@
         <p class="webmention-status" role="status" aria-live="polite" data-testid="webmention-status"></p>
     </form>
     {{end}}
+    {{if $empty}}</details>{{end}}
 </section>
 {{end}}
 {{end}}

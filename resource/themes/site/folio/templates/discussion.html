@@ -1,0 +1,48 @@
+{{define "site/discussion"}}
+{{template "site/webmentions" .}}
+{{if or (not .Data.article.DisableComment) (gt .Data.article.CommentNum 0)}}
+<section id="comments" class="comments-section{{if eq .OgType "article"}} folio-narrow{{end}}" aria-labelledby="comments-title">
+  <div id="reply-list">
+    <div class="discussion-heading">
+      <h2 id="comments-title" class="comments-heading">{{.Tr.T "comments"}}{{if .Data.article.CommentNum}} <span data-testid="article-comment-count">{{.Data.article.CommentNum}}</span>{{end}}</h2>
+      {{template "site/discussion_tools" .}}
+    </div>
+    {{if not .Data.article.DisableComment}}
+        <form class="comment-form" id="reply" data-testid="comment-form" novalidate>
+{{/* Encode the inner path first; html/template escapes the complete return_to query value once. */}}
+{{if .Account}}<p class="comment-identity">{{.Tr.T "comment_as"}} <a href="{{profilePath .Account}}">{{.Account.Nickname}}</a></p>{{else}}<div class="comment-identity comment-guest-prompt"><p>{{.Tr.T "sign_in_to_comment_hint"}}</p><div class="comment-auth-actions"><a class="comment-auth-login" href="/login?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-sign-in">{{.Tr.T "sign_in"}}</a><a class="comment-auth-register" href="/register?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-register">{{.Tr.T "create_account"}}</a></div></div>{{end}}
+            {{/* Guest commenting was removed: only signed-in accounts see the form. */}}
+            {{if .Account}}
+            <p class="comment-form-hint" id="comment-reply-hint">{{if and .Data.likes .Data.likes.Muted}}{{.Tr.T "comment_notifications_muted"}}{{else}}{{.Tr.T "comment_reply_notification_hint"}}{{end}}{{if .Data.reader_reply}} {{.Tr.T "reader_reply_notice"}}{{end}}</p>
+            <p class="comment-form-status" id="comment_form_status" data-testid="comment-pending" role="status" aria-live="polite"></p>
+            <div class="comment-reply-target" id="comment_reply_target" hidden>
+                <span id="comment_reply_target_text" aria-live="polite"></span>
+                <button type="button" class="comment-reply-cancel">{{.Tr.T "cancel"}}</button>
+            </div>
+            <label class="sr-only" for="id_content">{{.Tr.T "comment_content"}}</label>
+            <div class="comment-editor">
+                {{template "site/comment_markdown_tools" .}}
+                <textarea id="id_content" name="content" data-testid="comment-content" rows="6" placeholder="{{.Tr.T "comment_placeholder"}}" aria-describedby="comment_reply_target_text comment-reply-hint comment_content_error" aria-invalid="false"></textarea>
+            </div>
+            <p class="comment-form-error" id="comment_content_error" role="alert"></p>
+            {{template "site/comment_preview" .}}
+            <input type="hidden" maxlength="64" id="id_nickname" name="nickname" autocomplete="nickname">
+            <button type="submit" class="folio-btn" id="comment_submit_btn" data-testid="comment-submit">{{.Tr.T "submit_comment"}}</button>
+            <input type="hidden" value="{{.Data.article.Slug}}" id="id_slug">
+            <input type="hidden" id="id_reply_to" value="">
+            {{end}}
+        </form>
+        {{end}}
+    <div id="comment-list">
+        {{template "site/comment_navigation" .}}
+        {{template "site/comments_entry" (dict "viewer" (and .Data.current_public_article .Account) "comments" .Data.article.Comments "tr" .Tr "Conf" $.Conf "thread" .Data.thread "closed" .Data.article.DisableComment)}}
+        {{if .Data.article.DisableComment}}<p class="comments-closed" data-testid="comments-closed">{{with .Data.article.CommentsClosedDate}}{{if not .IsZero}}{{$.Tr.T "comments_closed_on" (tf . ($.Tr.T "date_format"))}}{{else}}{{$.Tr.T "comments_closed"}}{{end}}{{end}}</p>{{end}}
+        {{template "site/pagination" (dict "nav" .Data.comment_navigation "tr" .Tr)}}
+    </div>
+  </div>
+</section>
+{{else}}
+{{/* Readers can still restore notifications when an empty discussion is closed. */}}
+{{template "site/discussion_tools" .}}
+{{end}}
+{{end}}

@@ -11,32 +11,40 @@ import (
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/activitypub"
-	"github.com/naiba/solitudes/pkg/content"
 )
 
 func localQuoteMode(db *gorm.DB, a *model.Article, viewer *model.Account) (string, error) {
-	if a.DisableComment || !canShare(a, viewer) {
-		return "", nil
-	}
-	if viewer.ID == a.Author.ID {
-		return "public", nil
-	}
-	switch a.Author.QuotePolicy {
-	case "public", "manual":
-		return a.Author.QuotePolicy, nil
-	case "followers":
-		var n int64
-		if err := db.Model(&model.FediverseFollower{}).Where("account_id=? AND actor_id=? AND NOT pending", a.Author.ID, actorID(viewer.ID)).Count(&n).Error; err != nil {
-			return "", err
-		}
-		if n > 0 {
-			return "public", nil
-		}
-	}
-	return "", nil
+	return subjectQuoteMode(db, &localSubject{article: a, Author: &a.Author}, viewer)
 }
 
-func quoteLocalArticle(w http.ResponseWriter, r *http.Request, account *model.Account, id string, generation int) error {
+func subjectQuoteMode(db *gorm.DB, s *localSubject, viewer *model.Account) (string, error) {
+	if s.article.DisableComment || !canShare(s.article, viewer) || s.blocks(actorID(viewer.ID)) || personalBlock(viewer, actorID(s.Author.ID)) {
+		return "", nil
+	}
+	following := false
+	if effectiveQuotePolicy(s.Author) == "followers" && viewer.ID != s.Author.ID {
+		var n int64
+		if err := db.Model(&model.FediverseFollower{}).Where("account_id=? AND actor_id=? AND NOT pending", s.Author.ID, actorID(viewer.ID)).Count(&n).Error; err != nil {
+			return "", err
+		}
+		following = n > 0
+	}
+	return authorQuoteMode(s.Author, viewer, following), nil
+}
+
+func authorQuoteMode(writer, viewer *model.Account, following bool) string {
+	policy := effectiveQuotePolicy(writer)
+	if writer.ID == viewer.ID || policy == "followers" && following {
+		return "public"
+	}
+	switch policy {
+	case "public", "manual":
+		return policy
+	}
+	return ""
+}
+
+func quoteLocalArticle(w http.ResponseWriter, r *http.Request, account *model.Account, id string, generation int, commentID string, commentGeneration int) error {
 	if !isFederated(account) {
 		return newHTTPError(403)
 	}
@@ -46,14 +54,20 @@ func quoteLocalArticle(w http.ResponseWriter, r *http.Request, account *model.Ac
 	}
 	db := solitudes.System.DB.WithContext(r.Context())
 	ref := withFederationGeneration(articleObjectID(id), generation)
-	a, err := quotedArticle(db, ref, false)
+	if commentID != "" {
+		ref = withFederationGeneration(commentObjectID(commentID), generation+commentGeneration)
+	}
+	a, err := readLocalSubject(db, ref, false)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return newHTTPError(404)
 	}
 	if err != nil {
 		return err
 	}
-	mode, err := localQuoteMode(db, a, account)
+	if a.article.ID != id || a.article.FederationGeneration != generation || a.comment != nil && a.comment.FederationGeneration != commentGeneration {
+		return newHTTPError(404)
+	}
+	mode, err := subjectQuoteMode(db, a, account)
 	if err != nil {
 		return err
 	}
@@ -70,14 +84,14 @@ func quoteLocalArticle(w http.ResponseWriter, r *http.Request, account *model.Ac
 // Recheck consent under the publication lock. The prepared Note must never
 // carry a stamp for a different generation, owner or approval policy.
 func createLocalGrant(tx *gorm.DB, owner *model.Account, a *model.Article) error {
-	target, err := quotedArticle(tx, a.Quote, true)
+	target, err := readLocalSubject(tx, a.Quote, true)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return newHTTPError(409)
 	}
 	if err != nil {
 		return err
 	}
-	mode, err := localQuoteMode(tx, target, owner)
+	mode, err := subjectQuoteMode(tx, target, owner)
 	if err != nil {
 		return err
 	}
@@ -88,7 +102,7 @@ func createLocalGrant(tx *gorm.DB, owner *model.Account, a *model.Article) error
 	g := model.QuoteGrant{AccountID: target.Author.ID, Actor: actor, Quote: quote, Target: a.Quote, RequestID: quote + "/quote", QuoteKey: remoteObjectKey(actor, quote), RequestKey: remoteObjectKey(actor, quote+"/quote"), State: "approved", Public: true}
 	if mode == "manual" {
 		g.State = "pending"
-		g.Excerpt = content.Excerpt(a.ContentFor(nil, nil), 500)
+		g.Excerpt = a.PublicExcerpt(500)
 	} else {
 		g.ID = strings.TrimPrefix(a.QuoteAuthorization, quoteStamp(""))
 	}
@@ -124,15 +138,20 @@ func localQuotedPost(db *gorm.DB, quote model.OutgoingQuote) (*remotePostView, e
 	if g.Target != quote.Quote || quoteStamp(g.ID) != quote.QuoteAuthorization || actorID(g.AccountID) != quote.QuoteAuthor {
 		return nil, nil
 	}
-	a, err := quotedArticle(db, quote.Quote, false)
+	a, err := readLocalSubject(db, quote.Quote, false)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	p := model.RemotePost{Title: a.Title, AuthorName: a.Author.Nickname, AuthorURL: profilePath(&a.Author), URL: articlePathOf(a)}
-	return &remotePostView{localQuote: true, Post: p, Text: content.Excerpt(a.ContentFor(nil, nil), 500)}, nil
+	p := model.RemotePost{AuthorName: a.Author.Nickname, AuthorURL: profilePath(a.Author)}
+	if c := a.comment; c != nil {
+		p.URL = commentLink(a.article, c.ID)
+		return &remotePostView{localQuote: true, Post: p, Text: clipText(commentText(c.Content, c.Markdown), 500)}, nil
+	}
+	p.Title, p.URL = a.article.Title, articlePathOf(a.article)
+	return &remotePostView{localQuote: true, Post: p, Text: a.article.PublicExcerpt(500)}, nil
 }
 
 // Accepting a request alone is not evidence of publication. Only the

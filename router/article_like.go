@@ -14,14 +14,14 @@ import (
 )
 
 type articleLikes struct {
-	Total                                          int
-	Liked                                          bool
-	ObjectURL                                      string
-	Saved, Muted, Reported, Announced, CanAnnounce bool
-	QuoteMode                                      string
-	Shares, QuoteCount                             int
-	LikedBy, SharedBy, Quotes                      []interactionMember
-	Page, Previous, Next                           int
+	Total                                int
+	Liked                                bool
+	ObjectURL                            string
+	Saved, Muted, Announced, CanAnnounce bool
+	QuoteMode                            string
+	Shares, QuoteCount                   int
+	LikedBy, SharedBy, Quotes            []interactionMember
+	Page, Previous, Next                 int
 }
 
 func loadArticleLikes(db *gorm.DB, article *model.Article, viewer *model.Account, external articleWebmentions, pages ...int) (articleLikes, error) {
@@ -63,8 +63,6 @@ func loadArticleLikes(db *gorm.DB, article *model.Article, viewer *model.Account
 				likes.Saved = true
 			case "mute":
 				likes.Muted = true
-			case "report":
-				likes.Reported = true
 			case "announce":
 				likes.Announced = true
 			}
@@ -231,6 +229,17 @@ func readInteractionTotals(db *gorm.DB, ids []string) ([]model.ArticleInteractio
 }
 
 func (l *articleLikes) quotePage(db *gorm.DB, a *model.Article, offset, limit int) error {
+	return readQuotePages(db, map[string]*model.Account{articleObjectIDOf(a): &a.Author}, map[string]*articleLikes{articleObjectIDOf(a): l}, offset, limit)
+}
+
+func readQuotePages(db *gorm.DB, authors map[string]*model.Account, pages map[string]*articleLikes, offset, limit int) error {
+	if len(authors) == 0 {
+		return nil
+	}
+	refs := make([]string, 0, len(authors))
+	for ref := range authors {
+		refs = append(refs, ref)
+	}
 	// A local stamp is indexed on the quoting article. Match the current
 	// generation and author before revealing the title or slug. Stream the
 	// grants so the block filters affect the total as well as the sample.
@@ -239,10 +248,10 @@ func (l *articleLikes) quotePage(db *gorm.DB, a *model.Article, offset, limit in
 		return err
 	}
 	local := articleObjectID("")
-	rows, err := db.Table("quote_grants g").Select("g.actor,g.quote,p.id,p.federation_generation,p.title,p.slug,u.role,u.username").
+	rows, err := db.Table("quote_grants g").Select("g.account_id,g.target,g.actor,g.quote,p.id,p.federation_generation,p.title,p.slug,u.role,u.username").
 		Joins("LEFT JOIN articles p ON p.outgoing_quote_authorization=?||g.id::text AND p.outgoing_quote=g.target AND NOT p.outgoing_rejected AND p.visibility='public' AND p.template_id=?", quoteStamp(""), solitudes.ArticleTemplateID).
 		Joins("LEFT JOIN accounts u ON u.id=p.author_id AND g.actor=?||u.id::text AND u.disabled_at IS NULL AND u.federation_paused_at IS NULL", actorID("")).
-		Where("g.account_id=? AND g.target=? AND g.state='approved' AND g.public", a.Author.ID, articleObjectIDOf(a)).
+		Where("g.target IN ? AND g.state='approved' AND g.public", refs).
 		Order("g.created_at DESC,g.id").Rows()
 	if err != nil {
 		return err
@@ -250,15 +259,16 @@ func (l *articleLikes) quotePage(db *gorm.DB, a *model.Article, offset, limit in
 	defer rows.Close()
 	for rows.Next() {
 		var g struct {
-			Actor, Quote, ID, Title, Slug string
-			FederationGeneration          int
-			Role                          model.Role
-			Username                      *string
+			AccountID, Target, Actor, Quote, ID, Title, Slug string
+			FederationGeneration                             int
+			Role                                             model.Role
+			Username                                         *string
 		}
 		if err := db.ScanRows(rows, &g); err != nil {
 			return err
 		}
-		if personalBlock(&a.Author, g.Actor) || blocks.actor(g.Actor) {
+		author, l := authors[g.Target], pages[g.Target]
+		if author == nil || l == nil || author.ID != g.AccountID || personalBlock(author, g.Actor) || blocks.actor(g.Actor) {
 			continue
 		}
 		var link interactionMember

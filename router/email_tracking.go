@@ -68,7 +68,7 @@ func trackEmailReadRedirect(writer http.ResponseWriter, httpRequest *http.Reques
 
 	// Query comment by token and load related article
 	var comment model.Comment
-	err := solitudes.System.DB.Preload("Article").Take(&comment, "email_tracking_token = ?", trackingToken).Error
+	err := publicCommentRows(solitudes.System.DB).Preload("Article", "visibility='public'").Take(&comment, "email_tracking_token = ?", trackingToken).Error
 	if err != nil || comment.Article == nil {
 		// Invalid token or article not found, redirect to home
 		return redirectResponse(writer, httpRequest, "/", http.StatusFound)

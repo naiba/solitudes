@@ -269,6 +269,14 @@ func TestTOCHeadingCount(t *testing.T) {
 	if got := tocHeadingCount([]*model.ArticleTOC{nil, root}); got != 3 {
 		t.Fatalf("nested headings including parent pointers = %d, want 3", got)
 	}
+	tree := []*model.ArticleTOC{nil, root}
+	limited := tocThroughDepth(tree, 2)
+	if len(limited) != 1 || len(limited[0].SubTitles) != 1 || limited[0].SubTitles[0].Title != "Child" || tocHeadingCount(limited) != 2 {
+		t.Fatalf("unexpected outline at depth two: %+v", limited)
+	}
+	if tocHeadingCount(tree) != 3 || tocHeadingCount(tocThroughDepth(tree, 0)) != 0 || tocHeadingCount(tocThroughDepth(nil, 3)) != 0 {
+		t.Fatal("truncation changed the original tree or included headings at zero depth")
+	}
 	if got := tocHeadingCount(nil); got != 0 {
 		t.Fatalf("empty headings = %d, want 0", got)
 	}

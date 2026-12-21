@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 )
@@ -28,6 +30,93 @@ func accountRequest(s *followingTestSite, method, path, session, body, media str
 	rec := httptest.NewRecorder()
 	s.pages.ServeHTTP(rec, req)
 	return rec
+}
+
+func TestPostgresLoginInputAndAccountLookupFailures(t *testing.T) {
+	db, _, reader := auditTestDB(t)
+	hash, err := bcrypt.GenerateFromPassword([]byte("correct-password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&reader).Update("password_hash", string(hash)).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SOLITUDES_E2E", "")
+	app := newTestRouter()
+	app.Use(auditMiddleware, auth, csrfGuard)
+	app.Post("/login", guestRequired, loginHandler)
+	const form = "application/x-www-form-urlencoded"
+	const credentials = "email=unknown@example.test&password=private-input&captchaId=login-challenge&captcha=answer"
+	for _, tc := range []struct {
+		name, media, body string
+		status            int
+		reason            string
+	}{
+		{"empty", form, "", 400, "invalid_login_form"},
+		{"invalid email", form, strings.Replace(credentials, "@", "", 1), 400, "invalid_login_form"},
+		{"missing password", form, strings.Replace(credentials, "private-input", "", 1), 400, "invalid_login_form"},
+		{"missing challenge", form, strings.Replace(credentials, "login-challenge", "", 1), 400, "invalid_login_form"},
+		{"missing answer", form, strings.TrimSuffix(credentials, "answer"), 400, "invalid_login_form"},
+		{"malformed form", form, credentials + "&extra=%ZZ", 400, "invalid_login_form"},
+		{"malformed multipart", "multipart/form-data", credentials, 400, "invalid_login_form"},
+		{"malformed JSON", "application/json", `{"password":"private-input"}{}`, 400, "invalid_login_form"},
+		{"malformed XML", "text/xml", "<password>private-input", 400, "invalid_login_form"},
+		{"unsupported type", "text/plain", credentials, 415, "request_rejected"},
+		{"wrong captcha", form, strings.Replace(credentials, "answer", "incorrect", 1), 400, "invalid_captcha"},
+		{"unknown account", form, credentials, 401, "invalid_credentials"},
+		{"wrong password", form, strings.Replace(credentials, "unknown@example.test", reader.Email, 1), 401, "invalid_credentials"},
+		{"lookup failure", form, credentials, 500, "database_42P01"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.status == 500 {
+				if err := db.Exec("ALTER TABLE accounts RENAME TO unavailable_accounts").Error; err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := db.Exec("ALTER TABLE unavailable_accounts RENAME TO accounts").Error; err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			if err := captchaStore.Set("login-challenge", "answer"); err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "https://example.test/login", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", tc.media)
+			req.Header.Set("Origin", "https://example.test")
+			resp := httptest.NewRecorder()
+			app.ServeHTTP(resp, req)
+			if resp.Code != tc.status || resp.Header().Get("Set-Cookie") != "" || resp.Header().Get("Location") != "" {
+				t.Errorf("login returned %d, want %d with no cookie or redirect", resp.Code, tc.status)
+			}
+			unused := tc.reason == "invalid_login_form" || tc.status == 415
+			if retained := captchaStore.Get("login-challenge", true) == "answer"; retained != unused {
+				t.Errorf("captcha retained=%t, want %t", retained, unused)
+			}
+			var event model.AuditEvent
+			if err := db.Where("request_id = ?", resp.Header().Get("X-Request-ID")).Take(&event).Error; err != nil {
+				t.Fatal(err)
+			}
+			action, outcome := "session.login", "failure"
+			if tc.status == 500 {
+				action = "request.error"
+			} else if tc.status == 401 {
+				outcome = "denied"
+			}
+			if event.Status != tc.status || event.Action != action || event.Outcome != outcome || event.Reason != tc.reason || event.ActorID != "" {
+				t.Errorf("unexpected audit: %d %s %s %s", event.Status, event.Action, event.Outcome, event.Reason)
+			}
+			for _, sensitive := range []string{"private-input", "unknown@example.test", reader.Email, "loginForm.", "login-challenge"} {
+				if strings.Contains(resp.Body.String(), sensitive) || strings.Contains(event.Details, sensitive) {
+					t.Error("response or audit disclosed login data")
+				}
+			}
+		})
+	}
+	var sessions int64
+	if err := db.Model(&model.LoginSession{}).Count(&sessions).Error; err != nil || sessions != 0 {
+		t.Fatalf("failed logins left %d sessions: %v", sessions, err)
+	}
 }
 
 func TestPostgresLogoutRevokesOnlyCurrentSession(t *testing.T) {

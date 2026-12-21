@@ -1,5 +1,5 @@
 {{define "site/share_button"}}
-<button type="button" class="article-share" data-share-open data-testid="article-share" aria-label="{{.Tr.T "share_article"}}" title="{{.Tr.T "share_article"}}" aria-haspopup="dialog" aria-controls="article-share-dialog" data-url="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> {{.Tr.T "share"}}</button>
+<button type="button" class="article-share" data-share-open data-testid="article-share" aria-label="{{.Tr.T "share_article"}}" title="{{.Tr.T "share_article"}}" aria-haspopup="dialog" aria-controls="article-share-dialog" data-url="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}">{{template "site/action_icon" "share"}}{{.Tr.T "share"}}</button>
 {{end}}
 
 {{define "site/share_dialog"}}
@@ -20,9 +20,16 @@
 {{end}}
 
 {{define "site/reading_toc"}}
-{{if .Data.article.Toc}}
-<nav class="indie-toc" data-testid="article-toc" aria-label="{{.Tr.T "toc"}}"><ol class="toc">{{template "site/article_title_item" (dict "Items" .Data.article.Toc "Prefix" "" "Plain" (tocSelfNumbered .Data.article.Toc))}}</ol></nav>
-{{end}}
+<nav class="indie-toc" data-testid="article-toc" aria-label="{{.Tr.T "toc"}}">
+    <details>
+        <summary>
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 4h1m4 0h11M2 10h1m4 0h11M2 16h1m4 0h11"/></svg>
+            {{.Tr.T "toc"}}
+            <span class="toc-section">{{.Tr.T "toc_sections" (int2str .Count)}}</span>
+        </summary>
+        <ol class="toc">{{template "site/article_title_item" .Items}}</ol>
+    </details>
+</nav>
 {{end}}
 
 {{define "site/image_dialog"}}

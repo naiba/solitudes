@@ -195,7 +195,13 @@ func publicReplyBody(db *gorm.DB, note activitypub.Object, author string) (strin
 }
 
 func confirmReplyBody(tx *gorm.DB, note activitypub.Object, cm *model.Comment) error {
-	content, revision, err := publicReplyBody(tx, note, cm.RemoteAuthorURL)
+	// A conversation reply can replace a crawl copy. Wait for pending saves
+	// before the subsequent DELETE takes its snapshot of the bookmarks.
+	db := tx
+	if cm.RemotePostID != nil {
+		db = tx.Clauses(lockForUpdate)
+	}
+	content, revision, err := publicReplyBody(db, note, cm.RemoteAuthorURL)
 	if err != nil {
 		return err
 	}
@@ -1322,6 +1328,11 @@ func withdrawLockedPost(tx *gorm.DB, stored model.RemotePost, record moderationR
 		Delete(&model.RemotePost{})
 	if deleted.Error != nil || deleted.RowsAffected != 0 {
 		return deleted.Error
+	}
+	// Replies can keep a tombstone, which does not trigger ON DELETE CASCADE.
+	// A withdrawn copy must release the saved slot for every reader too.
+	if err := tx.Where("post_id=?", stored.ID).Delete(&model.SavedRemotePost{}).Error; err != nil {
+		return err
 	}
 	return tx.Model(&model.RemotePost{}).Where("id = ?", stored.ID).Updates(map[string]any{"deleted_at": time.Now(), "content": "",
 		"summary": "", "attachments": "", "title": "", "poll": "", "emojis": "", "author_emojis": ""}).Error

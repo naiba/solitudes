@@ -344,6 +344,29 @@ func TestPostgresWebmentionVerificationDropsMentionsOfArticlesThatClosed(t *test
 	}
 }
 
+func TestPostgresCommentLinksDoNotSendWebmentions(t *testing.T) {
+	s := readerInteractionSite(t, "indie")
+	verifyReader(t, s)
+	s.pages.Get("/{slug}", article)
+	const target = "https://example.org/flowers"
+	if !webmentionEnabled() {
+		t.Fatal("Webmention must be enabled to test which links get notified")
+	}
+	status, id := postComment(t, s, "See [these flowers]("+target+").")
+	if status != http.StatusOK || id == "" {
+		t.Fatalf("comment was not published: %d", status)
+	}
+	status, body, _ := s.page(t, http.MethodGet, articlePathOf(&s.post), "", nil)
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(body))
+	if status != http.StatusOK || err != nil || doc.Find("#comment-"+id+" .comment-markdown a").AttrOr("href", "") != externalLink(target) {
+		t.Fatalf("expected a publicly visible comment with a redirected link: %d %v", status, err)
+	}
+	var count int64
+	if err := s.db.Model(&model.OutgoingWebmention{}).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("unexpected Webmention jobs after posting a comment: %d %v", count, err)
+	}
+}
+
 func TestPostgresArticlePagesAdvertiseAndShowWebmentions(t *testing.T) {
 	db := newWebmentionTestSite(t)
 	open := createWebmentionArticle(t, db, "open-post", model.VisibilityPublic, false)
@@ -384,7 +407,9 @@ func TestPostgresArticlePagesAdvertiseAndShowWebmentions(t *testing.T) {
 			app := newTestRouter(testHTTPOptions{Views: globalDynamicEngine})
 			app.Use(trans)
 			app.Get("/:slug", article)
-			response, err := testRequest(app, httptest.NewRequest(http.MethodGet, "/open-post", nil))
+			req := httptest.NewRequest(http.MethodGet, "/open-post", nil)
+			req.Header.Set("Accept-Language", "zh-CN")
+			response, err := testRequest(app, req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -400,6 +425,20 @@ func TestPostgresArticlePagesAdvertiseAndShowWebmentions(t *testing.T) {
 				t.Fatalf("<link rel=webmention> = %q", href)
 			}
 			section := document.Find(`[data-testid="webmentions"]`)
+			// A reader must know which of the two addresses to submit and
+			// that the source needs a link back to this article.
+			form := section.Find("[data-testid=webmention-form]")
+			link := document.Find("#article-like a[href='#webmention-source']")
+			if link.Length() != 1 || !strings.Contains(link.Text(), "链接") || link.ParentsFiltered("details").Length() != 0 || form.Find("#webmention-source").Length() != 1 {
+				t.Errorf("%s: missing direct link from the article to the external reply field", theme)
+			}
+			if ids := document.Find("#article-like, #webmentions, #comments, #reply, #comment-list").Map(func(_ int, el *goquery.Selection) string { return el.AttrOr("id", "") }); strings.Join(ids, ",") != "article-like,webmentions,comments,reply,comment-list" {
+				t.Errorf("%s: discussion order %v", theme, ids)
+			}
+			hint := form.Find("label[for=webmention-source]").Text()
+			if !strings.Contains(hint, "本文链接") || !strings.Contains(hint, "那篇文章的网址") || form.Find("input[name=source][type=url]").Length() != 1 || form.Find("input[name=target]").AttrOr("value", "") != "https://example.test/open-post" || form.Find("button").Text() != "提交网址" {
+				t.Errorf("expected a link-back instruction and the external post address, got %q", hint)
+			}
 			text := section.Text()
 			for _, want := range []string{"Shown Replier", "A visible reply"} {
 				if !strings.Contains(text, want) {
@@ -446,7 +485,7 @@ func TestPostgresArticlePagesAdvertiseAndShowWebmentions(t *testing.T) {
 			if !strings.Contains(closed.Header.Get("Link"), `rel="webmention"`) || closedDocument.Find(`link[rel="webmention"]`).Length() != 1 {
 				t.Errorf("%s: a closed article stopped advertising the endpoint", theme)
 			}
-			if closedDocument.Find(`[data-testid="webmention-form"]`).Length() != 0 {
+			if closedDocument.Find(`[data-testid="webmention-form"], a[href="#webmention-source"]`).Length() != 0 {
 				t.Errorf("%s: a closed article offers the response form", theme)
 			}
 			if text := closedDocument.Text(); !strings.Contains(text, "Before closing") || strings.Contains(text, "After closing") {

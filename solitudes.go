@@ -143,10 +143,10 @@ func newArticleSearchDocument(article *model.Article, version uint, body string)
 	if !doc.IsPrivate && !doc.Historical {
 		view := *article
 		view.Content = body
-		doc.Content = view.ContentFor(nil, nil)
+		doc.Content = view.PublicPreview()
 		// Match choices separately so a hit can be labeled as an option,
 		// without indexing cached questions, votes or result counts.
-		if view.ObjectType == model.ObjectQuestion && view.NotePoll.HasChoices() {
+		if view.ContentWarning == "" && view.ObjectType == model.ObjectQuestion && view.NotePoll.HasChoices() {
 			doc.Choices = strings.Join(view.NotePoll.Choices, " · ")
 		}
 		doc.Slug = article.Slug
@@ -402,9 +402,12 @@ func initializeDatabase(db *gorm.DB) error {
 		return fmt.Errorf("migrate short post titles: %w", err)
 	}
 	// RemotePost comes before Comment: comments of reply pages refer to it.
-	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCConsent{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.Article{}, &model.ArticleLike{}, &model.ArticleAction{}, &model.CommentReaction{}, &model.ArticleHistory{}, &model.RedirectRule{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.Comment{}, &model.FeedVisit{}, &model.OperationDay{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.InstanceEmoji{}, &model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.NoteVote{}, &model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
+	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCConsent{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.Article{}, &model.ArticleLike{}, &model.ArticleAction{}, &model.ContentReport{}, &model.CommentReaction{}, &model.ArticleHistory{}, &model.RedirectRule{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.SavedRemotePost{}, &model.RemotePostRecipient{}, &model.Comment{}, &model.FeedVisit{}, &model.OperationDay{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.InstanceEmoji{}, &model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.NoteVote{}, &model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
 		&model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{}, &model.OutgoingCharge{}, &model.FormSubmission{}); err != nil {
 		return fmt.Errorf("failed to auto migrate models: %w", err)
+	}
+	if err := model.MigrateArticleReports(db); err != nil {
+		return fmt.Errorf("migrate article reports: %w", err)
 	}
 	if err := model.MigrateSourceGroups(db); err != nil {
 		return fmt.Errorf("migrate subscription groups: %w", err)
@@ -412,7 +415,10 @@ func initializeDatabase(db *gorm.DB) error {
 	if err := model.MigrateDatabasePolicy(db); err != nil {
 		return err
 	}
-	return model.InitializeReaderIdentities(db)
+	if err := model.InitializeReaderIdentities(db); err != nil {
+		return err
+	}
+	return model.MigrateNotifications(db)
 }
 
 func MaintainDatabase() {

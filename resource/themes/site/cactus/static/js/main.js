@@ -89,7 +89,10 @@ ready(function () {
     });
     // Another tab (or the admin workspace) may change the shared preference.
     window.addEventListener('storage', function (event) {
-        if (event.key === 'solitudes_theme') render(current());
+        if (event.key === 'solitudes_theme' || event.key === null) render(current());
+    });
+    window.addEventListener('pageshow', function (event) {
+        if (event.persisted) render(current());
     });
 });
 

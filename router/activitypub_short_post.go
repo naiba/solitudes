@@ -21,7 +21,9 @@ const maxShortPostImages = 4
 // attachments, as servers drop images inside a post's text.
 func shortPostObject(article *model.Article, content string) map[string]any {
 	author := actorID(*article.AuthorID)
-	body, images := shortPostBody(federatedArticleHTML(article, content))
+	rendered, spoiler := renderNote(article.GetIndexID(), content, "")
+	body, images := shortPostBody(model.ResolveHTMLLinks(enhanceArticleImages(rendered), articleReference(article), "", ""))
+	warning := warningSummary(article.ContentWarning, spoiler)
 	object := map[string]any{
 		"id": articleObjectIDOf(article), "replies": articleObjectIDOf(article) + "/replies",
 		"type":         article.ObjectType,
@@ -32,6 +34,9 @@ func shortPostObject(article *model.Article, content string) map[string]any {
 		"published":    article.CreatedAt.UTC().Format(time.RFC3339Nano),
 		"to":           []string{activitypub.PublicAudience},
 		"cc":           []string{author + "/followers"},
+	}
+	if warning != "" || article.UpdatedAt.After(article.CreatedAt) {
+		object["summary"], object["sensitive"] = warning, warning != ""
 	}
 	// A fetch must carry the same revision as an Update, even in the first second.
 	if article.ObjectType == model.ObjectQuestion && article.NotePoll != nil {

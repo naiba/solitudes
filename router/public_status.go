@@ -126,6 +126,12 @@ func publicStatus(w http.ResponseWriter, r *http.Request) error {
 			return outboxUnavailable(w)
 		}
 	}
+	if (list == "" || list == "quotes") && c != nil && parent != nil && publicCommentTarget(parent, c, c.Account) {
+		ref := publishedCommentID(c, parent)
+		if err = readQuotePages(db, map[string]*model.Account{ref: c.Account}, map[string]*articleLikes{ref: &quotes}, offset, limit); err != nil {
+			return outboxUnavailable(w)
+		}
+	}
 	if list == "" {
 		obj := map[string]any{"id": articleObjectIDOf(&a)}
 		replies := publicReplyRows(db)

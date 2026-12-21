@@ -15,7 +15,6 @@ article header .author a { color: inherit; }
 .author-card { display: flex; align-items: flex-start; gap: 1rem; margin-top: 2.5rem; padding-top: 1.25rem; border-top: 1px dotted var(--color-muted); }
 .author-card-avatar { width: 48px; height: 48px; flex: none; border-radius: 50%; }
 .author-card-body { min-width: 0; }
-.author-card-label { margin: 0; color: var(--color-subtle); font-size: .78rem; line-height: 1.4; }
 .content .author-card-name { display: inline-block; margin: .1rem 0; font-size: 1.1rem; font-weight: 700; }
 .author-card-bio { margin: .15rem 0 0; color: var(--color-subtle); font-size: .9rem; line-height: 1.6; overflow-wrap: anywhere; }
 .author-card + .article-neighbors { margin-top: 1.25rem; }

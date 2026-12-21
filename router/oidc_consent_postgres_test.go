@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -62,7 +63,7 @@ func newConsentFixture(t *testing.T) *consentFixture {
 	f.app = newTestRouter(testHTTPOptions{Views: &paginationView{}})
 	f.app.Use(auditMiddleware)
 	// Match production: protocol endpoints precede browser auth middleware.
-	for _, path := range []string{"/authorize", "/oauth/token"} {
+	for _, path := range []string{"/authorize", "/oauth/token", "/end_session"} {
 		f.app.Use(path, oidcHTTPHandler(provider))
 	}
 	f.app.Use(auth, csrfGuard, func(writer http.ResponseWriter, httpRequest *http.Request) error {
@@ -630,6 +631,131 @@ func TestPostgresOIDCDurableConsentRejectedApprovalDoesNotMutate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPostgresOIDCLogoutRequiresVerifiedSubjectForRevocation(t *testing.T) {
+	f := newConsentFixture(t)
+	const callback = "http://localhost:9090/signed-out"
+	if err := f.db.Model(&f.client).Update("post_logout_uris_json", `["http://localhost:9090/signed-out"]`).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range []string{f.reader.ID, f.owner.ID} {
+		f.grant(t, account, f.client.ID, "openid", f.now.Add(time.Hour), true)
+	}
+	for _, tc := range []struct {
+		name, target string
+		form         url.Values
+		status       int
+		location     string
+	}{
+		{"empty", "/end_session", nil, 302, "http://localhost:8080/"},
+		{"empty hint", "/end_session?id_token_hint=", nil, 302, "http://localhost:8080/"},
+		{"no client", "/end_session?post_logout_redirect_uri=https://foreign.example/", nil, 302, "http://localhost:8080/"},
+		{"client only", "/end_session?client_id=" + f.client.ID, nil, 302, "http://localhost:8080/"},
+		{"registered redirect", "/end_session", url.Values{"client_id": {f.client.ID}, "post_logout_redirect_uri": {callback}, "state": {"return"}}, 302, callback + "?state=return"},
+		{"bad redirect", "/end_session?client_id=" + f.client.ID + "&post_logout_redirect_uri=https://foreign.example/", nil, 400, ""},
+		{"invalid hint", "/end_session?id_token_hint=invalid", nil, 400, ""},
+		{"unknown client", "/end_session?client_id=unknown", nil, 401, ""},
+		{"invalid client text", "/end_session?client_id=consent%00-client", nil, 401, ""},
+		{"invalid client encoding", "/end_session?client_id=%FF", nil, 401, ""},
+		{"malformed query", "/end_session?client_id=%ZZ", nil, 400, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			method := http.MethodGet
+			if tc.form != nil {
+				method = http.MethodPost
+			}
+			resp := f.request(t, method, tc.target, "reader-session", tc.form)
+			if resp.StatusCode != tc.status || resp.Header.Get("Location") != tc.location || resp.Header.Get("Set-Cookie") != "" {
+				t.Fatalf("logout returned %d, location %q", resp.StatusCode, resp.Header.Get("Location"))
+			}
+			var events []model.AuditEvent
+			if err := f.db.Where("request_id = ?", resp.Header.Get("X-Request-ID")).Find(&events).Error; err != nil {
+				t.Fatal(err)
+			}
+			if tc.status >= 400 {
+				var result struct{ Error string }
+				want := "invalid_request"
+				if tc.status == 401 {
+					want = "invalid_client"
+				}
+				if err := json.NewDecoder(resp.Body).Decode(&result); err != nil || result.Error != want {
+					t.Fatalf("protocol error %q: %v", result.Error, err)
+				}
+				if len(events) != 1 || events[0].Status != tc.status || events[0].Reason != want || events[0].Route != "/end_session" {
+					t.Errorf("expected one failed logout audit with reason %s", want)
+				}
+			} else if len(events) != 0 {
+				t.Error("redirect without a verified identity counted as logout")
+			}
+		})
+	}
+	for _, table := range []any{&model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCConsent{}, &model.LoginSession{}} {
+		var count int64
+		if err := f.db.Model(table).Count(&count).Error; err != nil || count != 2 {
+			t.Fatalf("logout without a verified identity changed %T: count=%d err=%v", table, count, err)
+		}
+	}
+}
+
+func TestPostgresOIDCLogoutRevocationScopeAndRollback(t *testing.T) {
+	f := newConsentFixture(t)
+	storage := &oidcStorage{db: f.db}
+	other := model.OIDCClient{ID: "other-client", Name: "Other app", RedirectURIsJSON: `["http://localhost/callback"]`}
+	if err := f.db.Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range []string{f.reader.ID, f.owner.ID} {
+		for _, client := range []string{f.client.ID, other.ID} {
+			f.grant(t, account, client, "openid", f.now.Add(time.Hour), true)
+		}
+	}
+	assertTokens := func(revoked bool) {
+		t.Helper()
+		for _, table := range []any{&model.OIDCAccessToken{}, &model.OIDCRefreshToken{}} {
+			for _, account := range []string{f.reader.ID, f.owner.ID} {
+				for _, client := range []string{f.client.ID, other.ID} {
+					want := int64(1)
+					if revoked && account == f.reader.ID && client == f.client.ID {
+						want = 0
+					}
+					var count int64
+					if err := f.db.Model(table).Where("account_id = ? AND client_id = ?", account, client).Count(&count).Error; err != nil || count != want {
+						t.Fatalf("%T for account %s client %s: %d, want %d: %v", table, account, client, count, want, err)
+					}
+				}
+			}
+		}
+	}
+	if err := storage.TerminateSession(t.Context(), "invalid-subject", f.client.ID); !errors.Is(err, oidc.ErrInvalidRequest()) {
+		t.Errorf("invalid subject should return invalid_request, got %v", err)
+	}
+	if err := storage.TerminateSession(t.Context(), f.reader.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	// The second deletion fails after the refresh tokens have been removed.
+	if err := f.db.Exec("ALTER TABLE o_id_c_access_tokens RENAME TO unavailable_access_tokens").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.TerminateSession(t.Context(), f.reader.ID, f.client.ID); err == nil {
+		t.Fatal("failed logout returned success")
+	}
+	if err := f.db.Exec("ALTER TABLE unavailable_access_tokens RENAME TO o_id_c_access_tokens").Error; err != nil {
+		t.Fatal(err)
+	}
+	assertTokens(false)
+	// Duplicate logout requests can arrive while the first is still committing.
+	peer := &oidcStorage{db: concurrentRequestDB(t, f.db)}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- peer.TerminateSession(t.Context(), f.reader.ID, f.client.ID) }()
+	}
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	assertTokens(true)
 }
 
 func TestPostgresOIDCDurableConsentTokenRevocationAndLogoutPreserve(t *testing.T) {

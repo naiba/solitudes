@@ -1,10 +1,12 @@
 package router
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 
+	gv "github.com/go-playground/validator/v10"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 
@@ -24,20 +26,35 @@ type loginForm struct {
 
 func loginHandler(writer http.ResponseWriter, httpRequest *http.Request) error {
 	var lf loginForm
+	// Reject malformed input before consuming a captcha. Never expose decoder
+	// or validator details in the response or the authentication audit.
+	invalidForm := func() error {
+		requestValue(httpRequest, "audit_reason", "invalid_login_form")
+		return newHTTPError(http.StatusBadRequest, "invalid login form")
+	}
 	if err := decodeRequestBody(httpRequest, &lf); err != nil {
-		return err
+		if _, ok := errors.AsType[*httpError](err); ok {
+			return err
+		}
+		return invalidForm()
 	}
 	if err := validator.StructCtx(httpRequest.Context(), &lf); err != nil {
+		if _, ok := errors.AsType[gv.ValidationErrors](err); ok {
+			return invalidForm()
+		}
 		return err
 	}
-	// Verify captcha first
 	if !verifyCaptcha(lf.CaptchaID, lf.Captcha) {
 		requestValue(httpRequest, "audit_reason", "invalid_captcha")
 		return newHTTPError(http.StatusBadRequest, "invalid captcha")
 	}
 	var account model.Account
-	if err := solitudes.System.DB.Where("email = ? AND disabled_at IS NULL", strings.ToLower(strings.TrimSpace(lf.Email))).Take(&account).Error; err != nil ||
-		bcrypt.CompareHashAndPassword([]byte(account.PasswordHash), []byte(lf.Password)) != nil {
+	err := solitudes.System.DB.WithContext(httpRequest.Context()).
+		Where("email = ? AND disabled_at IS NULL", strings.ToLower(strings.TrimSpace(lf.Email))).Take(&account).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	if err != nil || bcrypt.CompareHashAndPassword([]byte(account.PasswordHash), []byte(lf.Password)) != nil {
 		requestValue(httpRequest, "audit_reason", "invalid_credentials")
 		return newHTTPError(http.StatusUnauthorized, "invalid email or password")
 	}

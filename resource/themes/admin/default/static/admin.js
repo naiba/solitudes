@@ -52,25 +52,33 @@
 
   const themeButton = document.querySelector('[data-testid="admin-theme-toggle"]');
   const systemTheme = matchMedia('(prefers-color-scheme: dark)');
-  function updateTheme(theme) {
+  const schemes = ['auto', 'light', 'dark'];
+  let choice = 'auto';
+  function updateTheme(value) {
+    choice = schemes.includes(value) ? value : 'auto';
+    const theme = choice === 'auto' ? (systemTheme.matches ? 'dark' : 'light') : choice;
     const previous = document.documentElement.dataset.theme;
     document.documentElement.dataset.theme = theme;
-    themeButton.setAttribute('aria-pressed', String(theme === 'dark'));
-    themeButton.querySelector('i').className = theme === 'dark' ? 'fa-regular fa-sun' : 'fa-regular fa-moon';
+    themeButton.dataset.themeState = choice;
+    const label = themeButton.dataset.themeLabel + ': ' + themeButton.getAttribute('data-theme-' + choice);
+    themeButton.setAttribute('aria-label', label);
+    themeButton.title = label;
+    themeButton.querySelector('i').className = {
+      auto: 'fa-solid fa-circle-half-stroke', light: 'fa-regular fa-sun', dark: 'fa-regular fa-moon',
+    }[choice];
     if (previous !== theme) document.dispatchEvent(new CustomEvent('solitudes:theme', { detail: theme }));
   }
-  updateTheme(document.documentElement.dataset.theme);
+  function readTheme() {
+    try { updateTheme(localStorage.getItem('solitudes_theme')); } catch (_) { updateTheme(choice); }
+  }
+  readTheme();
   themeButton.addEventListener('click', () => {
-    const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    try { localStorage.setItem('solitudes_theme', theme); } catch (_) {}
-    updateTheme(theme);
+    updateTheme(schemes[(schemes.indexOf(choice) + 1) % schemes.length]);
+    try { localStorage.setItem('solitudes_theme', choice); } catch (_) {}
   });
-  systemTheme.addEventListener('change', event => {
-    let preference = 'auto';
-    try { preference = localStorage.getItem('solitudes_theme') || 'auto'; } catch (_) {}
-    if (preference !== 'dark' && preference !== 'light') updateTheme(event.matches ? 'dark' : 'light');
-  });
+  systemTheme.addEventListener('change', () => { if (choice === 'auto') updateTheme(choice); });
   window.addEventListener('storage', event => {
-    if (event.key === 'solitudes_theme') updateTheme(event.newValue === 'dark' || (event.newValue !== 'light' && systemTheme.matches) ? 'dark' : 'light');
+    if (event.key === 'solitudes_theme' || event.key === null) readTheme();
   });
+  window.addEventListener('pageshow', event => { if (event.persisted) readTheme(); });
 })();

@@ -2,8 +2,7 @@
  * Indie — a personal website in the IndieWeb manner.
  * One serif voice for everything, ink-coloured links underlined in magenta,
  * a tinted band for the sections of the site, and one column of dated
- * entries. Every block of the page reads top to bottom; nothing runs beside
- * the writing except the facts of a piece where it ends.
+ * entries. On wide screens, section links fit in the unused page margin.
  */
 
 @font-face {
@@ -252,7 +251,7 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
    clipped there, so the "/" of whichever fact starts a row is cut off. With
    "* + *::before" the fact that began a wrapped row on a phone kept its "/". */
 .entry-meta { --fact-separator: .9rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0; margin-left: calc(-1 * var(--fact-separator)); clip-path: inset(-.375rem -.375rem -.375rem calc(var(--fact-separator) - .15rem)); font-size: .6875rem; color: var(--muted); }
-.entry-meta > :not(.note-inline-actions)::before, .entry-meta .note-inline-actions > *::before { content: "/"; display: inline-block; width: var(--fact-separator); text-align: center; color: var(--faint); }
+.entry-meta > :not(.note-inline-actions)::before, .entry-meta .note-inline-actions > :not(.report-trigger)::before { content: "/"; display: inline-block; width: var(--fact-separator); text-align: center; color: var(--faint); }
 .entry-meta a { color: inherit; text-decoration-color: currentColor; }
 /* The counters and actions wrap as facts of the line itself. */
 .entry-meta .note-inline-actions { display: contents; }
@@ -320,6 +319,7 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
    centred in the frame, and later a 31rem one, read narrower than the header. */
 .article-page > *, .article-page > .post > * { max-width: var(--measure); }
 .article-page > .post, .article-page > .post > .article-header { max-width: none; }
+.article-header .posttitle { text-wrap: balance; }
 /* A standalone page uses the whole frame. */
 .standalone-page { --measure: none; }
 .article-byline { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: .75rem; }
@@ -330,14 +330,72 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
 .article-share { flex: none; display: inline-flex; align-items: center; gap: .2625rem; min-height: 44px; padding: 0 .1875rem; border: 0; background: transparent; color: var(--muted); font-size: .7031rem; text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: .18em; cursor: pointer; }
 .article-share:hover { color: var(--ink); text-decoration-color: var(--hyperlink); }
 .article-revision-notice { display: flex; flex-wrap: wrap; gap: .1875rem .75rem; max-width: var(--measure); margin-top: .9375rem; padding: .5625rem .75rem; background: var(--band); font-size: .75rem; }
-.article-contents { max-width: var(--measure); margin-top: 1.125rem; padding: .375rem .75rem; background: var(--band); font-size: .75rem; }
-.article-contents summary { cursor: pointer; font-weight: 600; }
-.indie-toc ol { list-style: none; padding-left: .75rem; }
-.indie-toc > ol { padding-left: 0; margin-top: .375rem; }
-.indie-toc li { margin: .15rem 0; }
-.indie-toc a { text-decoration-color: var(--faint); }
-.indie-toc a[aria-current="true"], .indie-toc a.active { text-decoration-color: var(--hyperlink); }
-.toc-number { color: var(--muted); margin-right: .2625rem; font-variant-numeric: tabular-nums; }
+/* A single outline serves the margin and the compact sticky bar. Without
+   JavaScript it stays in the page flow as an ordinary disclosure. */
+.article-reading { margin-top: 1.25rem; }
+.article-reading .content { margin-top: 1rem; }
+/* The shared header offset would leave the sticky outline in view after
+   following a link directly to the interaction controls. */
+.article-reading + #article-like { scroll-margin-top: 18px; }
+.indie-toc { font-size: .75rem; background: var(--band); }
+.indie-toc summary {
+  display: flex; align-items: center; gap: .45em; min-height: 46px;
+  padding: .45em .75em; cursor: pointer; list-style: none; font-weight: 600;
+}
+.indie-toc summary::-webkit-details-marker { display: none; }
+.indie-toc summary::after {
+  content: ""; width: .48em; height: .48em; margin: 0 .25em .25em auto;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.indie-toc [open] summary::after { transform: rotate(225deg); margin-block: .25em 0; }
+.toc-section {
+  flex: 1; color: var(--muted); text-align: end; font-weight: 400;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.indie-toc ol { list-style: none; padding-left: .85em; }
+.indie-toc .toc-child { color: var(--muted); font-size: max(.625rem, .93em); }
+.indie-toc .toc {
+  position: relative; padding: .35em; background: var(--page);
+  overflow-y: auto; overscroll-behavior: contain; max-height: 60dvh;
+}
+.indie-toc a {
+  display: flex; align-items: baseline; min-height: 44px; padding: .65em .5em;
+  line-height: 1.45; text-decoration: none; overflow-wrap: anywhere;
+  border-inline-start: 2px solid transparent;
+}
+.indie-toc a:hover { background: var(--band); }
+.indie-toc a[aria-current="location"] {
+  border-color: var(--hyperlink); color: var(--hyperlink-text); font-weight: 600;
+}
+.toc-text { min-width: 0; text-wrap: balance; }
+.indie-toc.sticky { position: sticky; top: 0; z-index: 4; }
+/* Move the closed bar without changing the document height or the scroll
+   position. Tabbing back into the outline always reveals it. */
+.indie-toc.sticky.reading-down:not(:focus-within) { transform: translateY(-105%); }
+.indie-toc.sticky .toc { position: absolute; inset: 100% 0 auto; box-shadow: var(--shadow); }
+/* Anchor targets must clear the bar, including when opening a shared link. */
+.article-reading .content :is(h1,h2,h3,h4,h5,h6)[id] { scroll-margin-top: 72px; }
+@media (min-width: 85rem) {
+  .article-reading { display: grid; grid-template-columns: 100% auto; column-gap: 28px; }
+  .article-reading .content { grid-area: 1 / 1; margin: 0; min-width: 0; }
+  .article-reading .content :is(h1,h2,h3,h4,h5,h6)[id] { scroll-margin-top: 1rem; }
+  .indie-toc {
+    grid-area: 1 / 2; align-self: start; background: none; font-size: .68rem;
+    width: min(11rem, calc(50vw - var(--frame) / 2 - 52px));
+  }
+  .indie-toc.sticky { top: 1rem; }
+  .indie-toc summary { padding-inline: 0; min-height: 36px; }
+  .indie-toc .toc-section { display: none; }
+  .indie-toc.sticky .toc { position: relative; inset: auto; box-shadow: none; }
+  .indie-toc .toc { max-height: calc(100dvh - 5rem); padding-inline: 0; }
+  .indie-toc a { min-height: 34px; padding: .4em .5em; }
+  .indie-toc a:focus-visible { outline-offset: -2px; }
+}
+@media (min-width: 85rem) and (max-width: 89rem) {
+  .indie-toc { font-size: .625rem; }
+  .indie-toc .toc-child { padding-left: .5em; }
+  .indie-toc a { padding-inline: .35em; }
+}
 
 /* Prose */
 .content { max-width: var(--measure); margin-top: 1.5rem; }
@@ -381,10 +439,12 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
 .content .access-notice p + p { margin-top: .375rem; }
 .content .language-echarts, .content .language-mindmap { width: 100%; }
 
-/* The facts of a piece, side by side where it ends. */
-.article-facts { max-width: var(--measure); margin-top: 2.25rem; padding-top: 1.125rem; border-top: 1px solid transparent; border-image: linear-gradient(to right, var(--rule), var(--rule) 70%, transparent) 1; }
-.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.25rem, 1fr)); gap: .9375rem 1.5rem; font-size: .7031rem; }
-.facts dt { font-weight: 600; margin-bottom: .15rem; }
+/* Keep the article information with the byline, before the text. */
+.article-facts { max-width: var(--measure); margin-block: .35rem .75rem; }
+.facts, .facts-group { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .65rem; min-width: 0; overflow-wrap: anywhere; }
+.facts { font-size: .7031rem; }
+.facts-history:has([open]) { flex-basis: 100%; }
+.facts-history dd { min-width: 0; }
 .facts dd { color: var(--muted); }
 .facts dd a { color: var(--ink); }
 .facts .article-tag { display: flex; flex-wrap: wrap; gap: .075rem .45rem; }
@@ -396,14 +456,18 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
 .article-revisions nav { display: flex; flex-wrap: wrap; gap: .1875rem .5625rem; max-height: 152px; overflow-y: auto; margin-top: .2625rem; padding: 2px; }
 .article-revisions nav a { display: inline-flex; align-items: center; min-height: 1.5rem; }
 
-.author-card { display: grid; grid-template-columns: auto 1fr; gap: .75rem; align-items: start; max-width: var(--measure); margin-top: 1.5rem; padding: .9375rem; background: var(--band); }
-.author-card-avatar { width: 2.625rem; height: 2.625rem; border-radius: 50%; background: var(--page); }
-.author-card-label { font-size: .6562rem; color: var(--muted); }
-.author-card-name { font-size: .9375rem; font-weight: 600; }
+.author-card { display: grid; grid-template-columns: auto 1fr; gap: .625rem; align-items: center; max-width: var(--measure); margin-top: 1rem; padding: .625rem .75rem; background: var(--band); }
+.author-card-avatar { width: 2.25rem; height: 2.25rem; border-radius: 50%; background: var(--page); }
+.author-card-name { font-size: .8125rem; font-weight: 600; }
 .author-card-bio { margin-top: .1875rem; font-size: .75rem; }
 
 .book-neighbors { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: .75rem; list-style: none; padding: 0; }
-.article-neighbors { max-width: var(--measure); margin-top: 1.5rem; }
+.article-neighbors { max-width: var(--measure); margin-top: 1rem; }
+/* Keep the two reading directions together even on narrow phones. A lone
+   neighbour can use the entire row, and long titles wrap inside their links. */
+.article-neighbors .book-neighbors { grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr)); gap: .5rem; }
+.article-neighbors .book-neighbors a { padding: .5rem; font-size: .8125rem; overflow-wrap: anywhere; }
+.article-neighbors a[rel="next"] { text-align: end; }
 .book-navigation, .book-section { max-width: var(--measure); margin-top: 1.875rem; padding-top: .9375rem; border-top: 1px solid var(--rule); }
 .book-neighbors a { display: flex; min-height: 44px; flex-direction: column; height: 100%; padding: .675rem .75rem; border: 1px solid var(--rule); text-decoration: none; }
 .book-neighbors a:hover { border-color: var(--hyperlink); }
@@ -440,8 +504,7 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
 /* Under a thread whose comments were closed: the reason there is no form. */
 .comments-closed { margin-top: .75rem; font-size: .75rem; color: var(--muted); }
 #reply-list { margin-top: 2.625rem !important; }
-#reply-list > h2 { font-size: clamp(1.2rem, 4vw, 1.5rem); margin-bottom: .9375rem; }
-#reply-list > h2::after { content: " #"; color: var(--faint); font-weight: 400; }
+.discussion-heading h2 { font-size: clamp(1.2rem, 4vw, 1.5rem); margin-bottom: .9375rem; }
 .comment-entry { display: grid; grid-template-columns: 1.875rem 1fr; gap: .675rem; margin-top: .9375rem; font-size: .7969rem; scroll-margin-top: .75rem; }
 .comment-entry .gravatar img { width: 1.875rem; height: 1.875rem; border-radius: 50%; background: var(--band); }
 .comment-meta.title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .375rem; }
@@ -669,19 +732,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hyperlink); wi
   .site-nav ul { gap: .075rem .675rem; }
   main, #main-content { padding-top: 1.125rem; }
   [data-reading-content] figure.article-image { margin-block: 1.125rem; }
-  /* Two desktop minimums plus the gutter force every group onto its own
-     row on phones. Let long labels wrap inside two equal columns instead. */
-  .facts, .facts-reactions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: .75rem;
-    overflow-wrap: anywhere;
-  }
-  .facts { row-gap: .625rem; }
-  .facts:not(:has(.article-tag)) > :first-child,
-  .facts-reactions, .facts-reactions dt, .facts-history { grid-column: 1 / -1; }
-  /* The full-width disclosure already names the history. */
-  .facts-history dt { display: none; }
+  .facts-history, .facts-history dd { flex-basis: 100%; }
   .article-revisions summary { justify-content: flex-start; gap: .2rem; padding-left: 0; font-weight: 600; }
   .article-revisions summary::before { content: "🗂️" / ""; }
   .article-revisions .revision-count { margin-right: auto; font-weight: 400; color: var(--muted); }

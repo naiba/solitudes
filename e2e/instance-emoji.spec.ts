@@ -252,10 +252,11 @@ for (const profile of profiles) for (const color of colors) {
         expect(await page.evaluate(() => vditor.getValue().trim())).toBe(name === 'publish' ? 'Hello :blobfoxwave:world' : ':blobfoxwave:');
       }
     }
-    await visit('/account/statuses');
-    await choose('#compose .emoji-trigger', 'status');
-    await expect(page.locator('#compose textarea[name=body]')).toHaveValue(':blobfoxwave:');
-    await expect(page.locator('#compose input[name=icon]')).toHaveCount(0);
+    await visit('/account/note');
+    await page.waitForFunction(() => typeof vditor !== 'undefined' && !!vditor.vditor?.lute);
+    await page.locator('#statusAudience').selectOption('followers');
+    await choose('[data-type=instance-emoji]', 'status');
+    expect(await page.evaluate(() => vditor.getValue().trim())).toBe(':blobfoxwave:');
     await capture('status-composer');
     await visit('/replies/' + process.env.E2E_EMOJI_REPLY);
     await expect(page.getByTestId('reply-content').locator('img.custom-emoji')).toHaveCount(1);

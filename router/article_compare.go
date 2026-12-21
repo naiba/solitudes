@@ -37,6 +37,7 @@ func loadArticleRevision(writer http.ResponseWriter, httpRequest *http.Request, 
 	}
 	latest.NewVersion = latest.Version
 	latest.GeneratedNoteTitle = history.GeneratedNoteTitle
+	latest.ContentWarning = history.ContentWarning
 	latest.Version, latest.Title, latest.Content = history.Version, history.Title, history.Content
 	latest.CreatedAt, latest.UpdatedAt = history.CreatedAt, history.UpdatedAt
 	if latest.UpdatedAt.IsZero() {
@@ -52,6 +53,16 @@ func loadArticleRevision(writer http.ResponseWriter, httpRequest *http.Request, 
 		}
 	}
 	return latest, nil
+}
+
+func comparisonBody(a model.Article) (string, bool) {
+	if !a.IsShortPost() {
+		return mdRender(a.GetIndexID(), a.Content), false
+	}
+	// A diff may split one spoiler across several rows. Fold the comparison
+	// as a whole if either authorized revision contains hidden text.
+	body, spoiler := renderNote(a.GetIndexID(), a.Content, "")
+	return body, spoiler || a.ContentWarning != ""
 }
 
 func articleCompare(writer http.ResponseWriter, httpRequest *http.Request) error {
@@ -123,14 +134,16 @@ func articleCompare(writer http.ResponseWriter, httpRequest *http.Request) error
 	}
 	before.Content = before.ContentFor(currentAccount(writer, httpRequest), accessNoticeFor(writer, httpRequest))
 	after.Content = after.ContentFor(currentAccount(writer, httpRequest), accessNoticeFor(writer, httpRequest))
-	rows, err := content.CompareHTML(mdRender(before.GetIndexID(), before.Content), mdRender(after.GetIndexID(), after.Content))
+	beforeHTML, foldBefore := comparisonBody(before)
+	afterHTML, foldAfter := comparisonBody(after)
+	rows, err := content.CompareHTML(beforeHTML, afterHTML)
 	if errors.Is(err, content.ErrDiffTooLarge) {
 		return newHTTPError(http.StatusRequestEntityTooLarge)
 	}
 	if err != nil {
 		return err
 	}
-	changed := before.Title != after.Title
+	changed := before.Title != after.Title || before.ContentWarning != after.ContentWarning || foldBefore != foldAfter
 	for _, row := range rows {
 		changed = changed || row.Kind != "same"
 	}
@@ -143,7 +156,7 @@ func articleCompare(writer http.ResponseWriter, httpRequest *http.Request) error
 	data := viewData{
 		"title": fmt.Sprintf("%s · v%d ↔ v%d", latest.Title, from, to), "noindex": true,
 		"article": latest, "before": before, "after": after, "changes": rows, "changed": changed,
-		"comparison": true,
+		"comparison": true, "foldChanges": foldBefore || foldAfter,
 	}
 	if latest.Public() {
 		data["canonical_path"] = siteurl.ArticlePath(latest.Slug)

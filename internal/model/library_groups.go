@@ -11,8 +11,8 @@ type EmojiCategory struct {
 }
 
 type SourceGroup struct {
-	ID        string   `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	AccountID string   `gorm:"type:uuid;not null;uniqueIndex:idx_source_group_name"`
+	ID        string   `gorm:"type:uuid;primaryKey;default:gen_random_uuid();uniqueIndex:idx_source_group_owner,priority:2"`
+	AccountID string   `gorm:"type:uuid;not null;uniqueIndex:idx_source_group_name;uniqueIndex:idx_source_group_owner,priority:1"`
 	Account   *Account `gorm:"constraint:OnDelete:CASCADE" json:"-"`
 	Name      string   `gorm:"not null;uniqueIndex:idx_source_group_name"`
 	Position  int      `gorm:"not null"`
@@ -23,6 +23,11 @@ type SourceGroup struct {
 // from resurrecting a deleted group or undoing a rename.
 func MigrateSourceGroups(db *gorm.DB) error {
 	return db.Exec(`DO $groups$ BEGIN
+	-- AutoMigrate has installed the owner-aware foreign key. Retire the
+	-- old reference only after the existing subscriptions passed validation.
+	IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='followed_sources'::regclass AND conname='fk_followed_sources_group') THEN
+		ALTER TABLE followed_sources DROP CONSTRAINT fk_followed_sources_group;
+	END IF;
 	IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='followed_sources' AND column_name='group_name') THEN
 		INSERT INTO source_groups(account_id,name,position)
 			SELECT account_id,group_name,row_number() OVER (PARTITION BY account_id ORDER BY group_name)

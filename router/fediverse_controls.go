@@ -549,14 +549,8 @@ func (r *deliveryRefusals) refuses(delivery *model.FediverseDelivery) (bool, err
 		return r.refuseForward(delivery, activity)
 	}
 	if activity.Type() == "Accept" && activity.Embedded("object").Type() == "QuoteRequest" {
-		g, err := activeQuoteGrant(solitudes.System.DB, strings.TrimPrefix(delivery.ObjectID, quoteStamp("")))
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return true, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		return g.AccountID != delivery.AccountID || r.blocks.actor(g.Actor) || !sameHost(g.Actor, delivery.Inbox) || activitypub.ID(activity["result"]) != quoteStamp(g.ID), nil
+		allowed, err := quoteAcceptanceAllowed(delivery, activity)
+		return !allowed, err
 	}
 	if activity.Type() == "QuoteRequest" {
 		return r.refuseQuoteRequest(delivery, activity)

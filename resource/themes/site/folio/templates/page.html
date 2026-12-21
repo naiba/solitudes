@@ -48,49 +48,9 @@
     {{if and .Login (or .Account.Role.IsAdmin (and .Account.Role.CanPublish (eq .Account.ID .Data.article.Author.ID)))}}<a class="page-edit-link" href="/account/publish?id={{.Data.article.ID}}" data-testid="page-edit-link">{{.Tr.T "edit_page"}}</a>{{end}}
   </p>
 
-    {{template "site/webmentions" .}}
-    <!-- Comments section -->
-    {{if or (not .Data.article.DisableComment) (gt .Data.article.CommentNum 0)}}
-    <section class="comments-section" id="comments">
-        <hr>
-        <h2 class="comments-heading">{{.Tr.T "comments"}}</h2>
-
-{{template "site/comment_navigation" .}}
-{{template "site/comments_entry" (dict "comments" .Data.article.Comments "tr" .Tr "Conf" $.Conf "thread" .Data.thread "closed" .Data.article.DisableComment)}}
-{{if .Data.article.DisableComment}}<p class="comments-closed" data-testid="comments-closed">{{with .Data.article.CommentsClosedDate}}{{if not .IsZero}}{{$.Tr.T "comments_closed_on" (tf . ($.Tr.T "date_format"))}}{{else}}{{$.Tr.T "comments_closed"}}{{end}}{{end}}</p>{{end}}
-
-        {{template "site/pagination" (dict "nav" .Data.comment_navigation "tr" .Tr)}}
-
-        {{if not .Data.article.DisableComment}}
-        <form class="comment-form" id="reply" data-testid="comment-form" novalidate>
-            <h3>{{.Tr.T "leave_a_comment"}}</h3>
-{{/* Encode the inner path first; html/template escapes the complete return_to query value once. */}}
-{{if .Account}}<p class="comment-identity">{{.Tr.T "comment_as"}} <a href="{{profilePath .Account}}">{{.Account.Nickname}}</a> · {{.Tr.T "verified_member"}}</p>{{else}}<div class="comment-identity comment-guest-prompt"><p>{{.Tr.T "sign_in_to_comment_hint"}}</p><div class="comment-auth-actions"><a class="comment-auth-login" href="/login?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-sign-in">{{.Tr.T "sign_in"}}</a><a class="comment-auth-register" href="/register?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-register">{{.Tr.T "create_account"}}</a></div></div>{{end}}
-            {{/* Guest commenting was removed: only signed-in accounts see the form. */}}
-            {{if .Account}}
-            <p class="comment-form-hint" id="comment-reply-hint">{{.Tr.T "comment_reply_notification_hint"}}</p>
-            <p class="comment-form-status" id="comment_form_status" data-testid="comment-pending" role="status" aria-live="polite"></p>
-            <div class="comment-reply-target" id="comment_reply_target" hidden>
-                <span id="comment_reply_target_text"></span>
-                <button type="button" class="comment-reply-cancel" onclick="clearReplyTarget()">{{.Tr.T "cancel"}}</button>
-            </div>
-            <label for="id_content">{{.Tr.T "comment_content"}}</label>
-            <div class="comment-editor">
-                {{template "site/comment_markdown_tools" .}}
-                <textarea id="id_content" name="content" data-testid="comment-content" rows="6" placeholder="{{.Tr.T "comment_placeholder"}}" aria-describedby="comment-reply-hint comment_content_error" aria-invalid="false"></textarea>
-            </div>
-            <p class="comment-form-error" id="comment_content_error" role="alert"></p>
-            {{template "site/comment_preview" .}}
-            <input type="hidden" maxlength="64" id="id_nickname" name="nickname" autocomplete="nickname">
-            <button type="submit" class="folio-btn" id="comment_submit_btn" data-testid="comment-submit">{{.Tr.T "submit_comment"}}</button>
-            <input type="hidden" value="{{.Data.article.Slug}}" id="id_slug">
-            <input type="hidden" id="id_reply_to" value="">
-            {{end}}
-        </form>
-        {{end}}
-    </section>
-    {{end}}
+    {{template "site/discussion" .}}
 </main>
+    <script defer src="/static/site/shared/comment-reply.js?v=inline"></script>
 
 <script>
     (function () {
@@ -114,43 +74,6 @@
         var statusElement = document.querySelector('#comment_form_status');
         if (!statusElement) return;
         statusElement.textContent = statusMessage;
-    }
-
-    function clearReplyTarget() {
-        var replyToInput = document.querySelector('#id_reply_to');
-        var replyTarget = document.querySelector('#comment_reply_target');
-        var replyTargetText = document.querySelector('#comment_reply_target_text');
-        if (replyToInput) replyToInput.value = '';
-        if (replyTargetText) replyTargetText.textContent = '';
-        if (replyTarget) replyTarget.hidden = true;
-    }
-
-    function replyToComment(button) {
-        var cid = button.getAttribute('data-comment-id');
-        var nickname = button.getAttribute('data-comment-nickname');
-        var idContent = document.querySelector("#id_content");
-        var replyTarget = document.querySelector('#comment_reply_target');
-        var replyTargetText = document.querySelector('#comment_reply_target_text');
-        if (!idContent) {
-            // Signed out: replying needs an account, so lead to the sign-in link.
-            var signIn = document.querySelector('.comment-auth-login');
-            if (signIn) { signIn.scrollIntoView({ block: 'center' }); signIn.focus(); }
-            return;
-        }
-        if (!cid || !nickname) return;
-
-        if (!idContent.value.startsWith('@' + nickname + ' ')) {
-            idContent.value = '@' + nickname + ' ' + idContent.value;
-        }
-        document.querySelector("#id_reply_to").value = cid;
-        if (replyTargetText) {
-            replyTargetText.textContent = '{{.Tr.T "replying_to"}} @' + nickname;
-        }
-        if (replyTarget) {
-            replyTarget.hidden = false;
-        }
-        idContent.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        idContent.focus();
     }
 
     function comment(btn) {
@@ -181,13 +104,15 @@
 
         btn.disabled = true;
         btn.textContent = '{{.Tr.T "submitting"}}';
-        var cm_nickname = nicknameValue;
         var data = {
             content: contentValue,
             version: parseInt('{{.Data.article.Version}}'),
             slug: document.querySelector('#id_slug').value
         };
-        if (document.querySelector('#id_reply_to').value) {
+        const webmention = document.getElementById('comment_reply_target').dataset.webmentionId;
+        if (webmention) {
+            data.webmention_id = webmention;
+        } else if (document.querySelector('#id_reply_to').value) {
             data.reply_to = document.querySelector('#id_reply_to').value;
         }
         fetch("/api/comment", {
@@ -198,8 +123,7 @@
             if (resp.status === 200) { return resp.json().then(function(result) {
                         // A held comment has no visible thread to navigate to.
                         if (result.pending) {
-                            document.querySelector('#id_content').value = '';
-                            document.querySelector('#id_content').dispatchEvent(new Event('input'));
+                            document.getElementById('id_content').dispatchEvent(new Event('comment-pending'));
                             document.querySelector('#comment_form_status').textContent = '{{.Tr.T "comment_pending_review"}}';
                             return;
                         }

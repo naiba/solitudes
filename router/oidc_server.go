@@ -82,14 +82,22 @@ func oidcHTTPHandler(provider http.Handler) endpointHandler {
 				r.PostForm.Del("token_type_hint")
 			}
 		}
+		logout := requestPath(httpRequest) == "/end_session"
 		response := httptest.NewRecorder()
 		if revocationFormError != nil {
 			op.RevocationRequestError(response, r, oidc.ErrInvalidRequest().WithDescription("unable to parse request").WithParent(revocationFormError))
+		} else if logout && r.ParseForm() != nil {
+			// The SDK reports malformed logout forms as HTTP 500. Reject them
+			// before it can process a partially parsed redirect or token hint.
+			op.RequestError(response, r, oidc.ErrInvalidRequest().WithDescription("unable to parse request"), nil)
 		} else {
 			provider.ServeHTTP(response, r)
 		}
 		result := response.Result()
 		defer result.Body.Close()
+		if logout && result.StatusCode == http.StatusFound && len(r.Form["id_token_hint"]) <= 1 && r.Form.Get("id_token_hint") == "" {
+			requestValue(httpRequest, "audit_no_change", true)
+		}
 		// Capture only the standardized error code, never error descriptions or
 		// the protocol body (which may contain access/refresh tokens).
 		var protocolError struct {

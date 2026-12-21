@@ -3,8 +3,9 @@
 <html lang="{{.Tr.Locale}}">
 <head>
     {{template "admin/css"}}
+    <link rel="stylesheet" href="/static/site/shared/content-warning.css">
     {{if .Personal}}
-    <link rel="stylesheet" href="/static/admin/default/account.css?v=reading-layout">
+    <link rel="stylesheet" href="/static/admin/default/account.css?v=notifications">
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
     <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
     {{end}}
@@ -29,6 +30,7 @@
                 <h2>{{.Tr.T "content_management"}}</h2>
                 <a href="/admin/articles" class="sidebar-link {{if hasPrefix .Path "/admin/articles"}}active{{end}}" {{if hasPrefix .Path "/admin/articles"}}aria-current="page"{{end}}><i class="fa-regular fa-file-lines" aria-hidden="true"></i>{{.Tr.T "site_articles"}}</a>
                 <a href="/admin/comments" class="sidebar-link {{if hasPrefix .Path "/admin/comments"}}active{{end}}" {{if hasPrefix .Path "/admin/comments"}}aria-current="page"{{end}}><i class="fa-regular fa-comments" aria-hidden="true"></i>{{.Tr.T "site_comments"}}</a>
+                <a href="/admin/reports" class="sidebar-link {{if eq .Path "/admin/reports"}}active{{end}}" {{if eq .Path "/admin/reports"}}aria-current="page"{{end}}><i class="fa-regular fa-flag" aria-hidden="true"></i>{{.Tr.T "article_reports"}}{{if .PendingReports}}<span class="report-badge" title="{{.Tr.T "report_pending"}}">{{.PendingReports}}</span>{{end}}</a>
                 <a href="/admin/webmentions" class="sidebar-link {{if hasPrefix .Path "/admin/webmentions"}}active{{end}}" {{if hasPrefix .Path "/admin/webmentions"}}aria-current="page"{{end}}><i class="fa-solid fa-at" aria-hidden="true"></i>{{.Tr.T "manage_webmentions"}}</a>
                 <a href="/admin/fediverse/followers" data-testid="admin-nav-fediverse" class="sidebar-link {{if hasPrefix .Path "/admin/fediverse"}}active{{end}}" {{if hasPrefix .Path "/admin/fediverse"}}aria-current="page"{{end}}><i class="fa-solid fa-globe" aria-hidden="true"></i>{{.Tr.T "manage_fediverse"}}</a>
                 <a href="/admin/media" class="sidebar-link {{if hasPrefix .Path "/admin/media"}}active{{end}}" {{if hasPrefix .Path "/admin/media"}}aria-current="page"{{end}}><i class="fa-regular fa-image" aria-hidden="true"></i>{{.Tr.T "media"}}</a>
@@ -65,7 +67,7 @@
                 {{if .Personal}}<a class="admin-button compact" href="/admin/" data-testid="account-admin-dashboard">{{.Tr.T "admin_dashboard"}}</a>
                 {{else}}<a class="admin-button compact" href="/account">{{.Tr.T "personal_workspace"}}</a>{{end}}
                 {{end}}
-                <button class="admin-icon-button" type="button" data-testid="admin-theme-toggle" aria-label="{{.Tr.T "toggle_color_scheme"}}" title="{{.Tr.T "toggle_color_scheme"}}" aria-pressed="false"><i class="fa-regular fa-moon" aria-hidden="true"></i></button>
+                <button class="admin-icon-button" type="button" data-testid="admin-theme-toggle" aria-label="{{.Tr.T "toggle_color_scheme"}}" title="{{.Tr.T "toggle_color_scheme"}}" data-theme-label="{{.Tr.T "toggle_color_scheme"}}" data-theme-auto="{{.Tr.T "theme_auto"}}" data-theme-light="{{.Tr.T "theme_light"}}" data-theme-dark="{{.Tr.T "theme_dark"}}"><i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i></button>
                 <a href="/" class="admin-button compact admin-view-site" data-testid="admin-view-site" aria-label="{{.Tr.T "view_site"}}"><span>{{.Tr.T "view_site"}}</span><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
             </div>
         </header>

@@ -4,6 +4,7 @@
 {{$vote := and $view.Open $view.SignedIn (not $view.Voted)}}
 {{$anchor := printf "note-poll-%s" .article.ID}}{{$slug := .article.Slug}}
 {{with .reference}}{{$anchor = printf "%s-%d" $anchor .Position}}{{$slug = .Slug}}{{end}}
+{{if and .reference .article.ContentWarning}}<details class="content-warning"><summary>{{.article.ContentWarning}}</summary>{{end}}
 <section class="note-poll" id="{{$anchor}}" data-testid="note-poll">
   {{with .reference}}<strong><a href="/{{pathEscape .Poll.Slug}}#note-poll-{{.Poll.ID}}">{{.Question}}</a></strong>{{end}}
   {{if $vote}}<form method="post" action="/api/note-vote" {{if $p.Multiple}}onchange="this.querySelector('input[name=choice]').required = !this.querySelector('input[name=choice]:checked')"{{end}}>
@@ -31,5 +32,6 @@
   </div>
   {{if $vote}}</form>{{end}}
 </section>
+{{if and .reference .article.ContentWarning}}</details>{{end}}
 {{end}}
 {{end}}

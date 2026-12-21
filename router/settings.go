@@ -29,26 +29,29 @@ func settings(writer http.ResponseWriter, httpRequest *http.Request) error {
 		"title":          requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator).T("site_settings"),
 		"themeListSite":  availableThemes.Site,
 		"themeListAdmin": availableThemes.Admin,
+		"telegram":       queryValue(httpRequest, "telegram"),
 	}))
 
 }
 
 type settingsRequest struct {
-	SiteTitle    string  `json:"site_title,omitempty" form:"site_title"`
-	SiteDesc     string  `json:"site_desc,omitempty" form:"site_desc"`
-	TgBotToken   string  `json:"tg_bot_token,omitempty" form:"tg_bot_token"`
-	TgChatId     string  `json:"tg_chat_id,omitempty" form:"tg_chat_id"`
-	MailServer   string  `json:"mail_server,omitempty" form:"mail_server"`
-	MailPort     int     `json:"mail_port,omitempty" form:"mail_port"`
-	MailUser     string  `json:"mail_user,omitempty" form:"mail_user"`
-	MailPassword string  `json:"mail_password,omitempty" form:"mail_password"`
-	MailSSL      bool    `json:"mail_ssl,omitempty" form:"mail_ssl"`
-	Akismet      string  `json:"akismet,omitempty" form:"akismet"`
-	SiteDomain   string  `json:"site_domain,omitempty" form:"site_domain"`
-	SiteKeywords string  `json:"site_keywords,omitempty" form:"site_keywords"`
-	SiteTheme    string  `json:"site_theme,omitempty" form:"site_theme"`
-	AdminTheme   string  `json:"admin_theme,omitempty" form:"admin_theme"`
-	ThemeConfig  *string `json:"theme_config,omitempty" form:"theme_config"`
+	SystemEmail    *bool   `json:"system_email" form:"system_email"`
+	SystemTelegram *bool   `json:"system_telegram" form:"system_telegram"`
+	SiteTitle      string  `json:"site_title,omitempty" form:"site_title"`
+	SiteDesc       string  `json:"site_desc,omitempty" form:"site_desc"`
+	TgBotToken     string  `json:"tg_bot_token,omitempty" form:"tg_bot_token"`
+	TgChatId       string  `json:"tg_chat_id,omitempty" form:"tg_chat_id"`
+	MailServer     string  `json:"mail_server,omitempty" form:"mail_server"`
+	MailPort       int     `json:"mail_port,omitempty" form:"mail_port"`
+	MailUser       string  `json:"mail_user,omitempty" form:"mail_user"`
+	MailPassword   string  `json:"mail_password,omitempty" form:"mail_password"`
+	MailSSL        bool    `json:"mail_ssl,omitempty" form:"mail_ssl"`
+	Akismet        string  `json:"akismet,omitempty" form:"akismet"`
+	SiteDomain     string  `json:"site_domain,omitempty" form:"site_domain"`
+	SiteKeywords   string  `json:"site_keywords,omitempty" form:"site_keywords"`
+	SiteTheme      string  `json:"site_theme,omitempty" form:"site_theme"`
+	AdminTheme     string  `json:"admin_theme,omitempty" form:"admin_theme"`
+	ThemeConfig    *string `json:"theme_config,omitempty" form:"theme_config"`
 	// The protocol switches are pointers: a client that does not send them
 	// leaves them unchanged during a partial update.
 	ActivityPubEnabled *bool `json:"activitypub_enabled,omitempty" form:"activitypub_enabled"`
@@ -102,6 +105,12 @@ func settingsHandler(writer http.ResponseWriter, httpRequest *http.Request) erro
 	candidate.Site.SpaceDesc = sr.SiteDesc
 	candidate.TGBotToken = sr.TgBotToken
 	candidate.TGChatID = sr.TgChatId
+	if sr.SystemEmail != nil {
+		candidate.SystemEmailDisabled = !*sr.SystemEmail
+	}
+	if sr.SystemTelegram != nil {
+		candidate.SystemTelegramDisabled = !*sr.SystemTelegram
+	}
 	candidate.Email.Host = sr.MailServer
 	candidate.Email.Port = sr.MailPort
 	candidate.Email.User = sr.MailUser
@@ -202,25 +211,15 @@ func settingsHandler(writer http.ResponseWriter, httpRequest *http.Request) erro
 		}
 	}
 
-	if (tgTokenChanged || tgChatIDChanged) && solitudes.System.Config().TGBotToken != "" && solitudes.System.Config().TGChatID != "" {
-		sendTelegramTestMessage()
+	if !candidate.SystemTelegramDisabled && (tgTokenChanged || tgChatIDChanged) && solitudes.System.Config().TGBotToken != "" && solitudes.System.Config().TGChatID != "" {
+		workAfterResponse.start(func() {
+			if err := notify.SendTelegram(candidate.TGBotToken, candidate.TGChatID, "Solitudes · System notifications connected"); err != nil {
+				log.Print("Telegram system notification test failed")
+			}
+		})
 	}
 
 	return nil
-}
-
-func sendTelegramTestMessage() {
-	testComment := &model.Comment{
-		Nickname: "System",
-		Email:    "system@test.com",
-		Content:  "🎉 Telegram notification has been configured successfully! Your bot is now ready to send notifications.",
-	}
-
-	testArticle := &model.Article{
-		Title: "Telegram Configuration Test",
-	}
-
-	workAfterResponse.start(func() { notify.TGNotify(testComment, testArticle, nil) })
 }
 
 // testEgressProxy connects through a proxy (the one in the form, before it

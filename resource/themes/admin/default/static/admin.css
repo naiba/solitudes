@@ -33,7 +33,8 @@
 .admin-logo small { display: block; font-size: 11px; color: var(--text-tertiary); font-weight: 400; letter-spacing: .4px; margin-top: 2px; }
 .brand-mark { display: grid; place-items: center; width: 34px; height: 34px; background: var(--accent-primary); color: var(--accent-primary-contrast); border-radius: 9px; }
 .admin-navigation { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 16px; background: var(--bg-secondary); }
-.sidebar-compose { display: grid; grid-template-columns: 1fr 1.16fr; gap: 8px; margin-bottom: 18px; }
+/* Leave room for both active and keyboard outlines inside the scrolling sidebar. */
+.sidebar-compose { padding-top: 5px; display: grid; grid-template-columns: 1fr 1.16fr; gap: 8px; margin-bottom: 18px; }
 .sidebar-compose .admin-button { min-height: 42px; padding-inline: 5px; gap: 6px; }
 .sidebar-compose [aria-current] { outline: 2px solid var(--text-tertiary); outline-offset: 2px; }
 .sidebar-link { display: flex; align-items: center; gap: 11px; min-height: 38px; padding: 8px 12px; margin: 3px 0; border-radius: 6px; color: var(--text-secondary); text-decoration: none; font-weight: 450; }
@@ -466,3 +467,24 @@ tr.is-selected > td { background: color-mix(in srgb, var(--accent-primary-bg) 80
 .poll-reference-row > span:first-child { flex: 0 0 1.5rem; line-height: 1.5rem; height: 1.5rem; text-align: center; border-radius: 50%; background: var(--bg-accent); font-size: .8rem; }
 .poll-reference-row:hover, .poll-reference-row[aria-pressed=true] { border-color: var(--accent-primary); background: var(--bg-secondary); }
 .poll-reference-row[aria-pressed=true] > span:first-child { color: var(--accent-primary-contrast); background: var(--accent-primary); }
+
+/* Keep the report reason and the moderator's decision visually distinct. */
+.report-badge, .report-kind {
+  background:var(--bg-tertiary); color:var(--text-primary); padding:3px 9px;
+  font-size:13px; border-radius:7px; font-weight:600;
+}
+.report-badge { margin-left:auto; border-radius:999px; }
+.reports-page { max-width:960px; }
+.report-record { padding:clamp(16px, 3vw, 24px); overflow-wrap:anywhere; }
+.report-record header { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; }
+.report-attribution a { text-decoration:underline; text-underline-offset:3px; }
+.report-record header a, .report-record summary { color:var(--accent-primary); font-weight:600; }
+.report-record header time { margin-left:auto; }
+.report-record time, .report-attribution, .report-decision { color:var(--text-secondary); font-size:14px; }
+.report-text { margin:12px 0 8px; color:var(--text-primary); font-size:16px; line-height:1.65; white-space:pre-wrap; }
+.report-record details, .report-decision { border-top:1px solid var(--border-color); padding-top:12px; margin-top:14px; }
+.report-decision strong { margin-right:8px; color:var(--text-primary); }
+.report-record summary { cursor:pointer; padding-block:5px; width:fit-content; }
+.report-record label { display:block; margin:8px 0 14px; font-size:14px; }
+.report-record textarea { display:block; width:100%; margin-top:6px; font-size:16px; }
+.report-record button { margin:4px 6px 0 0; }

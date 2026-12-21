@@ -37,16 +37,17 @@ const (
 )
 
 // FollowedContentRetention is how long posts of followed sources are kept.
-// Posts a member replied to, liked or boosted are kept for good: the reply
-// page shows what was answered.
+// Replies, reactions and saved posts can keep content beyond this window.
 const FollowedContentRetention = 30 * 24 * time.Hour
 
 // FollowedSource is one source a member follows. Target is the actor id of
 // a fediverse account or the address of a feed.
 type FollowedSource struct {
-	Emojis    string
-	GroupID   *string      `gorm:"type:uuid;index"`
-	Group     *SourceGroup `gorm:"constraint:OnDelete:SET NULL" json:"-"`
+	Emojis  string
+	GroupID *string `gorm:"type:uuid;index"`
+	// A subscription can only use its owner's groups. Deleting one must
+	// leave the owner intact and move the source to the ungrouped list.
+	Group     *SourceGroup `gorm:"foreignKey:AccountID,GroupID;references:AccountID,ID;constraint:fk_followed_sources_owner_group,OnDelete:SET NULL (group_id)" json:"-"`
 	ID        string       `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
 	AccountID string       `gorm:"type:uuid;not null;uniqueIndex:idx_followed_source_account_kind_target"`
 	Account   *Account     `gorm:"constraint:OnDelete:CASCADE" json:"-"`
@@ -200,6 +201,17 @@ type RemotePostRecipient struct {
 	HeldAsSpam bool `gorm:"not null;default:false;index:idx_remote_post_recipients_held,where:held_as_spam"`
 }
 
+// SavedRemotePost records a private bookmark, never a grant to read the post.
+// The account's list is bounded. The post index also serves withdrawal and
+// cleanup across all accounts.
+type SavedRemotePost struct {
+	AccountID string      `gorm:"type:uuid;primaryKey"`
+	Account   *Account    `gorm:"constraint:OnDelete:CASCADE" json:"-"`
+	PostID    string      `gorm:"type:uuid;primaryKey;index"`
+	Post      *RemotePost `gorm:"constraint:OnDelete:CASCADE" json:"-"`
+	SavedAt   time.Time   `gorm:"not null"`
+}
+
 // RemotePostOrigin records which followed source brought a post: the
 // author itself, or an account that boosted it (BoostedBy, with the
 // Announce id so an Undo can take it back).
@@ -249,9 +261,15 @@ func OriginKindSQL(post string) string {
 	return "CASE WHEN " + post + ".kind='feed' THEN 'feed' WHEN o.source=" + post + ".author_id OR o.boosted_by<>'' OR o.announce_id<>'' OR (" + post + ".kind='fediverse' AND coalesce(" + post + ".author_id,'')='') THEN 'fediverse' ELSE 'feed' END"
 }
 
+// OriginAccessSQL shares the subscription check between timeline reads and
+// retention. A refused follow no longer grants access through this origin.
+func OriginAccessSQL(post string) string {
+	return "(f.state<>'refused' AND f.kind=" + OriginKindSQL(post) + " AND (f.kind<>'feed' OR f.state IN ('active','failing')))"
+}
+
 // PruneFollowedContent removes followed content nobody needs any more:
 // origins of sources no member follows, posts older than the retention
-// that no member answered or reacted to, posts left without an origin,
+// that no member still needs, posts left without an origin,
 // and feeds without followers.
 //
 // It returns the number of rows removed and the posts among them (their
@@ -276,10 +294,16 @@ func PruneFollowedContent(ctx context.Context, db *gorm.DB, now time.Time) (int6
 	return removed, gone, nil
 }
 
-// LockFeedSource serializes one subscription's writes with its polls and
-// excludes pruning while allowing unrelated imports to proceed together.
+// LockFollowedContent excludes pruning while a save or import is committing.
+// A post row lock alone cannot refresh an already running DELETE's snapshot.
+func LockFollowedContent(tx *gorm.DB) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock_shared(hashtextextended('feed maintenance',3))").Error
+}
+
+// LockFeedSource serializes one subscription's writes with its polls while
+// allowing unrelated imports to proceed together.
 func LockFeedSource(tx *gorm.DB, source string) error {
-	if err := tx.Exec("SELECT pg_advisory_xact_lock_shared(hashtextextended('feed maintenance',3))").Error; err != nil {
+	if err := LockFollowedContent(tx); err != nil {
 		return err
 	}
 	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,4))", source).Error
@@ -293,9 +317,14 @@ func pruneFollowedRows(db *gorm.DB, now time.Time) (int64, []RemotePost, error) 
 		return removed, gone, origins.Error
 	}
 	removed += origins.RowsAffected
-	// Posts a member answered, reacted to, or received by name stay.
-	const kept = `NOT EXISTS (SELECT 1 FROM comments c WHERE c.remote_post_id = p.id) AND NOT EXISTS (SELECT 1 FROM remote_reactions r WHERE r.post_id = p.id)
-		AND NOT EXISTS (SELECT 1 FROM remote_post_recipients x WHERE x.post_id = p.id AND (x.mentioned OR x.public_mention AND x.received_at > now()-interval '30 days'))`
+	// A saved mention or private post still needs its own recipient grant.
+	// Losing that grant must not pin an otherwise orphaned private copy.
+	const unreferenced = `NOT EXISTS (SELECT 1 FROM comments c WHERE c.remote_post_id = p.id)
+		AND NOT EXISTS (SELECT 1 FROM remote_reactions r WHERE r.post_id = p.id)
+		AND NOT EXISTS (SELECT 1 FROM remote_post_recipients x WHERE x.post_id = p.id AND (
+			x.mentioned OR (x.public_mention AND x.received_at > now()-interval '30 days')
+			OR (p.deleted_at IS NULL AND EXISTS (
+				SELECT 1 FROM saved_remote_posts s WHERE s.post_id=x.post_id AND s.account_id=x.account_id))))`
 	// A post nobody's follow brought is gone, unless it is a discussion
 	// reply whose post remains.
 	const orphan = `NOT EXISTS (SELECT 1 FROM remote_post_origins o WHERE o.post_id = p.id)`
@@ -303,8 +332,17 @@ func pruneFollowedRows(db *gorm.DB, now time.Time) (int64, []RemotePost, error) 
 	// does. The removed posts are returned with what shows pictures: their
 	// cached copies stayed after the posts went.
 	const removedPost = ` RETURNING p.id, p.content, p.attachments, p.author_icon`
+	// A saved public reply can depend on the root's subscription. Protect
+	// that origin from age expiry, without making a bookmark a new origin.
+	savedOrigins := `SELECT o.post_id FROM saved_remote_posts s JOIN remote_posts item ON item.id=s.post_id
+		JOIN remote_post_origins o ON o.post_id IN (item.id,item.thread_root_id)
+		JOIN remote_posts origin ON origin.id=o.post_id
+		JOIN followed_sources f ON f.account_id=s.account_id AND f.target=o.source
+		WHERE item.deleted_at IS NULL AND item.visibility IN ('public','unlisted') AND ` + OriginAccessSQL("origin")
 	var posts []RemotePost
-	if err := db.Raw(`DELETE FROM remote_posts p WHERE `+kept+` AND (p.thread_root_id IS NULL AND (p.published_at < ? AND p.created_at < ? OR `+orphan+`) OR p.deleted_at IS NOT NULL)`+removedPost,
+	if err := db.Raw(`DELETE FROM remote_posts p WHERE `+unreferenced+` AND (
+		p.deleted_at IS NOT NULL OR (p.thread_root_id IS NULL AND (
+			`+orphan+` OR (p.published_at < ? AND p.created_at < ? AND p.id NOT IN (`+savedOrigins+`)))))`+removedPost,
 		now.Add(-FollowedContentRetention), now.Add(-FollowedContentRetention)).Scan(&posts).Error; err != nil {
 		return removed, gone, err
 	}
@@ -318,7 +356,7 @@ func pruneFollowedRows(db *gorm.DB, now time.Time) (int64, []RemotePost, error) 
  SELECT p.id,p.thread_root_id,p.in_reply_to,p.object_id,p.author_id,p.id AS leaf
  FROM remote_posts p WHERE p.thread_root_id IS NOT NULL AND p.visibility IN ('public','unlisted')
  AND NOT EXISTS (SELECT 1 FROM remote_posts root WHERE root.id=p.thread_root_id)
- AND (NOT (` + kept + `) OR EXISTS (SELECT 1 FROM remote_post_origins o WHERE o.post_id=p.id))
+ AND (NOT (` + unreferenced + `) OR EXISTS (SELECT 1 FROM remote_post_origins o WHERE o.post_id=p.id))
  UNION
  SELECT p.id,p.thread_root_id,p.in_reply_to,p.object_id,p.author_id,a.leaf FROM ancestors a
  JOIN remote_posts p ON p.object_id=a.in_reply_to AND p.thread_root_id=a.thread_root_id
@@ -331,7 +369,7 @@ func pruneFollowedRows(db *gorm.DB, now time.Time) (int64, []RemotePost, error) 
  SELECT a.id FROM ancestors a JOIN linked l ON l.leaf=a.leaf UNION SELECT id FROM linked
  ) `
 	var replies []RemotePost
-	if err := db.Raw(orphanedDiscussion + `DELETE FROM remote_posts p WHERE ` + kept + ` AND NOT EXISTS (SELECT 1 FROM remote_post_origins o WHERE o.post_id=p.id) AND p.thread_root_id IS NOT NULL
+	if err := db.Raw(orphanedDiscussion + `DELETE FROM remote_posts p WHERE ` + unreferenced + ` AND NOT EXISTS (SELECT 1 FROM remote_post_origins o WHERE o.post_id=p.id) AND p.thread_root_id IS NOT NULL
  AND NOT EXISTS (SELECT 1 FROM remote_posts root WHERE root.id=p.thread_root_id)
  AND p.id NOT IN (SELECT id FROM dependencies)` + removedPost).Scan(&replies).Error; err != nil {
 		return removed, gone, err
@@ -343,9 +381,7 @@ func pruneFollowedRows(db *gorm.DB, now time.Time) (int64, []RemotePost, error) 
  AND p.id NOT IN (SELECT id FROM dependencies)`).Error; err != nil {
 		return removed, gone, err
 	}
-	// The origins, recipients and reactions of the posts removed go with
-	// them (their foreign keys cascade): two more passes swept both tables
-	// for rows whose post was gone.
+	// Origins, recipients, reactions and bookmarks cascade with the posts.
 	feeds := db.Exec(`DELETE FROM feed_sources s WHERE NOT EXISTS (SELECT 1 FROM followed_sources f WHERE f.target = s.url AND f.kind='feed')`)
 	return removed + feeds.RowsAffected, gone, feeds.Error
 }

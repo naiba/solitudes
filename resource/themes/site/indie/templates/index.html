@@ -52,13 +52,13 @@
   <section class="home-section home-articles-section" id="recent-articles" aria-labelledby="recent-articles-title">
     <h2 class="section-title" id="recent-articles-title">{{(.Tr.T "recent_section" (printf `<a href="/posts/">%s</a>` (.Tr.T "section_articles")))|unsafe}} <a class="section-anchor" href="#recent-articles" aria-hidden="true" tabindex="-1">#</a></h2>
     <ul class="post-list stream">
-      {{range $articles}}{{template "site/article_list_entry" (dict "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries "full" true)}}{{else}}<li class="post-item"><p>{{.Tr.T "no_article"}}</p></li>{{end}}
+      {{range $articles}}{{template "site/article_list_entry" (dict "viewer" $.Account "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries "full" true)}}{{else}}<li class="post-item"><p>{{.Tr.T "no_article"}}</p></li>{{end}}
     </ul>
   </section>
   {{if $notes}}
   <section class="home-section home-notes-section" id="recent-notes" aria-labelledby="recent-notes-title">
     <h2 class="section-title" id="recent-notes-title">{{(.Tr.T "recent_section" (printf `<a href="/notes/">%s</a>` (.Tr.T "section_notes")))|unsafe}} <a class="section-anchor" href="#recent-notes" aria-hidden="true" tabindex="-1">#</a></h2>
-    <ul class="post-list stream">{{range $notes}}{{template "site/article_list_entry" (dict "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}{{end}}</ul>
+    <ul class="post-list stream">{{range $notes}}{{template "site/article_list_entry" (dict "viewer" $.Account "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}{{end}}</ul>
   </section>
   {{end}}
   {{$pool := .Queries.Articles "reads" 10 "archive" "posts" "template" "1"}}
@@ -66,7 +66,7 @@
   {{if $picks}}
   <section class="home-section home-most-read-section" id="recommended" aria-labelledby="recommended-title">
     <h2 class="section-title" id="recommended-title">{{.Tr.T "recommended_reading"}} <a class="section-anchor" href="#recommended" aria-hidden="true" tabindex="-1">#</a></h2>
-    <ul class="post-list stream">{{range $picks}}{{template "site/article_list_entry" (dict "article" (index $pool .) "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}{{end}}</ul>
+    <ul class="post-list stream">{{range $picks}}{{template "site/article_list_entry" (dict "viewer" $.Account "article" (index $pool .) "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}{{end}}</ul>
   </section>
   {{end}}
   {{if $comments}}

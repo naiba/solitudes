@@ -96,7 +96,7 @@
         <div class="journal-section-heading"><h2 id="journal-latest-title">{{.Tr.T "recent_posts"}}</h2><a href="/posts/">{{.Tr.T "all_posts"}} <span aria-hidden="true">→</span></a></div>
         <ul class="article-list journal-story-grid">
             {{range $i, $article := $articles}}{{if and (gt $i 0) (lt $i 7)}}
-            <li class="article-list-item" data-testid="folio-story" data-story-slug="{{$article.Slug}}">{{template "site/article_list_entry" (dict "article" $article "tr" $.Tr "Conf" $.Conf "Queries" $.Queries "thumb" true)}}</li>
+            <li class="article-list-item" data-testid="folio-story" data-story-slug="{{$article.Slug}}">{{template "site/article_list_entry" (dict "viewer" $.Account "article" $article "tr" $.Tr "Conf" $.Conf "Queries" $.Queries "thumb" true)}}</li>
             {{end}}{{end}}
         </ul>
     </section>
@@ -114,7 +114,7 @@
         <section class="journal-department home-notes-section" aria-labelledby="journal-notes-title">
             <div class="journal-department-label"><h3 id="journal-notes-title" class="section-label"><a href="/notes/">{{.Tr.T "notes"}}</a></h3><a class="home-widget-more" href="/notes/">{{.Tr.T "view_more"}} <span aria-hidden="true">→</span></a></div>
             <ul class="article-list compact-list journal-note-grid">
-                {{range $notes}}<li class="article-list-item">{{template "site/article_list_entry" (dict "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}</li>{{end}}
+                {{range $notes}}<li class="article-list-item">{{template "site/article_list_entry" (dict "viewer" $.Account "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}</li>{{end}}
             </ul>
         </section>
         {{end}}

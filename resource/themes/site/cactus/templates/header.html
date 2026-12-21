@@ -62,7 +62,7 @@
     {{if eq .OgType "article"}}<meta name="twitter:image" content="{{firstImage .Data.preview_content (printf "https://%s/logo.png" .Conf.Site.Domain)}}">
     {{else}}<meta name="twitter:image" content="https://{{.Conf.Site.Domain}}/logo.png">{{end}}
     <link rel="stylesheet" href="/static/site/cactus/css/reading.css?v=classic-layout">
-    <link rel="stylesheet" href="/static/site/cactus/css/layout.css?v=header-navigation">
+    <link rel="stylesheet" href="/static/site/cactus/css/layout.css?v=discussion">
     <link rel="stylesheet" href="/static/site/cactus/css/community.css?v=publication-discovery">
     <link rel="stylesheet" href="/static/site/cactus/css/signature.css?v=classic-layout">
     {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/cactus/css/compare.css?v=2.3.0">{{end}}
@@ -71,8 +71,9 @@
     {{if .Data.webmention_endpoint}}<link rel="webmention" href="{{.Data.webmention_endpoint}}">{{end}}
     {{if .Data.profile}}<link rel="stylesheet" href="/static/site/shared/profile-pin.css">{{end}}
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
+    <link rel="stylesheet" href="/static/site/shared/content-warning.css">
     <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
-    <link rel="stylesheet" href="/static/site/shared/reader-interactions.css?v=publication-discovery">
+    <link rel="stylesheet" href="/static/site/shared/reader-interactions.css?v=comment-actions">
 </head>
 
 <body class="max-width mx-auto px3 ltr">

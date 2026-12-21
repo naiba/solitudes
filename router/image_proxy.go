@@ -1,6 +1,7 @@
 package router
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -20,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -112,6 +114,7 @@ type imageCacheEntry struct {
 	URL        string    `json:"url"`
 	Type       string    `json:"type,omitempty"`
 	Size       int64     `json:"size,omitempty"`
+	Digest     string    `json:"digest,omitempty"`
 	FetchedAt  time.Time `json:"fetched_at"`
 	AccessedAt time.Time `json:"accessed_at"`
 	Failure    string    `json:"failure,omitempty"`
@@ -132,8 +135,8 @@ type imageCacheEntry struct {
 	// blocked addresses (see imageBlockAddress), not blocked itself: it
 	// goes with the last of them unblocked.
 	Covering bool `json:"covering,omitempty"`
-	// stored is what the entry takes on disk, picture and record together,
-	// as counted by listImageCache.
+	// stored includes the record. Only the most recently viewed alias
+	// also carries the size of a shared image for LRU eviction.
 	stored int64
 }
 
@@ -233,7 +236,7 @@ func fetchProxiedImage(ctx context.Context, raw string, entry *imageCacheEntry) 
 			// failure. Other failures keep the copy while the host is away.
 			if kind == "gone" {
 				_ = os.Remove(imageDataPath(entry.Name))
-				entry.Type, entry.Size = "", 0
+				entry.Type, entry.Size, entry.Digest = "", 0, ""
 			}
 			if err := writeImageEntry(entry); err != nil {
 				log.Printf("image cache: %v", err)
@@ -403,6 +406,91 @@ func (entry *imageCacheEntry) blocked() bool {
 	return false
 }
 
+// URL records have independent expiry, redirect checks and moderation. Only
+// immutable bytes may be shared. Rebuild the hints at cleanup so deleted
+// names disappear and a restart can reuse existing copies.
+var imageCopies = struct {
+	sync.Mutex
+	directory string
+	names     map[string][]string
+	writers   [64]sync.Mutex
+}{}
+
+func indexImageCopies(entries []*imageCacheEntry) {
+	imageCopies.directory = imageCacheDir
+	imageCopies.names = make(map[string][]string)
+	for _, e := range entries {
+		if e.Digest != "" && e.Type != "" {
+			imageCopies.names[e.Digest] = append(imageCopies.names[e.Digest], e.Name)
+		}
+	}
+}
+
+func imageCopyNames(key string) ([]string, error) {
+	imageCopies.Lock()
+	defer imageCopies.Unlock()
+	if imageCopies.directory != imageCacheDir {
+		entries, _, err := listImageCache()
+		if err != nil {
+			return nil, err
+		}
+		indexImageCopies(entries)
+	}
+	return imageCopies.names[key], nil
+}
+
+// Never take a second URL lock. A candidate may have been evicted or
+// refreshed since indexing. Pin its inode and check the bytes before rename.
+func storeImageBytes(entry *imageCacheEntry, data []byte) error {
+	digest := sha256.Sum256(data)
+	key := hex.EncodeToString(digest[:])
+	// Serialize identical images without making unrelated writes wait
+	// for the byte comparison or the replacement of a large file.
+	writer := &imageCopies.writers[int(digest[0])%len(imageCopies.writers)]
+	writer.Lock()
+	defer writer.Unlock()
+	names, err := imageCopyNames(key)
+	if err != nil {
+		return err
+	}
+	path := imageDataPath(entry.Name)
+	shared := false
+	for len(names) > 0 {
+		src := imageDataPath(names[0])
+		link := path + "." + rand.Text() + ".tmp"
+		if err := os.Link(src, link); err != nil {
+			// Hard links are optional. Keep a separate file if unsupported.
+			if !errors.Is(err, os.ErrNotExist) {
+				break
+			}
+		} else {
+			body, err := os.ReadFile(link)
+			shared = err == nil && bytes.Equal(body, data) && os.Rename(link, path) == nil
+			_ = os.Remove(link) // rename is a no-op if both names already share an inode.
+			if shared {
+				break
+			}
+		}
+		names = names[1:]
+	}
+	if !shared {
+		if err := replaceCacheFile(path, data); err != nil {
+			return err
+		}
+	}
+	if !slices.Contains(names, entry.Name) {
+		names = append(names, entry.Name)
+	}
+	entry.Digest = key
+	if err := writeImageEntry(entry); err != nil {
+		return err
+	}
+	imageCopies.Lock()
+	imageCopies.names[key] = names
+	imageCopies.Unlock()
+	return nil
+}
+
 // storeFetchedImage keeps a fetched picture unless the image was blocked
 // while it was being fetched.
 func storeFetchedImage(entry *imageCacheEntry, kind string, data []byte) error {
@@ -412,12 +500,9 @@ func storeFetchedImage(entry *imageCacheEntry, kind string, data []byte) error {
 	if imageBlockedNow(entry.Name) || entry.blocked() {
 		return errImageBlocked
 	}
-	if err := replaceCacheFile(imageDataPath(entry.Name), data); err != nil {
-		return err
-	}
 	entry.Type, entry.Size, entry.Failure, entry.FailureKind, entry.FetchedAt, entry.AccessedAt = kind, int64(len(data)), "", "", time.Now(), time.Now()
 	entry.FailedAt = time.Time{}
-	return writeImageEntry(entry)
+	return storeImageBytes(entry, data)
 }
 
 // touchImageEntry records a view on the stored record, not on a copy read
@@ -455,6 +540,17 @@ func noteImageCacheWrite(bytes int64) {
 	pruneImageCacheLocked()
 }
 
+func (entry *imageCacheEntry) needsFetch() bool {
+	if entry.Type != "" && time.Since(entry.FetchedAt) <= imageCacheFreshFor {
+		return false
+	}
+	cooldown := imageFailureRetry
+	if entry.Transient {
+		cooldown = time.Minute
+	}
+	return entry.Failure == "" || time.Since(entry.FailedAt) >= cooldown
+}
+
 // serveProxiedImage answers /r/img: a signed remote image from the cache,
 // fetched through the outgoing proxy when missing or stale.
 func serveProxiedImage(writer http.ResponseWriter, httpRequest *http.Request) error {
@@ -475,15 +571,21 @@ func serveProxiedImage(writer http.ResponseWriter, httpRequest *http.Request) er
 	if entry.blocked() {
 		return writeStatus(writer, http.StatusGone)
 	}
-	stale := entry.Type == "" || time.Since(entry.FetchedAt) > imageCacheFreshFor
-	cooldown := imageFailureRetry
-	if entry.Transient {
-		cooldown = time.Minute
-	}
-	recentlyFailed := entry.Failure != "" && time.Since(entry.FailedAt) < cooldown
-	if stale && !recentlyFailed {
+	if entry.needsFetch() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		_, fetchErr, _ := imageFetches.Do(name, func() (any, error) { return nil, fetchProxiedImage(ctx, raw, entry) })
+		_, fetchErr, _ := imageFetches.Do(name, func() (any, error) {
+			// A slow reader may enter singleflight after the first fetch finished.
+			if current, err := readImageEntry(name); err == nil {
+				if current.blocked() {
+					return nil, errImageBlocked
+				}
+				if !current.needsFetch() {
+					return nil, nil
+				}
+				entry = current
+			}
+			return nil, fetchProxiedImage(ctx, raw, entry)
+		})
 		cancel()
 		if reread, err := readImageEntry(name); err == nil {
 			entry = reread
@@ -541,6 +643,11 @@ func listImageCache() ([]*imageCacheEntry, int64, error) {
 	}
 	var entries []*imageCacheEntry
 	var total int64
+	type allocation struct {
+		info  os.FileInfo
+		owner *imageCacheEntry
+	}
+	copies := make(map[string]*allocation)
 	for _, file := range files {
 		name, ok := strings.CutSuffix(file.Name(), ".json")
 		if !ok || len(name) != 64 {
@@ -551,6 +658,24 @@ func listImageCache() ([]*imageCacheEntry, int64, error) {
 			continue
 		}
 		entry.stored = entry.Size
+		if entry.Digest != "" && entry.Size > 0 {
+			if info, err := os.Stat(imageDataPath(name)); err == nil {
+				prior := copies[entry.Digest]
+				if prior == nil {
+					copies[entry.Digest] = &allocation{info, entry}
+				} else if os.SameFile(info, prior.info) {
+					// The most recently used alias is evicted last. Removing
+					// an older name frees only its own metadata.
+					if entry.AccessedAt.After(prior.owner.AccessedAt) || (entry.AccessedAt.Equal(prior.owner.AccessedAt) && entry.Name > prior.owner.Name) {
+						total -= entry.Size
+						prior.owner.stored -= entry.Size
+						prior.owner = entry
+					} else {
+						entry.stored = 0
+					}
+				}
+			}
+		}
 		if info, err := file.Info(); err == nil {
 			entry.stored += info.Size()
 		}
@@ -595,12 +720,24 @@ var imageCachePruning sync.Mutex
 
 func pruneImageCacheLocked() []*imageCacheEntry {
 	removeAbandonedCacheWrites()
+	// Publish the snapshot before a concurrent writer registers its new
+	// URL. Release the index before eviction takes any URL lock.
+	imageCopies.Lock()
 	entries, total, err := listImageCache()
+	if err == nil {
+		indexImageCopies(entries)
+	}
+	imageCopies.Unlock()
 	if err != nil {
 		log.Printf("image cache cleanup: %v", err)
 		return nil
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].AccessedAt.Before(entries[j].AccessedAt) })
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].AccessedAt.Equal(entries[j].AccessedAt) {
+			return entries[i].Name < entries[j].Name
+		}
+		return entries[i].AccessedAt.Before(entries[j].AccessedAt)
+	})
 	for _, entry := range entries {
 		if entry.Blocked {
 			continue
@@ -656,7 +793,7 @@ func changeImageEntry(name string, block, unblock bool) error {
 		return err
 	}
 	// Blocked here, it is blocked itself, also where it covered others.
-	entry.Blocked, entry.Covering, entry.Type, entry.Size = true, false, "", 0
+	entry.Blocked, entry.Covering, entry.Type, entry.Size, entry.Digest = true, false, "", 0, ""
 	return writeImageEntry(entry)
 }
 

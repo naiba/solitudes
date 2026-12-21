@@ -69,8 +69,8 @@ func manager(writer http.ResponseWriter, httpRequest *http.Request) error {
 			FROM feed_visits
 			WHERE created_at > ?
 			GROUP BY ip
-			ORDER BY count DESC
-			LIMIT 4
+			ORDER BY count DESC, ip ASC
+			LIMIT 10
 		`, oneDayAgo).Scan(&rssSubscribers).Error
 	})
 	var health runtimeHealth

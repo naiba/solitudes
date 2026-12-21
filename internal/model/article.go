@@ -42,13 +42,14 @@ type Article struct {
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 
-	Slug       string `form:"slug" validate:"required" gorm:"uniqueIndex;not null"`
-	Title      string `form:"title" validate:"required"`
-	Content    string `form:"content" validate:"required" gorm:"type:text"`
-	ObjectType string `gorm:"type:varchar(16);not null;default:Article;index" form:"-"`
-	TemplateID byte   `form:"template" validate:"required"`
-	IsBook     bool   `form:"is_book"`
-	RawTags    string `form:"tags" gorm:"-"`
+	Slug           string `form:"slug" validate:"required" gorm:"uniqueIndex;not null"`
+	Title          string `form:"title" validate:"required"`
+	ContentWarning string `gorm:"not null;default:''"`
+	Content        string `form:"content" validate:"required" gorm:"type:text"`
+	ObjectType     string `gorm:"type:varchar(16);not null;default:Article;index" form:"-"`
+	TemplateID     byte   `form:"template" validate:"required"`
+	IsBook         bool   `form:"is_book"`
+	RawTags        string `form:"tags" gorm:"-"`
 	// Tags is declared with the name PostgreSQL reports for the type: as
 	// "varchar(255)[]" it never matched, and every start altered the column
 	// and rebuilt its GIN index under an exclusive lock on articles.
@@ -123,7 +124,7 @@ func (t *Article) BeforeSave(tx *gorm.DB) (err error) {
 		// Searching raw Markdown would let an editor probe restricted text
 		// through result counts. Refresh only the anonymous excerpt on save.
 		poll := *t.NotePoll
-		poll.PublicQuestion = content.Excerpt(t.ContentFor(nil, nil), PollQuestionLength)
+		poll.PublicQuestion = t.PublicExcerpt(PollQuestionLength)
 		t.NotePoll = &poll
 	}
 	return nil
@@ -177,9 +178,44 @@ func (t Article) IsShortPost() bool {
 	return t.ObjectType == ObjectNote || t.ObjectType == ObjectQuestion
 }
 
+// PublicPreview omits hidden paragraphs and spoilers from discovery surfaces.
+// A warning is itself part of the post and must respect its visibility.
+func (t Article) PublicPreview() string {
+	if !t.Public() {
+		return ""
+	}
+	if t.ContentWarning != "" {
+		return t.ContentWarning
+	}
+	filtered := t.ContentFor(nil, nil)
+	if t.IsShortPost() {
+		return content.WithoutSpoilers(filtered)
+	}
+	return filtered
+}
+
+// PublicExcerpt preserves literal markup in a plain-text warning.
+func (t Article) PublicExcerpt(limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	body := t.PublicPreview()
+	if t.ContentWarning == "" {
+		return content.Excerpt(body, limit)
+	}
+	if label := []rune(body); len(label) > limit {
+		return string(label[:limit]) + "…"
+	}
+	return body
+}
+
 // GenTOC 生成标题树
 func (t *Article) GenTOC() {
 	t.Toc = nil
+	// The table of contents is outside the collapsed post.
+	if t.ContentWarning != "" {
+		return
+	}
 	engine := lute.New()
 	engine.SetHeadingID(true)
 	tree := parse.Parse(t.ID, []byte(t.Content), engine.ParseOptions)

@@ -27,7 +27,7 @@ func publicNotePolls(db *gorm.DB) *gorm.DB {
 }
 
 func pollQuestion(a *model.Article) string {
-	if question := mdExcerpt(a.Content, model.PollQuestionLength); question != "" {
+	if question := a.PublicExcerpt(model.PollQuestionLength); question != "" {
 		return question
 	}
 	return a.Slug
@@ -171,7 +171,7 @@ func articlePollBlocks(db *gorm.DB, a *model.Article, account *model.Account) ([
 	}
 
 	var polls []model.Article
-	if err := publicNotePolls(db).Select("id,slug,content,visibility,object_type,tags,note_poll,federation_generation").
+	if err := publicNotePolls(db).Select("id,slug,content,content_warning,visibility,object_type,tags,note_poll,federation_generation").
 		Find(&polls, "id = ANY(?::uuid[])", pq.Array(ids)).Error; err != nil {
 		return nil, err
 	}

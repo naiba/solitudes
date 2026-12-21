@@ -22,7 +22,6 @@ import (
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/activitypub"
 	"github.com/naiba/solitudes/pkg/egress"
-	"github.com/naiba/solitudes/pkg/notify"
 	"github.com/naiba/solitudes/pkg/siteurl"
 	"github.com/naiba/solitudes/pkg/webmention"
 )
@@ -69,7 +68,7 @@ func inboxErrorStatus(err error) int {
 // fediverseInbox receives activities for one actor or, on the shared inbox,
 // for the whole site. A forwarded reply must also be verified at origin.
 func fediverseInbox(writer http.ResponseWriter, httpRequest *http.Request) error {
-	var recipient *model.Account
+	var recipient, reader *model.Account
 	if id := routeParam(httpRequest, "id"); id != "" {
 		account, err := actorAccountByID(id)
 		// Only an account that is not here is 404, which servers take
@@ -86,6 +85,8 @@ func fediverseInbox(writer http.ResponseWriter, httpRequest *http.Request) error
 		// (an unfollow, a deleted account) is handled as on the shared inbox.
 		if isFederated(account) {
 			recipient = account
+		} else if isReaderActor(account) {
+			reader = account
 		}
 	}
 	body, err := io.ReadAll(io.LimitReader(httpRequest.Body, maxActivityBytes+1))
@@ -95,6 +96,11 @@ func fediverseInbox(writer http.ResponseWriter, httpRequest *http.Request) error
 	activity, err := decodeObject(body)
 	if err != nil {
 		return writeStatus(writer, http.StatusBadRequest)
+	}
+	// Readers may decide quotes on their own public replies only. Preserve
+	// shared inbox handling for unrelated activities such as actor deletions.
+	if reader != nil && activity.Type() == "QuoteRequest" {
+		recipient = reader
 	}
 	// A blocked server or account is refused before its key is fetched.
 	// When the lookup fails the sender is asked to try again: refused,
@@ -700,7 +706,6 @@ func storeRemoteReplyOnce(ctx context.Context, activity activitypub.Object, send
 			CommentType: "reply", Permalink: publicBaseURL() + siteurl.ArticlePath(article.Slug), CommentAuthor: comment.Nickname,
 			CommentAuthorURL: sender.URL, CommentContent: content})
 	}
-	created := false
 	err = solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
 		if blocked, err := remoteCommentBlocked(tx, sender.ID, remoteID); err != nil || blocked {
 			return err
@@ -745,15 +750,14 @@ func storeRemoteReplyOnce(ctx context.Context, activity activitypub.Object, send
 		if result.Error != nil || result.RowsAffected == 0 {
 			return result.Error
 		}
-		created = true
+		if err := refreshArticleWebmentions(tx, locked, &comment); err != nil {
+			return err
+		}
 		if comment.CountsTowardArticle() {
 			return tx.Model(&model.Article{}).Where("id = ?", article.ID).UpdateColumn("comment_num", gorm.Expr("comment_num + 1")).Error
 		}
 		return nil
 	})
-	if err == nil && created && !comment.IsSpam {
-		workAfterResponse.start(func() { notify.TGNotify(&comment, article, nil) })
-	}
 	return err
 }
 
@@ -930,7 +934,7 @@ func saveRemoteEdit(comment *model.Comment, content string, sender *model.Remote
 				return err
 			}
 		}
-		row, err := lockComment(tx, comment.ID, "is_spam", "reply_to", "held_while_closed", "remote_updated_at", "content")
+		row, err := lockComment(tx, comment.ID, "is_spam", "reply_to", "held_while_closed", "remote_updated_at", "content", "private")
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			saved = true
 			return nil
@@ -959,6 +963,9 @@ func saveRemoteEdit(comment *model.Comment, content string, sender *model.Remote
 			return err
 		}
 		saved = true
+		if err := refreshArticleWebmentions(tx, nil, &row); err != nil {
+			return err
+		}
 		if hides && row.CountsTowardArticle() && row.ArticleID != nil {
 			if err := updateArticleCommentCount(tx, *row.ArticleID, -1); err != nil {
 				return err

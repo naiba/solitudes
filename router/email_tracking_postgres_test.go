@@ -31,6 +31,9 @@ func TestPostgresCommentEmailReceipt(t *testing.T) {
 			s.pages.Get("/static/i/{token}", trackEmailRead)
 			s.pages.Get("/r/{token}", trackEmailReadRedirect)
 			parent := memberCommentOnPost(t, s)
+			if err := model.MigrateNotifications(s.db); err != nil {
+				t.Fatal(err)
+			}
 			var mailBody string
 			port, received := startMailCatcherBeforeAck(t, func(raw string) {
 				msg, err := mail.ReadMessage(strings.NewReader(raw))
@@ -78,6 +81,7 @@ func TestPostgresCommentEmailReceipt(t *testing.T) {
 			if result.Code != 200 || json.Unmarshal(result.Body.Bytes(), &answer) != nil || len(answer) != 1 || answer["id"] == "" {
 				t.Fatalf("comment response %d: %s", result.Code, result.Body)
 			}
+			deliverNotifications()
 			check := func(want string) string {
 				t.Helper()
 				var reply model.Comment
@@ -112,6 +116,15 @@ func TestPostgresCommentEmailReceipt(t *testing.T) {
 				t.Fatalf("renamed article: %d %s", code, loc)
 			}
 			check("read")
+			if strings.Contains(mailBody, "A reply") || strings.Contains(mailBody, s.reader.Email) || strings.Contains(mailBody, s.author.Email) {
+				t.Fatal("private email contained the reply or an address")
+			}
+			if err := s.db.Model(&s.post).UpdateColumn("visibility", "private").Error; err != nil {
+				t.Fatal(err)
+			}
+			if code, _, loc := s.page(t, "GET", "/r/"+token, "", nil); code != 302 || loc != "/" {
+				t.Fatalf("tracking link revealed an article after withdrawal: %d %q", code, loc)
+			}
 		})
 	}
 }

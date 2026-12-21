@@ -68,15 +68,31 @@ func TestPublicFeedItemsNeverIncludePrivateBody(t *testing.T) {
 	t.Cleanup(func() { solitudes.System = previous })
 	solitudes.System = (&solitudes.SysVariable{}).WithConfig(&model.Config{})
 	articles := []model.Article{
-		{ID: "private", Slug: "private", Visibility: model.VisibilityPrivate, Content: "unique-private-feed-secret"},
+		{ID: "private", Slug: "private", Visibility: model.VisibilityPrivate, Content: "unique-private-feed-secret", ContentWarning: "private-warning"},
 		{ID: "public", Slug: "public", Content: "public feed entry"},
+		{ID: "warned", Slug: "warned", ObjectType: model.ObjectNote, ContentWarning: "**ending**", Content: "unfolded"},
 	}
 	items := publicFeedItems(articles)
-	if len(items) != 2 || strings.Contains(items[0].Content+items[0].Description, "unique-private-feed-secret") {
+	if len(items) != 3 || strings.Contains(items[0].Content+items[0].Description, "unique-private-feed-secret") {
 		t.Fatalf("private feed item leaked content: %+v", items)
+	}
+	if strings.Contains(items[0].Content+items[0].Description, "private-warning") {
+		t.Error("private warning bypassed body masking")
+	}
+	if items[2].Description != "**ending**" || items[2].Content != "**ending**" {
+		t.Errorf("warning should be plain text in both fields: %+v", items[2])
 	}
 	if !strings.Contains(items[1].Content, "public feed entry") {
 		t.Fatalf("public feed item was redacted: %+v", items[1])
+	}
+}
+
+func TestSpoilerRenderingRespectsAccessRulesInExistingNotes(t *testing.T) {
+	for _, label := range []string{"", "Reveal"} {
+		body, _ := renderNote("example", "~~~~spoiler\nVisible\n\n```access:private\nsecret\n```\n~~~~", label)
+		if strings.Contains(body, "secret") || !strings.Contains(body, "Visible") {
+			t.Errorf("rendered spoiler %q: %s", label, body)
+		}
 	}
 }
 

@@ -75,7 +75,7 @@ func newPostgresIdentityTestDB(t testing.TB) *gorm.DB {
 	if err := db.Exec(`CREATE FUNCTION uuid_generate_v4() RETURNS uuid LANGUAGE SQL AS 'SELECT gen_random_uuid()'`).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.AuditEvent{}, &model.LoginSummary{}, &model.RedirectRule{}, &model.ArticleLike{}, &model.ArticleAction{}, &model.CommentReaction{}); err != nil {
+	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.AuditEvent{}, &model.LoginSummary{}, &model.RedirectRule{}, &model.ArticleLike{}, &model.ArticleAction{}, &model.ContentReport{}, &model.CommentReaction{}); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -330,7 +330,7 @@ func TestPostgresRegistrationSMTPAndVerifiedLogin(t *testing.T) {
 	}
 	resp = post("/login", url.Values{"email": {"pending@example.com"}, "password": {"another-long-password"}, "captcha": {"test"}, "captchaId": {"test"}})
 	resp.Body.Close()
-	if resp.StatusCode == http.StatusFound || len(resp.Cookies()) != 0 {
+	if resp.StatusCode != http.StatusUnauthorized || len(resp.Cookies()) != 0 {
 		t.Fatalf("signed in with an address not confirmed yet: %d", resp.StatusCode)
 	}
 	resp = post("/login", url.Values{"email": {"waiting@example.com"}, "password": {"another-long-password"}, "captcha": {"test"}, "captchaId": {"test"}})
@@ -885,16 +885,8 @@ func TestPostgresOIDCProviderAuthorizationAndTokenRotation(t *testing.T) {
 	badLogout := request(http.MethodGet, "/end_session?"+url.Values{
 		"id_token_hint": {tokens.ID}, "post_logout_redirect_uri": {"https://attacker.example.test/"},
 	}.Encode(), nil)
-	if badLogout.Code == http.StatusFound {
-		t.Fatal("end_session redirected to an unregistered logout URL")
-	}
-	logout := request(http.MethodGet, "/end_session?"+url.Values{
-		"id_token_hint": {tokens.ID}, "post_logout_redirect_uri": {"http://localhost:9999/signed-out"},
-		"state": {"logout-state"},
-	}.Encode(), nil)
-	location, err := url.Parse(logout.Header().Get("Location"))
-	if err != nil || logout.Code != http.StatusFound || location.Path != "/signed-out" || location.Query().Get("state") != "logout-state" {
-		t.Fatalf("RP-initiated logout: %d %v %v %s", logout.Code, location, err, logout.Body.String())
+	if badLogout.Code != http.StatusBadRequest || badLogout.Header().Get("Location") != "" {
+		t.Fatalf("unregistered logout URL: got %d, want 400 without redirect", badLogout.Code)
 	}
 	var rotatedTokens struct {
 		Access string `json:"access_token"`
@@ -902,13 +894,26 @@ func TestPostgresOIDCProviderAuthorizationAndTokenRotation(t *testing.T) {
 	if err := json.Unmarshal(rotated.Body.Bytes(), &rotatedTokens); err != nil || rotatedTokens.Access == "" {
 		t.Fatalf("refresh response missing access token: %v", err)
 	}
-	userReq = httptest.NewRequest(http.MethodGet, "/userinfo", nil)
-	userReq.Header.Set("Authorization", "Bearer "+rotatedTokens.Access)
-	userResp = httptest.NewRecorder()
-	provider.ServeHTTP(userResp, userReq)
-	if userResp.Code == http.StatusOK {
-		t.Fatal("logged-out application's access token still worked")
+	checkRotatedToken := func(want int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/userinfo", nil)
+		req.Header.Set("Authorization", "Bearer "+rotatedTokens.Access)
+		resp := httptest.NewRecorder()
+		provider.ServeHTTP(resp, req)
+		if resp.Code != want {
+			t.Fatalf("userinfo for rotated access token: got %d, want %d", resp.Code, want)
+		}
 	}
+	checkRotatedToken(http.StatusOK)
+	logout := request(http.MethodGet, "/end_session?"+url.Values{
+		"id_token_hint": {tokens.ID}, "post_logout_redirect_uri": {"http://localhost:9999/signed-out"},
+		"state": {"logout-state"},
+	}.Encode(), nil)
+	location, err := url.Parse(logout.Header().Get("Location"))
+	if err != nil || logout.Code != http.StatusFound || location.String() != "http://localhost:9999/signed-out?state=logout-state" {
+		t.Fatalf("RP-initiated logout: %d %v %v %s", logout.Code, location, err, logout.Body.String())
+	}
+	checkRotatedToken(http.StatusForbidden)
 	assertLoginCount(3) // OAuth-only grants count too; logout/revocation retain history.
 }
 

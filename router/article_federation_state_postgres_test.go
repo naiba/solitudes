@@ -120,11 +120,17 @@ func queuedPayloads(t *testing.T, db *gorm.DB, kind, objectID string) []map[stri
 // reader and returns the status and the new comment's id.
 func postComment(t *testing.T, site *followingTestSite, content string) (int, string) {
 	t.Helper()
+	return postArticleComment(t, site, map[string]any{"content": content})
+}
+
+func postArticleComment(t *testing.T, site *followingTestSite, fields map[string]any) (int, string) {
+	t.Helper()
 	var article model.Article
 	if err := site.db.Take(&article, "id = ?", site.post.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	payload, _ := json.Marshal(map[string]any{"slug": article.Slug, "version": article.Version, "content": content})
+	fields["slug"], fields["version"] = article.Slug, article.Version
+	payload, _ := json.Marshal(fields)
 	request := httptest.NewRequest(http.MethodPost, "https://example.test/api/comment", bytes.NewReader(payload))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Origin", "https://example.test")

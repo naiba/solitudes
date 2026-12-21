@@ -17,7 +17,6 @@ import (
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/egress"
-	"github.com/naiba/solitudes/pkg/usercontent"
 	"gopkg.in/gomail.v2"
 )
 
@@ -94,20 +93,23 @@ func hasChineseIndicators(ua string) bool {
 	return false
 }
 
-// Email notify with language support
-func Email(src, dist *model.Comment, article *model.Article, trackingToken string) error {
-	if dist == nil || dist.Email == "" {
-		return errors.New("recipient comment or email not found")
-	}
-	if dist.Email == src.Email {
-		return errors.New("cannot notify: same email address")
-	}
-	if dist.PublicRole() == string(model.RoleAdmin) {
-		return errors.New("skip notification for admin replies")
-	}
+// SendNotice sends only server-authored text and a local link. A private
+// message or moderated discussion must never be copied into an inbox.
+func SendNotice(recipient, subject, link string) error {
+	m := gomail.NewMessage()
+	m.SetHeader("From", solitudes.System.Config().Email.User)
+	m.SetHeader("To", recipient)
+	m.SetHeader("Subject", subject)
+	m.SetBody("text/plain", subject+"\n\n"+link)
+	return sendEmail(m)
+}
 
-	// Detect user language
-	lang := detectLanguage(dist)
+// Only a local direct reply has a single private receipt. The article
+// author's copy must never mark the parent commenter's message as read.
+func SendReplyNotice(dist *model.Comment, trackingToken, lang string) error {
+	if lang == "" {
+		lang = detectLanguage(dist)
+	}
 	texts := getEmailTexts(lang)
 
 	domain := solitudes.System.Config().Site.Domain
@@ -115,14 +117,7 @@ func Email(src, dist *model.Comment, article *model.Article, trackingToken strin
 	articleURL := buildTrackingRedirectURL(trackingToken, domain)
 	email := hermes.Email{
 		Body: hermes.Body{
-			Name: dist.Nickname,
-			Intros: []string{
-				texts["new_reply"],
-				"",
-				dist.Nickname + ": " + plainComment(dist),
-				"",
-				src.Nickname + ": " + plainComment(src),
-			},
+			Intros: []string{texts["new_reply"]},
 			Actions: []hermes.Action{
 				{
 					Instructions: texts["view_article"],
@@ -150,9 +145,8 @@ func Email(src, dist *model.Comment, article *model.Article, trackingToken strin
 		return err
 	}
 
-	// Add tracking pixel to email body (disguised as spacer image)
+	// Only the direct reply recipient receives the private receipt URL.
 	trackingPixelURL := buildTrackingPixelURL(trackingToken, domain)
-	// Use more natural HTML that doesn't look like tracking
 	trackingPixel := fmt.Sprintf(`<img src="%s" alt="" style="width:1px;height:1px;border:0;" />`, trackingPixelURL)
 	// Insert near the end but not at </body> to look more natural
 	emailBody = strings.Replace(emailBody, "</body>", trackingPixel+"</body>", 1)
@@ -160,7 +154,7 @@ func Email(src, dist *model.Comment, article *model.Article, trackingToken strin
 	m := gomail.NewMessage()
 	m.SetHeader("From", solitudes.System.Config().Email.User)
 	m.SetHeader("To", dist.Email)
-	m.SetHeader("Subject", replaceString(texts["subject"], article.Title))
+	m.SetHeader("Subject", replaceString(texts["subject"], domain))
 	m.SetHeader("Content-Language", lang)
 	m.SetBody("text/html", emailBody)
 
@@ -174,7 +168,6 @@ func buildTrackingRedirectURL(trackingToken, domain string) string {
 }
 
 // buildTrackingPixelURL constructs the tracking pixel URL for email read tracking
-// Disguised as a static resource to avoid being blocked by email clients
 func buildTrackingPixelURL(trackingToken, domain string) string {
 	// Use a less obvious path that looks like a regular static resource
 	return fmt.Sprintf("https://%s/static/i/%s.gif", domain, trackingToken)
@@ -189,9 +182,17 @@ var DialSMTP = egress.Dial
 // delivery is done here because gomail cannot dial through a proxy.
 func sendEmail(m *gomail.Message) error {
 	cfg := solitudes.System.Config().Email
-	return gomail.Send(gomail.SendFunc(func(from string, to []string, message io.WriterTo) error {
-		return deliverMail(cfg.Host, cfg.Port, cfg.User, cfg.Pass, cfg.SSL, from, to, message)
+	// gomail flattens the SMTP error into text. Preserve the response code
+	// so a permanent (5xx) rejection is not retried as a transport outage.
+	var smtpErr error
+	err := gomail.Send(gomail.SendFunc(func(from string, to []string, message io.WriterTo) error {
+		smtpErr = deliverMail(cfg.Host, cfg.Port, cfg.User, cfg.Pass, cfg.SSL, from, to, message)
+		return smtpErr
 	}), m)
+	if smtpErr != nil {
+		return smtpErr
+	}
+	return err
 }
 
 func deliverMail(host string, port int, user, password string, implicitTLS bool, from string, to []string, message io.WriterTo) error {
@@ -248,7 +249,10 @@ func deliverMail(host string, port int, user, password string, implicitTLS bool,
 	if err := writer.Close(); err != nil {
 		return err
 	}
-	return client.Quit()
+	// DATA has already been accepted. Retrying after a failed QUIT would
+	// send the same notification or verification link a second time.
+	_ = client.Quit()
+	return nil
 }
 
 // loginAuth is the LOGIN mechanism some servers (Office 365) offer instead
@@ -309,13 +313,4 @@ func SendEmailChangeConfirmation(recipient, verificationURL string) error {
 // replaceString replaces {0} placeholder with value
 func replaceString(text, value string) string {
 	return strings.ReplaceAll(text, "{0}", value)
-}
-
-// plainComment is a comment as the e-mail shows it: Markdown comments
-// without their formatting characters.
-func plainComment(comment *model.Comment) string {
-	if comment.Markdown {
-		return usercontent.CommentText(comment.Content)
-	}
-	return comment.Content
 }

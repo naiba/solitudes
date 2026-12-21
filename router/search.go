@@ -20,7 +20,6 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
-	"github.com/naiba/solitudes/pkg/content"
 	"github.com/naiba/solitudes/pkg/pagination"
 	"github.com/naiba/solitudes/pkg/translator"
 )
@@ -201,7 +200,7 @@ func currentPublicationMatches(ctx context.Context, viewer *model.Account, query
 	}
 	articles := make([]model.Article, 0, len(ids))
 	if err := solitudes.System.DB.WithContext(ctx).
-		Select("id", "slug", "version", "title", "generated_note_title", "content", "visibility", "author_id", "object_type", "note_poll", "tags", "created_at", "template_id").
+		Select("id", "slug", "version", "title", "generated_note_title", "content", "content_warning", "visibility", "author_id", "object_type", "note_poll", "tags", "created_at", "template_id").
 		Where("id IN ?", ids).Find(&articles).Error; err != nil {
 		return nil, fmt.Errorf("failed to validate search result visibility: %w", err)
 	}
@@ -289,7 +288,7 @@ func (p *searchPage) appendPublications(matches []publicationMatch, comments *co
 			// Title, tag and slug hits need context too. Keep unmarked
 			// prose as plain text so templates escape it normally.
 			if fragment == "" {
-				excerpt = content.Excerpt(article.Content, 160)
+				excerpt = article.PublicExcerpt(160)
 			}
 			tags = article.Tags
 		}

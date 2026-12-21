@@ -46,39 +46,9 @@
     {{if and .Login (or .Account.Role.IsAdmin (and .Account.Role.CanPublish (eq .Account.ID .Data.article.Author.ID)))}}<a class="page-edit-link" href="/account/publish?id={{.Data.article.ID}}" data-testid="page-edit-link">{{.Tr.T "edit_page"}}</a>{{end}}
   </p>
 </main>
+    <script defer src="/static/site/shared/comment-reply.js?v=inline"></script>
 
-{{template "site/webmentions" .}}
-{{if or (not .Data.article.DisableComment) (gt .Data.article.CommentNum 0)}}
-<span id="comments"></span><div id="reply-list">
-    <h2>{{.Tr.T "comments"}}</h2>
-{{template "site/comment_navigation" .}}
-{{template "site/comments_entry" (dict "comments" .Data.article.Comments "tr" .Tr "Conf" $.Conf "thread" .Data.thread "closed" .Data.article.DisableComment)}}
-{{if .Data.article.DisableComment}}<p class="comments-closed" data-testid="comments-closed">{{with .Data.article.CommentsClosedDate}}{{if not .IsZero}}{{$.Tr.T "comments_closed_on" (tf . ($.Tr.T "date_format"))}}{{else}}{{$.Tr.T "comments_closed"}}{{end}}{{end}}</p>{{end}}
-</div>
-{{template "site/pagination" (dict "nav" .Data.comment_navigation "tr" .Tr)}}
-{{if not .Data.article.DisableComment}}
-<div id="reply" data-testid="comment-form">
-{{/* Encode the inner path first; html/template escapes the complete return_to query value once. */}}
-{{if .Account}}<p class="comment-identity">{{.Tr.T "comment_as"}} <a href="{{profilePath .Account}}">{{.Account.Nickname}}</a> · {{.Tr.T "verified_member"}}</p>{{else}}<div class="comment-identity comment-guest-prompt"><p>{{.Tr.T "sign_in_to_comment_hint"}}</p><div class="comment-auth-actions"><a class="comment-auth-login" href="/login?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-sign-in">{{.Tr.T "sign_in"}}</a><a class="comment-auth-register" href="/register?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-register">{{.Tr.T "create_account"}}</a></div></div>{{end}}
-    {{/* Guest commenting was removed: only signed-in accounts see the form. */}}
-    {{if .Account}}
-    <label for="id_content" class="sr-only">{{.Tr.T "comment_content"}}</label>
-    <p class="comment-form-hint" id="comment-reply-hint">{{.Tr.T "comment_reply_notification_hint"}}</p>
-    <div class="comment-editor">
-        {{template "site/comment_markdown_tools" .}}
-        <textarea cols="40" rows="6" id="id_content" data-testid="comment-content" aria-describedby="comment-reply-hint"
-            placeholder='{{.Tr.T "comment_placeholder"}}'></textarea>
-    </div>
-    {{template "site/comment_preview" .}}
-    <input type="hidden" maxlength="64" id="id_nickname">
-    <span role="status" id="comment_form_status" data-testid="comment-pending"></span>
-        <button type="button" onclick="comment(this)" data-testid="comment-submit" class="base-button">{{.Tr.T "submit"}}</button>
-    <input type="hidden" value="{{.Data.article.Slug}}" id="id_slug">
-    <input type="hidden" id="id_reply_to" value="">
-    {{end}}
-</div>
-{{end}}
-{{end}}
+{{template "site/discussion" .}}
 
 <script>
   window.onload = function () {
@@ -88,19 +58,6 @@
     if (document.querySelector("#id_nickname")) document.querySelector("#id_nickname").value = '{{.Account.Nickname}}'
     {{else}}
     {{end}}
-  }
-
-  function reply_to(cid, nickname) {
-      const idContent = document.querySelector("#id_content");
-      if (!idContent) {
-          // Signed out: replying needs an account, so lead to the sign-in link.
-          const signIn = document.querySelector('.comment-auth-login');
-          if (signIn) { signIn.scrollIntoView({ block: 'center' }); signIn.focus(); }
-          return;
-      }
-      idContent.value = '@' + nickname + ' ' + idContent.value;
-      document.querySelector("#id_reply_to").value = cid
-      idContent.focus();
   }
 
   function comment(btn) {
@@ -115,13 +72,15 @@
       document.querySelector('#comment_form_status').textContent = ''
       btn.disabled = true
       btn.textContent = '{{.Tr.T "submitting"}}'
-      const cm_nickname = document.querySelector('#id_nickname') ? document.querySelector('#id_nickname').value : "";
       var data = {
           content: document.querySelector('#id_content').value,
           version: parseInt('{{.Data.article.Version}}'),
           slug: document.querySelector('#id_slug').value,
       }
-      if (document.querySelector('#id_reply_to').value) {
+      const webmention = document.getElementById('comment_reply_target').dataset.webmentionId;
+      if (webmention) {
+          data.webmention_id = webmention;
+      } else if (document.querySelector('#id_reply_to').value) {
           data.reply_to = document.querySelector('#id_reply_to').value
       }
       fetch("/api/comment", {
@@ -136,8 +95,7 @@
               return resp.json().then(function(result) {
                         // A held comment has no visible thread to navigate to.
                         if (result.pending) {
-                            document.querySelector('#id_content').value = '';
-                            document.querySelector('#id_content').dispatchEvent(new Event('input'));
+                            document.getElementById('id_content').dispatchEvent(new Event('comment-pending'));
                             document.querySelector('#comment_form_status').textContent = '{{.Tr.T "comment_pending_review"}}';
                             return;
                         }

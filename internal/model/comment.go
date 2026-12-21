@@ -8,6 +8,13 @@ import (
 
 // Comment 评论表
 type Comment struct {
+	CanSave      bool      `gorm:"-" json:"-" form:"-"`
+	Saved        bool      `gorm:"-" json:"-" form:"-"`
+	Announced    bool      `gorm:"-" json:"-" form:"-"`
+	CanAnnounce  bool      `gorm:"-" json:"-" form:"-"`
+	ShareCount   int64     `gorm:"-" json:"-" form:"-"`
+	QuoteCount   int       `gorm:"-" json:"-" form:"-"`
+	QuoteMode    string    `gorm:"-" json:"-" form:"-"`
 	LikeCount    int64     `gorm:"-" json:"-" form:"-"`
 	Liked        bool      `gorm:"-" json:"-" form:"-"`
 	ShowLikes    bool      `gorm:"-" json:"-" form:"-"`
@@ -17,24 +24,28 @@ type Comment struct {
 	ID           string    `gorm:"type:uuid;primary_key;default:uuid_generate_v4()"`
 	CreatedAt    time.Time `gorm:"index"`
 
-	ReplyTo   *string  `gorm:"type:uuid;index;default:NULL" form:"reply_to"`
-	Nickname  string   `form:"nickname" validate:"required"`
-	Content   string   `form:"content" validate:"required" gorm:"type:text"`
-	Website   string   `form:"website"`
-	Version   uint     `form:"-"`
-	Email     string   `form:"email"`
-	AccountID *string  `gorm:"type:uuid;index;default:NULL" form:"-"`
-	Account   *Account `gorm:"foreignKey:AccountID" form:"-"`
-	IP        string
-	UserAgent string
-	IsSpam    bool `gorm:"not null;default:false;index"`
+	// A reply to a verified external response is a root article comment.
+	// Retain its original ID so a later submission cannot retarget the reply.
+	WebmentionID     *string  `gorm:"type:uuid;index:idx_comment_webmention,where:webmention_id IS NOT NULL" json:"-" form:"-"`
+	WebmentionAuthor string   `gorm:"-" json:"-" form:"-"`
+	ReplyTo          *string  `gorm:"type:uuid;index;default:NULL" form:"reply_to"`
+	Nickname         string   `form:"nickname" validate:"required"`
+	Content          string   `form:"content" validate:"required" gorm:"type:text"`
+	Website          string   `form:"website"`
+	Version          uint     `form:"-"`
+	Email            string   `form:"email"`
+	AccountID        *string  `gorm:"type:uuid;index;default:NULL" form:"-"`
+	Account          *Account `gorm:"foreignKey:AccountID" form:"-"`
+	IP               string
+	UserAgent        string
+	IsSpam           bool `gorm:"not null;default:false;index"`
 	// EmailReadStatus tracks email notification read status: nil (not sent/not applicable), "unread", "read"
 	// No "default:NULL" on these two: PostgreSQL stores it as
 	// "NULL::character varying", which gorm took for a different default and
 	// altered both columns at every start.
-	EmailReadStatus *string `gorm:"type:varchar(20)"`
+	EmailReadStatus *string `gorm:"type:varchar(20)" json:"-" form:"-"`
 	// EmailTrackingToken is used to verify email tracking requests (prevents spoofing)
-	EmailTrackingToken *string `gorm:"type:varchar(255);uniqueIndex:idx_email_tracking_token"`
+	EmailTrackingToken *string `gorm:"type:varchar(255);uniqueIndex:idx_email_tracking_token" json:"-" form:"-"`
 
 	// LocalOnly survives a later promotion. ReaderReply distinguishes
 	// new public replies from an ex-author's private or older posts.

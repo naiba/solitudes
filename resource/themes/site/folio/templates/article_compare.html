@@ -15,15 +15,17 @@
   </form>
   {{if not .Data.changed}}<p class="compare-hint" data-testid="compare-no-changes">{{.Tr.T "compare_no_changes"}}</p>{{end}}
   <div class="compare-row compare-titles{{if ne .Data.before.Title .Data.after.Title}} compare-title-changed{{end}}">
-    <section><h2><a href="/{{pathEscape .Data.article.Slug}}/v{{.Data.before.Version}}">v{{.Data.before.Version}}</a></h2><p data-testid="compare-before-title">{{.Data.before.Title}}</p>{{if .Data.before.UpdatedBy.ID}}<small>{{.Tr.T "last_edited_by"}} <a href="{{profilePath .Data.before.UpdatedBy}}">{{.Data.before.UpdatedBy.Nickname}}</a></small>{{end}}</section>
-    <section><h2><a href="/{{pathEscape .Data.article.Slug}}/v{{.Data.after.Version}}">v{{.Data.after.Version}}</a></h2><p data-testid="compare-after-title">{{.Data.after.Title}}</p>{{if .Data.after.UpdatedBy.ID}}<small>{{.Tr.T "last_edited_by"}} <a href="{{profilePath .Data.after.UpdatedBy}}">{{.Data.after.UpdatedBy.Nickname}}</a></small>{{end}}</section>
+    <section><h2><a href="/{{pathEscape .Data.article.Slug}}/v{{.Data.before.Version}}">v{{.Data.before.Version}}</a></h2><p data-testid="compare-before-title">{{.Data.before.Title}}</p>{{with .Data.before.ContentWarning}}<p>{{.}}</p>{{end}}{{if .Data.before.UpdatedBy.ID}}<small>{{.Tr.T "last_edited_by"}} <a href="{{profilePath .Data.before.UpdatedBy}}">{{.Data.before.UpdatedBy.Nickname}}</a></small>{{end}}</section>
+    <section><h2><a href="/{{pathEscape .Data.article.Slug}}/v{{.Data.after.Version}}">v{{.Data.after.Version}}</a></h2><p data-testid="compare-after-title">{{.Data.after.Title}}</p>{{with .Data.after.ContentWarning}}<p>{{.}}</p>{{end}}{{if .Data.after.UpdatedBy.ID}}<small>{{.Tr.T "last_edited_by"}} <a href="{{profilePath .Data.after.UpdatedBy}}">{{.Data.after.UpdatedBy.Nickname}}</a></small>{{end}}</section>
   </div>
+  {{if .Data.foldChanges}}<details class="content-warning"><summary>{{.Tr.T "compare_reveal"}}</summary>{{end}}
   <div class="compare-changes" data-testid="compare-changes">
   {{range .Data.changes}}<div class="compare-row compare-{{.Kind}}" data-testid="compare-row" data-change="{{.Kind}}">
     <section class="compare-before">{{if and (ne .Kind "same") .Before}}<span class="compare-label">{{$.Tr.T "compare_removed"}}</span>{{end}}<div class="compare-prose app-prose" data-reading-content data-author-markdown>{{.Before|unsafe}}</div></section>
     <section class="compare-after">{{if and (ne .Kind "same") .After}}<span class="compare-label">{{$.Tr.T "compare_added"}}</span>{{end}}<div class="compare-prose app-prose" data-reading-content data-author-markdown>{{.After|unsafe}}</div></section>
   </div>{{end}}
   </div>
+  {{if .Data.foldChanges}}</details>{{end}}
 </main>
 {{template "site/footer" .}}
 {{end}}

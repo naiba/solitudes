@@ -1,5 +1,5 @@
 {{define "site/share_button"}}
-<button type="button" class="article-share" data-share-open data-testid="article-share" aria-label="{{.Tr.T "share_article"}}" title="{{.Tr.T "share_article"}}" aria-haspopup="dialog" aria-controls="article-share-dialog" data-url="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> {{.Tr.T "share"}}</button>
+<button type="button" class="article-share" data-share-open data-testid="article-share" aria-label="{{.Tr.T "share_article"}}" title="{{.Tr.T "share_article"}}" aria-haspopup="dialog" aria-controls="article-share-dialog" data-url="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}">{{template "site/action_icon" "share"}}{{.Tr.T "share"}}</button>
 {{end}}
 
 {{define "site/share_dialog"}}

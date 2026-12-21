@@ -1,0 +1,36 @@
+{{define "site/report_button"}}
+<button type="button" class="report-trigger" data-report-kind="{{.kind}}" data-report-id="{{.id}}" data-report-context="{{.context}}" data-report-label="{{.label}}"{{if .post}} data-generation="{{.post.FederationGeneration}}"{{end}} aria-controls="report-menu" aria-expanded="false" aria-label="{{.label}}" title="{{.label}}" hidden><svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="16" cy="10" r="1.6"/></svg></button>
+{{end}}
+
+{{define "site/report_post"}}
+{{if and .viewer .post .post.Public (ne .viewer.ID (derefString .post.AuthorID))}}
+  {{if .post.IsShortPost}}{{template "site/report_button" (dict "kind" "note" "id" .post.ID "context" (or (and (not .post.GeneratedNoteTitle) .post.Title) (tf .post.CreatedAt "2006-01-02 15:04")) "post" .post "label" (.tr.T "note_report"))}}
+  {{else}}{{template "site/report_button" (dict "kind" "article" "id" .post.ID "context" .post.Title "post" .post "label" (.tr.T "article_report"))}}{{end}}
+{{end}}
+{{end}}
+
+{{define "site/report_comment"}}
+{{if and .viewer (ne .viewer.ID (derefString .comment.AccountID)) (not .comment.Private) (not .comment.IsSpam) (not .comment.HeldWhileClosed)}}
+  {{template "site/report_button" (dict "kind" "comment" "id" .comment.ID "context" (printf "%s · %s" .comment.PublicName (tf .comment.CreatedAt "2006-01-02 15:04")) "label" (.tr.T "comment_report"))}}
+{{end}}
+{{end}}
+
+{{define "site/report_dialog"}}
+{{/* One dialog per page keeps reply threads and note archives small. */}}
+<div id="report-menu" popover hidden><button type="button" aria-haspopup="dialog" aria-controls="report-dialog"><svg class="action-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21V4c6-5 8 5 15 0v10c-7 5-9-5-15 0"/></svg><span></span></button></div>
+<dialog id="report-dialog" aria-labelledby="report-title" aria-describedby="report-privacy" data-sent="{{.Tr.T "report_sent"}}" data-duplicate="{{.Tr.T "report_duplicate"}}" data-unavailable="{{.Tr.T "report_unavailable"}}" data-error="{{.Tr.T "report_error"}}" data-invalid="{{.Tr.T "report_invalid"}}">
+  <h2 id="report-title"></h2>
+  <p id="report-context"></p>
+  <p id="report-privacy">{{.Tr.T "report_privacy"}}</p>
+  <form method="post" action="/api/reports">
+    <label>{{.Tr.T "article_reason"}}<textarea name="reason" rows="4" maxlength="1000" required autofocus></textarea></label>
+    <p role="alert"></p>
+    <div class="report-buttons">
+      <button type="button" data-dismiss>{{.Tr.T "cancel"}}</button>
+      <button type="submit">{{.Tr.T "report_submit"}}</button>
+    </div>
+  </form>
+  <div hidden data-confirmation><p role="status"></p><div class="report-buttons"><button type="button" data-dismiss>{{.Tr.T "report_close"}}</button></div></div>
+</dialog>
+<script defer src="/static/site/shared/content-report.js"></script>
+{{end}}

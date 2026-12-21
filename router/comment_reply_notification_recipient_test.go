@@ -3,10 +3,12 @@
 package router
 
 import (
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/naiba/solitudes/internal/model"
+	"gorm.io/gorm"
 )
 
 // A guest types any address into the comment form. Notifying that address
@@ -31,20 +33,28 @@ func TestReplyNotificationRecipientRequiresVerifiedAccountEmail(t *testing.T) {
 		return &model.Comment{ID: "parent", Nickname: "Author", Content: "Parent comment", Email: typedEmail, AccountID: accountID}
 	}
 
-	if recipient := replyNotificationRecipient(commentBy(nil, "stranger@example.com")); recipient != nil {
-		t.Errorf("a guest comment's typed address %q would be notified", recipient.Email)
-	}
-	if recipient := replyNotificationRecipient(commentBy(&accounts[1].ID, "unverified@example.com")); recipient != nil {
-		t.Errorf("an unverified account address %q would be notified", recipient.Email)
-	}
-	if recipient := replyNotificationRecipient(commentBy(&accounts[2].ID, "disabled@example.com")); recipient != nil {
-		t.Errorf("a disabled account's address %q would be notified", recipient.Email)
+	for _, tc := range []struct {
+		name    string
+		parent  *model.Comment
+		wantErr error
+	}{
+		{"no parent", nil, nil},
+		{"guest", commentBy(nil, "stranger@example.com"), nil},
+		{"unverified", commentBy(&accounts[1].ID, accounts[1].Email), gorm.ErrRecordNotFound},
+		{"disabled", commentBy(&accounts[2].ID, accounts[2].Email), gorm.ErrRecordNotFound},
+	} {
+		if recipient, err := replyNotificationRecipient(tc.parent); recipient != nil || !errors.Is(err, tc.wantErr) {
+			t.Errorf("%s: recipient = %+v, error = %v, want nil and %v", tc.name, recipient, err, tc.wantErr)
+		}
 	}
 
 	// The address stored with the comment may be outdated or forged; the
 	// account's current verified address is the one to use.
 	parent := commentBy(&accounts[0].ID, "address-at-comment-time@example.com")
-	recipient := replyNotificationRecipient(parent)
+	recipient, err := replyNotificationRecipient(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if recipient == nil || recipient.Email != "verified@example.com" {
 		t.Fatalf("recipient for a verified account = %+v, want verified@example.com", recipient)
 	}

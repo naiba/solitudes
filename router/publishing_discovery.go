@@ -101,7 +101,7 @@ func articleEmbed(w http.ResponseWriter, r *http.Request) error {
 		return writeStatus(w, 400)
 	}
 	link := html.EscapeString(publicBaseURL() + articlePathOf(&a))
-	body := html.EscapeString(mdExcerpt(a.ContentFor(nil, nil), 200))
+	body := html.EscapeString(a.PublicExcerpt(200))
 	markup := `<blockquote cite="` + link + `"><p>` + body + `</p><a href="` + link + `">` + html.EscapeString(a.Title) + `</a></blockquote>`
 	w.Header().Set("Cache-Control", "no-store")
 	return writeJSON(w, 200, map[string]any{"version": "1.0", "type": "rich", "title": a.Title, "author_name": a.Author.Nickname, "provider_name": solitudes.System.Config().Site.SpaceName, "provider_url": publicBaseURL(), "html": markup, "width": width, "height": height, "cache_age": 0})

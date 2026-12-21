@@ -6,6 +6,24 @@ import (
 	"github.com/naiba/solitudes/internal/model"
 )
 
+// A compact outline counts exactly the headings it renders. Keep the full
+// tree intact for other templates and the heading anchors in the article.
+func tocThroughDepth(items []*model.ArticleTOC, depth int) []*model.ArticleTOC {
+	if depth <= 0 {
+		return nil
+	}
+	outline := make([]*model.ArticleTOC, 0, len(items))
+	for _, item := range items {
+		if item == nil {
+			continue
+		}
+		heading := *item
+		heading.SubTitles = tocThroughDepth(item.SubTitles, depth-1)
+		outline = append(outline, &heading)
+	}
+	return outline
+}
+
 func tocHeadingCount(items []*model.ArticleTOC) int {
 	count := 0
 	for _, item := range items {

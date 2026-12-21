@@ -47,7 +47,7 @@ func newThemeBrowserDB(t *testing.T) *gorm.DB {
 		&model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.RemoteActor{},
 		// Sending and withdrawing replies use delivery history even without a worker.
 		&model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
-		&model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{},
+		&model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.SavedRemotePost{}, &model.RemotePostRecipient{}, &model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{},
 		// Viewing and voting use separate tables for the public tally,
 		// individual ballots and grants to read a remote Question.
 		&model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.NoteVote{},

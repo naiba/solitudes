@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -185,7 +186,31 @@ func TestPostgresAdminRuntimeHealth(t *testing.T) {
 	if err := s.db.Create(&model.FollowedSource{AccountID: s.reader.ID, Target: src.URL, Kind: model.FollowKindFeed, State: model.FollowStateFailing}).Error; err != nil {
 		t.Fatal(err)
 	}
+	for rank := 1; rank <= 11; rank++ {
+		for n := 0; n < rank; n++ {
+			if err := s.db.Create(&model.FeedVisit{IP: fmt.Sprintf("192.0.2.%02d", rank), CreatedAt: now}).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for n := 0; n < 12; n++ {
+		if err := s.db.Create(&model.FeedVisit{IP: "192.0.2.99", CreatedAt: now.Add(-25 * time.Hour)}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	status, body, _ := s.page(t, "GET", "/admin", "author-session", nil)
+	last := 0
+	for rank := 11; rank >= 2; rank-- {
+		at := strings.Index(body, fmt.Sprintf("192.0.2.%02d", rank))
+		if at <= last {
+			t.Errorf("RSS top ten missing or misordered rank %d", rank)
+			break
+		}
+		last = at
+	}
+	if strings.Contains(body, "192.0.2.01") || strings.Contains(body, "192.0.2.99") {
+		t.Error("RSS top ten includes old or over-limit entries")
+	}
 	if status != 200 || !strings.Contains(body, "health-history") || !strings.Contains(body, "health-database") || !strings.Contains(body, "/refresh") || !strings.Contains(body, "runtime-health") || !strings.Contains(body, "news.example") || strings.Contains(body, "feed-secret") {
 		t.Fatalf("missing or unsafe operational status: http %d", status)
 	}

@@ -208,6 +208,12 @@ func deleteArticleOnce(account *model.Account, id string, record moderationRecor
 			return fmt.Errorf("failed to read article responses: %w", err)
 		}
 		commentPictures = append(commentPictures, photos...)
+		// Queue withdrawals before deletion removes the comment IDs.
+		if withdrawn.Public() {
+			if err := syncWebmentionReplies(tx, "comments.article_id=?", a.ID, false); err != nil {
+				return err
+			}
+		}
 		if err := tx.Delete(&model.Comment{}, "article_id = ?", a.ID).Error; err != nil {
 			return fmt.Errorf("failed to delete article comments: %w", err)
 		}
@@ -332,10 +338,17 @@ func articleChangeWork(before model.Article, after *model.Article, deleted bool)
 	if notifications != nil {
 		work.notify(notifications)
 	}
+	if !deleted && before.ID != "" && wasVisible != after.Public() {
+		work.notify(func(tx *gorm.DB) error {
+			return syncWebmentionReplies(tx, "comments.article_id=?", before.ID, after.Public())
+		})
+	}
 	return work, nil
 }
 
 type publishArticle struct {
+	ContentWarning string                  `form:"cw"`
+	Audience       string                  `form:"audience"`
 	ObjectType     string                  `form:"object_type"`
 	PollChoices    string                  `form:"poll_choices"`
 	PollDuration   string                  `form:"poll_duration"`
@@ -396,9 +409,20 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 	if pa.ObjectType == "" {
 		pa.ObjectType = model.ObjectArticle
 	}
+	// The public publisher cannot honor a follower snapshot or an unlisted URL.
+	pa.ContentWarning = strings.TrimSpace(pa.ContentWarning)
+	if (pa.Audience != "" && pa.Audience != model.AudiencePublic) || !validLibraryText(pa.ContentWarning, 300) {
+		return newHTTPError(400, "invalid audience or content warning")
+	}
 	switch pa.ObjectType {
 	case model.ObjectArticle:
+		if pa.ContentWarning != "" {
+			return newHTTPError(400, "content warnings require a short post")
+		}
 	case model.ObjectNote, model.ObjectQuestion:
+		if err := content.ValidateSpoilers(pa.Content); err != nil {
+			return newHTTPError(400, err.Error())
+		}
 		if pa.Template != solitudes.ArticleTemplateID || pa.IsBook || bookRefer != nil {
 			return newHTTPError(400, "short posts cannot be pages, books or chapters")
 		}
@@ -413,6 +437,7 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 		Title:          strings.TrimSpace(pa.Title),
 		Slug:           strings.TrimSpace(pa.Slug),
 		Content:        clearNonUTF8Chars(pa.Content),
+		ContentWarning: pa.ContentWarning,
 		NewVersion:     pa.NewVersion,
 		TemplateID:     pa.Template,
 		IsBook:         pa.IsBook,
@@ -553,7 +578,7 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 		log.Printf("save article %s: %v", newArticle.ID, err)
 		return errArticleNotAnnounced
 	}
-	localQuote := quote != nil && strings.HasPrefix(quote.Quote, articleObjectID(""))
+	localQuote := quote != nil && localQuoteReference(quote.Quote)
 	if quote != nil && !localQuote {
 		req, err := prepareQuoteRequest(httpRequest, account, *quote, articleObject(&planned))
 		if err != nil {
@@ -655,6 +680,7 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 				Title:              originalArticle.Title,
 				GeneratedNoteTitle: originalArticle.GeneratedNoteTitle,
 				Content:            originalArticle.Content,
+				ContentWarning:     originalArticle.ContentWarning,
 				Version:            originalArticle.Version,
 				ArticleID:          originalArticle.ID,
 				CreatedAt:          originalArticle.CreatedAt,

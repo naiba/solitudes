@@ -70,7 +70,7 @@
         </li>
         {{else}}
         {{range $article := $articles}}
-        {{template "site/article_list_entry" (dict "article" $article "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}
+        {{template "site/article_list_entry" (dict "viewer" $.Account "article" $article "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}
         {{end}}
         {{end}}
       </ul>
@@ -83,7 +83,7 @@
       </div>
       <ul class="post-list">
         {{range $notes}}
-        {{template "site/article_list_entry" (dict "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}
+        {{template "site/article_list_entry" (dict "viewer" $.Account "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}
         {{end}}
       </ul>
     </div>
@@ -95,7 +95,7 @@
     {{if $picks}}
     <section class="home-most-read-section">
       <h2 class="h1">{{.Tr.T "recommended_reading"}}</h2>
-      <ul class="post-list">{{range $picks}}{{template "site/article_list_entry" (dict "article" (index $pool .) "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}{{end}}</ul>
+      <ul class="post-list">{{range $picks}}{{template "site/article_list_entry" (dict "viewer" $.Account "article" (index $pool .) "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}{{end}}</ul>
     </section>
     {{end}}
     {{if $comments}}<section class="home-comments" data-testid="home-recent-comments">

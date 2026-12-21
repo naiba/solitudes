@@ -26,7 +26,7 @@
     {{range $s := .Data.articles}}
     {{range $j,$a := $s}}
     {{if eq $j 0}}<section class="archive-year"><h2>{{$a.CreatedAt.Year}}</h2><ul class="post-list">{{end}}
-    {{template "site/article_list_entry" (dict "article" $a "tr" $.Tr "Conf" $.Conf "Queries" $.Queries "dateLayout" "01-02" "full" true)}}
+    {{template "site/article_list_entry" (dict "viewer" $.Account "article" $a "tr" $.Tr "Conf" $.Conf "Queries" $.Queries "dateLayout" "01-02" "full" true)}}
     {{end}}
     </ul></section>
     {{end}}

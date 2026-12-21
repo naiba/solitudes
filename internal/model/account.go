@@ -22,6 +22,14 @@ const MaxBioRunes = 5000
 
 // Account is the sole persisted login identity and credential source.
 type Account struct {
+	// NULL uses the defaults. An empty array is an explicit opt-out.
+	NotificationChannels  pq.StringArray `gorm:"type:text[]" json:"-"`
+	NotificationLanguage  string         `json:"-"`
+	TelegramChatID        *int64         `gorm:"uniqueIndex:idx_notification_chat" json:"-"`
+	TelegramBotHash       string         `json:"-"`
+	TelegramBoundAt       *time.Time     `json:"-"`
+	TelegramLinkHash      *string        `gorm:"uniqueIndex:idx_notification_link" json:"-"`
+	TelegramLinkExpiresAt *time.Time     `json:"-"`
 	// Only keys from the private notification list, never message text.
 	SeenNotifications pq.StringArray `gorm:"type:text[]" json:"-"`
 	QuotePolicy       string         `gorm:"not null;default:public" json:"-"`
@@ -36,7 +44,6 @@ type Account struct {
 	BlockedActors    pq.StringArray `gorm:"type:text[]" json:"-"`
 	FollowNotes      bool           `gorm:"not null;default:false" json:"-"`
 	FollowedTags     pq.StringArray `gorm:"type:text[]" json:"-"`
-	SavedPosts       pq.StringArray `gorm:"type:text[]" json:"-"`
 	Aliases          pq.StringArray `gorm:"type:text[]" json:"-"`
 	MovedTo          string         `json:"-"`
 
