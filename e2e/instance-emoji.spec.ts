@@ -385,13 +385,17 @@ for (const profile of profiles) for (const color of colors) {
     await expect(page.getByTestId('note-content').locator('img.custom-emoji')).toHaveCount(2);
     await expect(page.getByTestId('note-content').locator('img.custom-emoji').first()).toHaveCSS('display', 'inline-block');
     await capture('notes');
+    // Announce the reply target before the persistent hint and any validation error.
+    const commentDescription = 'comment_reply_target_text comment-reply-hint'
+      + (theme === 'folio' ? ' comment_content_error' : '');
     for (const slug of ['about-the-site', 'field-notes']) {
       await visit('/' + [slug, theme, profile, color].join('-'));
       await expect(page.locator('[data-author-markdown] img.custom-emoji')).toHaveCount(2);
       await expect(page.locator('[data-author-markdown] img.custom-emoji').first()).toHaveCSS('display', 'inline-block');
       await expect(page.locator('[data-author-markdown] code')).toHaveText(':blobfox:');
       await capture(slug);
-      await checkToolbar(slug + '-tools', '评论', theme === 'folio' ? 'comment-reply-hint comment_content_error' : 'comment-reply-hint');
+      await checkToolbar(slug + '-tools', '评论', commentDescription);
+      await expect(page.locator('#comment_reply_target_text')).toHaveAttribute('aria-live', 'polite');
       if (slug === 'field-notes') {
         await select('读书\n旅行');
         await more.click();

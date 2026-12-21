@@ -5580,22 +5580,31 @@ test('interface text stays legible and keeps to the faces of its theme', async (
       await page.goto(route);
       await expect(page.locator('.auth-eyebrow')).toHaveCount(0);
     }
-    // Reply notifications must remain readable after the first keystroke.
-    // The editor: an earlier case changes the reader's password.
-    await signIn(page, editorEmail!, readerPassword!);
-    await page.goto('/visual-note-discussion#comments');
-    await expect(page.locator('#reply .comment-form-hint')).toBeVisible();
-    expect((await page.getByTestId('comment-content').getAttribute('placeholder'))!.length).toBeLessThan(40);
-    await expect(page.getByTestId('comment-content')).toHaveAttribute('placeholder', /Markdown/);
-    await expect(page.getByTestId('comment-content')).toHaveAttribute('aria-describedby', 'comment-reply-hint');
-    await page.context().clearCookies();
-  } else {
-    // The editor: an earlier case changes the reader's password.
-    await signIn(page, editorEmail!, readerPassword!);
-    await page.goto('/visual-note-discussion#comments');
-    await expect(page.getByTestId('comment-content')).toHaveAttribute('placeholder', /Markdown/);
-    await expect(page.getByTestId('comment-content')).toHaveAttribute('aria-describedby', 'comment-reply-hint comment_content_error');
-    await page.context().clearCookies();
+  }
+  // Use the editor because an earlier case changes the reader's password.
+  await signIn(page, editorEmail!, readerPassword!);
+  await page.goto('/visual-note-discussion#comments');
+  const field = page.getByTestId('comment-content');
+  const hint = page.locator('#comment-reply-hint');
+  const recipient = page.locator('#comment_reply_target_text');
+  await expect(field).toHaveAttribute('placeholder', /Markdown/);
+  if (siteTheme !== 'folio') expect((await field.getAttribute('placeholder'))!.length).toBeLessThan(40);
+  // The notification hint stays readable while typing. Moving the editor to
+  // a reply adds the recipient to its accessible description until canceled.
+  await field.fill('Draft');
+  await expect(hint).toBeVisible();
+  const notification = await hint.innerText();
+  expect(notification.trim()).not.toBe('');
+  await expect(field).toHaveAccessibleDescription(notification);
+  await page.getByTestId('comment-entry').filter({hasText: 'Guest note reply:'}).getByTestId('comment-reply').click();
+  await expect(recipient).toHaveText('Replying to A visitor with a longer name');
+  await expect(field).toHaveAccessibleDescription('Replying to A visitor with a longer name ' + notification);
+  await page.locator('.comment-reply-cancel').click();
+  await expect(recipient).toBeEmpty();
+  await expect(field).toHaveAccessibleDescription(notification);
+  await expect(field).toHaveValue('Draft');
+  await page.context().clearCookies();
+  if (siteTheme === 'folio') {
     // The masthead carries the title on the front page, so the header does not repeat it.
     await page.goto('/');
     await expect(page.locator('.folio-header .folio-logo')).toBeHidden();
