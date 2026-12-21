@@ -62,7 +62,7 @@
     {{if eq .OgType "article"}}<meta name="twitter:image" content="{{firstImage .Data.preview_content (printf "https://%s/logo.png" .Conf.Site.Domain)}}">
     {{else}}<meta name="twitter:image" content="https://{{.Conf.Site.Domain}}/logo.png">{{end}}
     <link rel="stylesheet" href="/static/site/cactus/css/reading.css?v=classic-layout">
-    <link rel="stylesheet" href="/static/site/cactus/css/layout.css?v=classic-layout">
+    <link rel="stylesheet" href="/static/site/cactus/css/layout.css?v=header-navigation">
     <link rel="stylesheet" href="/static/site/cactus/css/community.css?v=publication-discovery">
     <link rel="stylesheet" href="/static/site/cactus/css/signature.css?v=classic-layout">
     {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/cactus/css/compare.css?v=2.3.0">{{end}}

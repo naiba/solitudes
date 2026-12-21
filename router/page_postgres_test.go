@@ -90,8 +90,13 @@ func TestPostgresStandalonePageSemanticsAndEditPermission(t *testing.T) {
 					if value, _ := doc.Find(`meta[property="og:type"]`).Attr("content"); value != "website" {
 						t.Errorf("og:type = %q", value)
 					}
-					if (doc.Find(`[data-testid="page-edit-link"]`).Length() == 1) != tc.edit {
-						t.Errorf("wrong edit permission for %s", tc.name)
+					edit := doc.Find(`[data-testid="page-edit-link"]`)
+					if !tc.edit {
+						if edit.Length() != 0 {
+							t.Errorf("unexpected page editor link for %s", tc.name)
+						}
+					} else if href, _ := edit.Attr("href"); edit.Length() != 1 || href != "/account/publish?id="+a.ID {
+						t.Errorf("%s must have one workspace link for this page, got %d links with href %q", tc.name, edit.Length(), href)
 					}
 					if doc.Find(`[data-testid="comment-form"]`).Length() != 1 {
 						t.Fatal("missing page comments")

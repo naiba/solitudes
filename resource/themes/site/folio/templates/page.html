@@ -44,7 +44,8 @@
     {{if and (.Data.article.UpdatedAt.After .Data.article.CreatedAt) (ne (tf .Data.article.CreatedAt "2006-01-02 15:04") (tf .Data.article.UpdatedAt "2006-01-02 15:04"))}}
     <span>{{.Tr.T "updated_at"}} <time datetime="{{iso8601 .Data.article.UpdatedAt}}" data-testid="page-updated-at">{{tf .Data.article.UpdatedAt (.Tr.T "date_format")}} {{tf .Data.article.UpdatedAt "15:04"}}</time></span>
     {{end}}
-    {{if and .Login (or .Account.Role.IsAdmin (and .Account.Role.CanPublish (eq .Account.ID .Data.article.Author.ID)))}}<a class="page-edit-link" href="{{if .Account.Role.IsAdmin}}/admin{{else}}/account{{end}}/publish?id={{.Data.article.ID}}" data-testid="page-edit-link">{{.Tr.T "edit_page"}}</a>{{end}}
+    {{/* Administrators and authors share the workspace editor. */}}
+    {{if and .Login (or .Account.Role.IsAdmin (and .Account.Role.CanPublish (eq .Account.ID .Data.article.Author.ID)))}}<a class="page-edit-link" href="/account/publish?id={{.Data.article.ID}}" data-testid="page-edit-link">{{.Tr.T "edit_page"}}</a>{{end}}
   </p>
 
     {{template "site/webmentions" .}}

@@ -614,12 +614,28 @@ for (const role of ['guest', 'member', 'editor', 'admin'] as const) {
         await expect(page.locator('#toc-footer .toc-text')).toHaveText(['Public heading']);
       } else await expect(page.getByTestId('article-toc')).toHaveCount(0);
     }
-    for (const url of ['/', '/posts/', '/tags/Access/', '/feed/rss', '/feed/atom', '/feed/json', '/sitemap.xml', '/search/?w=member-access-secret']) {
+    const hiddenTokens = ['member-access-secret','editor-access-secret','author-access-secret','legacy-unguarded-secret'];
+    for (const url of ['/', '/posts/', '/tags/Access/', '/feed/rss', '/feed/atom', '/feed/json', '/sitemap.xml']) {
       const response = await page.request.get(url);
       expect(response.status()).toBe(200);
       const body = await response.text();
-      if (role === 'guest' || url.startsWith('/feed/') || url.includes('sitemap') || url.includes('search')) {
-        for (const token of ['member-access-secret','editor-access-secret','author-access-secret','legacy-unguarded-secret']) expect(body).not.toContain(token);
+      if (role === 'guest' || url.startsWith('/feed/') || url.includes('sitemap')) {
+        for (const token of hiddenTokens) expect(body).not.toContain(token);
+      }
+    }
+    // The title and input repeat the query. Check the rendered results, including
+    // text split by highlight markup, and the audience of every matching title.
+    expect((await page.goto('/search/?w=member-access-secret'))?.status()).toBe(200);
+    await expect(page.getByTestId('site-search-input')).toHaveValue('member-access-secret');
+    const results = page.locator('#search-result');
+    await expect(results).toContainText('public-access-token');
+    for (const token of hiddenTokens) await expect(results).not.toContainText(token);
+    for (const [level, canRead] of Object.entries(allowed)) {
+      const title = page.locator(`.search-result-title[href="/access-${level}"]`);
+      const matches = results.locator('.search-result-item').filter({has: title});
+      await expect(matches).toHaveCount(canRead ? 1 : 0);
+      if (canRead && level !== 'public') {
+        await expect(matches.locator('.search-result-excerpt')).toHaveCount(0);
       }
     }
     if (role === 'guest' || role === 'member') {
@@ -3054,7 +3070,11 @@ test('comment reply and thread links share a compact content-aligned action row'
     if (siteTheme==='cactus') {
       expect(Math.abs((a.y+a.height/2)-(b.y+b.height/2))).toBeLessThan(1);
       const content=(await entry.locator('p.comment-meta').last().boundingBox())!;
-      expect(Math.abs(a.x-content.x)).toBeLessThan(1);
+      // The like count starts the row, followed by Reply and the thread link.
+      const like=(await actions.locator('.comment-like').boundingBox())!;
+      expect(Math.abs(like.x-content.x)).toBeLessThan(1);
+      expect(like.x+like.width).toBeLessThan(a.x);
+      expect(a.x+a.width).toBeLessThan(b.x);
       expect(a.y).toBeGreaterThanOrEqual(content.y+content.height);
       expect(a.height).toBe(width<500 ? 44 : 28);
     }
@@ -5097,21 +5117,29 @@ test('Cactus tags stay readable as a compact wrapping cluster', async ({ page },
       expect(boxes[1]!.y, 'short tags share a line instead of becoming full-width index rows').toBe(boxes[0]!.y);
       expect(boxes[0]!.width, 'tag hit area follows its text').toBeLessThan(150);
       expect((await page.locator('#tags').boundingBox())!.height, 'four tags remain a compact cluster').toBeLessThan(110);
-      const note = entries.filter({hasText:'Note'});
-      await expect(note).toHaveCount(1);
-      await note.focus();
-      await expect(note).toBeFocused();
+      // A tag can collect both articles and notes. Notes also have their own archive.
+      const design = entries.and(page.locator('a[href="/tags/design/"]'));
+      await expect(design).toHaveCount(1);
+      await design.focus();
+      await expect(design).toBeFocused();
       await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(/\/notes\/$/);
-      await expect(page.locator('#main-content h1')).toBeVisible();
-      await expect(page.locator('#main-content h1')).toContainText('Note');
-      // Earlier editor tests add notes to the shared database; verify the
-      // seeded entries explicitly instead of assuming an unchanged total.
+      await expect(page).toHaveURL(/\/tags\/design\/$/);
+      await expect(page.locator('#main-content h1')).toContainText('design');
+      await expect(page.locator('#posts a[href="/visual-long-article"]')).toBeVisible();
       for (const slug of ['visual-note', 'visual-note-discussion']) {
         await expect(page.locator(`[data-testid="note-entry"][data-note-slug="${slug}"]`)).toBeVisible();
       }
       await page.locator('#main-content a[href="/tags/"]').click();
       await expect(page).toHaveURL(/\/tags\/$/);
+      const menu = page.locator('#cactus-navigation');
+      if (width <= 1100) await menu.locator('button').click();
+      await menu.locator('a[href="/notes/"]').click();
+      await expect(page).toHaveURL(/\/notes\/$/);
+      await expect(page.locator('#main-content h1')).toContainText('Note');
+      await expect(page.locator('#posts a[href="/visual-long-article"]')).toHaveCount(0);
+      for (const slug of ['visual-note', 'visual-note-discussion']) {
+        await expect(page.locator(`[data-testid="note-entry"][data-note-slug="${slug}"]`)).toBeVisible();
+      }
     }
   }
 });

@@ -66,6 +66,9 @@ body.max-width { box-sizing: border-box; width: 100%; max-width: var(--site-widt
   #header #nav { grid-column: 2; grid-row: 2; min-width: 0; }
   /* Rows of a wrapped menu keep a gap; a single row is as tall as before. */
   #header #nav ul { display: flex; flex-wrap: wrap; row-gap: .6rem; }
+  /* Leave room for Following and My account beside search. Custom menus can still wrap. */
+  #header #nav ul li:not(:last-child),
+  #header #nav ul li:not(:last-child) a { margin-right: .5rem; }
   #header .header-search { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
 }
 /* In the collapsed header there is no room for a field, so search is a
