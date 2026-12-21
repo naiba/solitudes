@@ -158,7 +158,7 @@ html { font-synthesis-style: none; }
 
 /* Departments are named in small capitals in the margin. */
 .journal-department-label h3.section-label { font-weight: 600; }
-.topic-card { transition: border-color .25s ease; }
+.note-card { transition: border-color .25s ease; }
 
 /* --------------------------------------------------------------------------
    Inner pages: the same double rule opens every page
@@ -259,7 +259,7 @@ html { font-synthesis-style: none; }
 .hero-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 @media (min-width: 768px) { .hero-excerpt { -webkit-line-clamp: 6; } }
 .article-card-excerpt { font-family: var(--font-prose); font-size: 1rem; line-height: 1.6; }
-.comment-body, .journal-community .home-comment-excerpt, .topic-content { font-family: var(--font-prose); }
+.comment-body, .journal-community .home-comment-excerpt, .note-content { font-family: var(--font-prose); }
 .comment-body { font-size: 1.05rem; line-height: 1.7; }
 .journal-community .home-comment-excerpt { font-size: 1rem; line-height: 1.55; }
 

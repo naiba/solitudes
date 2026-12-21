@@ -7,7 +7,13 @@
   </header>
   <section id="followers">
     <h2>{{.Tr.T "follow_requests"}}</h2>
-    <form method="post" action="/following/library"><label><input type="checkbox" value="1" name="manual" {{if .Account.ApproveFollowers}}checked{{end}}> {{.Tr.T "approval_required"}}</label><button name="action" value="approval">{{.Tr.T "save_changes"}}</button></form>
+    <form class="collection-settings" method="post" action="/following/library"><label><input type="checkbox" value="1" name="manual" {{if .Account.ApproveFollowers}}checked{{end}}> {{.Tr.T "approval_required"}}</label>
+      <label><input type="checkbox" value="1" name="public_follows" {{if .Account.PublicFollows}}checked{{end}}> {{.Tr.T "public_follows"}}</label>
+      <label><input type="checkbox" value="1" name="feature_approval" {{if .Account.AllowFeaturing}}checked{{end}}> {{.Tr.T "feature_approval"}}</label>
+      <label>{{.Tr.T "featured_tags"}}<input type="text" name="featured_tags" value="{{.Data.featured_tags}}"></label>
+      <label>{{.Tr.T "featured_accounts"}}<input type="text" name="featured_accounts" value="{{.Data.featured_accounts}}"></label>
+      <small>{{.Tr.T "featured_separate"}}</small>
+      <button name="action" value="approval">{{.Tr.T "save_changes"}}</button></form>
   </section>
   <section id="quotes">
     <h2>{{.Tr.T "quote_permissions"}}</h2>

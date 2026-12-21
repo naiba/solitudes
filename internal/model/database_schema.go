@@ -33,6 +33,15 @@ func MigrateDatabasePolicy(db *gorm.DB) error {
 		if err != nil {
 			return err
 		}
+		// The operator class may live in public even when this installation
+		// owns a separate schema. Resolve it before narrowing the DDL path.
+		var trigrams string
+		if err := tx.Raw(`SELECT n.nspname FROM pg_catalog.pg_extension e
+			JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace
+			WHERE e.extname = 'pg_trgm' AND has_schema_privilege(n.oid, 'USAGE')
+			  AND (n.nspname = 'public' OR n.nspname = ANY(current_schemas(false)))`).Scan(&trigrams).Error; err != nil {
+			return err
+		}
 		if err := tx.Exec("SET LOCAL search_path TO " + schema).Error; err != nil {
 			return err
 		}
@@ -119,6 +128,16 @@ func MigrateDatabasePolicy(db *gorm.DB) error {
 		} {
 			if err := tx.Exec(ddl).Error; err != nil {
 				return fmt.Errorf("database index migration: %w", err)
+			}
+		}
+		// Restrict the GIN index to possible public matches. The query
+		// still checks the current article, account and entire reply chain.
+		if trigrams != "" {
+			if err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_comments_search ON comments
+				USING gin (content ` + pq.QuoteIdentifier(trigrams) + `.gin_trgm_ops)
+				WHERE NOT is_spam AND NOT held_while_closed AND NOT private
+				AND remote_post_id IS NULL AND direct_to = ''`).Error; err != nil {
+				return fmt.Errorf("index comment search: %w", err)
 			}
 		}
 		return nil

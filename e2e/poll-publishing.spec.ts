@@ -28,7 +28,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-async function openEditor(page: Page, route = '/admin/publish') {
+async function openEditor(page: Page, route = '/account/publish') {
   const response = await page.goto(route);
   expect(response?.status()).toBe(200);
   await page.waitForFunction(() => typeof vditor !== 'undefined' && !!vditor.vditor?.lute);
@@ -89,7 +89,7 @@ test('select across pages, embed in order, then vote as a reader without changin
   await expect(selected).toHaveCount(0);
   await expect(page.locator('#insertPollReferences')).toBeDisabled();
   await page.locator('#cancelPollReferences').click();
-  const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/admin/publish'));
+  const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/account/publish'));
   await page.getByTestId('publish-submit').click();
   const form = new URLSearchParams((await sent).postData()!);
   expect(form.get('tags')).toBe('Travel');
@@ -97,27 +97,27 @@ test('select across pages, embed in order, then vote as a reader without changin
   await expect(page).toHaveURL(/\/travel-survey$/);
   await signIn(page, 'reader');
   await page.reload();
-  const cards = page.locator('#article-body .topic-poll');
+  const cards = page.locator('#article-body .note-poll');
   await expect(cards).toHaveCount(2);
   await expect(cards.last().locator('form, a[href^="/login"]')).toHaveCount(0);
   await expect(cards.last().locator('progress[aria-label=Coffee]')).toHaveAttribute('value', '1');
   await cards.first().locator('input[value=Tea]').check();
   await cards.first().locator('button[type=submit]').click();
-  await expect(page).toHaveURL(new RegExp(`/travel-survey#topic-poll-${first}-[0-9]+$`));
+  await expect(page).toHaveURL(new RegExp(`/travel-survey#note-poll-${first}-[0-9]+$`));
   await expect(cards.locator('form')).toHaveCount(0);
   await expect(cards.first().locator('progress[aria-label=Tea]')).toHaveAttribute('value', '1');
   await page.goto('/survey-1');
-  await expect(page.locator('.topic-poll form')).toHaveCount(0);
-  await expect(page.locator('.topic-poll progress[aria-label=Tea]')).toHaveAttribute('value', '1');
+  await expect(page.locator('.note-poll form')).toHaveCount(0);
+  await expect(page.locator('.note-poll progress[aria-label=Tea]')).toHaveAttribute('value', '1');
 });
 
 test('poll dialog cancellation, validation and removal respect the unsaved article guard', async ({ page }) => {
   await openEditor(page);
-  const tool = page.locator('[data-type=topic-poll]');
-  const fields = page.locator('.topic-poll-options input');
-  const apply = page.locator('#applyTopicPoll');
-  const unit = page.locator('#topicPollDuration');
-  const amount = page.locator('#topicPollLength');
+  const tool = page.locator('[data-type=note-poll]');
+  const fields = page.locator('.note-poll-options input');
+  const apply = page.locator('#applyNotePoll');
+  const unit = page.locator('#notePollDuration');
+  const amount = page.locator('#notePollLength');
   const warnsBeforeLeaving = () => page.evaluate(() => {
     const event = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(event);
@@ -128,84 +128,88 @@ test('poll dialog cancellation, validation and removal respect the unsaved artic
   await expect(unit).toHaveValue('hours');
   await expect(amount).toHaveValue('24');
   await fields.first().fill('Cancelled');
-  await page.locator('#cancelTopicPoll').click();
+  await page.locator('#cancelNotePoll').click();
   expect(await warnsBeforeLeaving()).toBe(false);
   await tool.click();
   await expect(fields.first()).toHaveValue('');
   await fields.first().fill('Tea');
   await fields.last().fill(' Tea ');
   await apply.click();
-  const error = page.locator('#topicPollDialog [role=alert]');
+  const error = page.locator('#notePollDialog [role=alert]');
   await expect(error).toBeVisible();
-  await expect(page.locator('#topicPollDialog')).toBeVisible();
+  await expect(page.locator('#notePollDialog')).toBeVisible();
   await fields.last().fill('Coffee');
   await unit.selectOption('minutes');
   await amount.fill('4');
   await apply.click();
-  await expect(page.locator('#topicPollDialog')).toBeVisible();
+  await expect(page.locator('#notePollDialog')).toBeVisible();
   expect(await amount.evaluate((el: HTMLInputElement) => el.validity.rangeUnderflow)).toBe(true);
   await amount.fill('5');
   await fields.first().fill('👩🏽‍💻'.repeat(51));
   await apply.click();
   await expect(error).toBeVisible();
-  await expect(page.locator('#topicPollDialog')).toBeVisible();
+  await expect(page.locator('#notePollDialog')).toBeVisible();
   await fields.first().fill('👩🏽‍💻'.repeat(50));
   await apply.click();
-  await expect(page.locator('#topicPollDialog')).toBeHidden();
+  await expect(page.locator('#notePollDialog')).toBeHidden();
   expect(await warnsBeforeLeaving()).toBe(true);
-  await page.locator('#editTopicPoll').click();
+  await page.locator('#editNotePoll').click();
   await expect(amount).toHaveValue('5');
   await expect(fields.first()).toHaveValue('👩🏽‍💻'.repeat(50));
   await unit.selectOption('month');
   await expect(amount).toBeDisabled();
   await apply.click();
-  await expect(page.locator('#topicPollSummary')).toContainText(/month/i);
-  await page.locator('#removeTopicPoll').click();
+  await expect(page.locator('#notePollSummary')).toContainText(/month/i);
+  await page.locator('#removeNotePoll').click();
   expect(await warnsBeforeLeaving()).toBe(false);
 });
 
 test('quick post keeps the ballot after a rejected save and publishes it exactly once on retry', async ({ page }) => {
   await page.goto('/admin');
   await expect(page.getByTestId('health-database')).toBeVisible();
-  await expect(page.locator('#topicContent')).toHaveCount(0);
-  await expect(page.locator('.admin-container a[href="/admin/topic"]')).toHaveCount(0);
+  await expect(page.locator('#noteContent')).toHaveCount(0);
+  await expect(page.locator('.admin-container a[href="/account/note"]')).toHaveCount(0);
   if (await page.getByTestId('admin-nav-toggle').isVisible()) await page.getByTestId('admin-nav-toggle').click();
-  await page.locator('.sidebar-compose [data-testid="admin-nav-topic"]').click();
-  await expect(page).toHaveURL(/\/admin\/topic$/);
+  await expect(page.locator('#admin-navigation .sidebar-compose')).toHaveCount(0);
+  await page.getByTestId('admin-account-nav').click();
+  if (await page.getByTestId('admin-nav-toggle').isVisible()) await page.getByTestId('admin-nav-toggle').click();
+  await page.getByTestId('personal-nav-note').click();
+  await expect(page).toHaveURL(/\/account\/note$/);
   await page.waitForFunction(() => typeof vditor !== 'undefined' && !!vditor.vditor?.lute);
   await page.evaluate(() => vditor.setValue('Choose a hiking trail'));
-  await page.locator('[data-type=topic-poll]').click();
+  await page.locator('[data-type=note-poll]').click();
   const choices = ['Lake', 'Hill', 'Orchard', 'River', 'Coast'];
-  const fields = page.locator('.topic-poll-options input');
+  const fields = page.locator('.note-poll-options input');
   for (const [i, name] of choices.entries()) {
     if (i >= 2) await page.locator('#addPollChoice').click();
     await fields.nth(i).fill(name);
   }
-  await page.locator('#topicPollDuration').selectOption('unlimited');
-  await expect(page.locator('#topicPollLength')).toBeHidden();
-  await page.locator('#topicPollMultiple').selectOption('multiple');
-  await page.locator('#applyTopicPoll').click();
-  const submit = page.getByTestId('topic-publish-submit');
+  await page.locator('#notePollDuration').selectOption('unlimited');
+  await expect(page.locator('#notePollLength')).toBeHidden();
+  await page.locator('#notePollMultiple').selectOption('multiple');
+  await page.locator('#applyNotePoll').click();
+  const submit = page.getByTestId('note-publish-submit');
   const attempts: string[] = [];
-  await page.route('**/admin/publish', async route => {
+  await page.route('**/account/publish', async route => {
     attempts.push(route.request().postData()!);
     if (attempts.length === 1) return route.fulfill({ status: 409, body: 'conflict' });
     return route.continue();
   });
   await submit.click();
-  await expect(page.locator('#editTopicPoll')).toBeEnabled();
-  await page.locator('#editTopicPoll').click();
+  await expect(page.locator('#editNotePoll')).toBeEnabled();
+  await page.locator('#editNotePoll').click();
   expect(await fields.evaluateAll(els => els.map(el => (el as HTMLInputElement).value))).toEqual(choices);
-  await page.locator('#cancelTopicPoll').click();
+  await page.locator('#cancelNotePoll').click();
   await submit.click();
-  const card = page.getByTestId('topic-poll');
+  const card = page.getByTestId('note-poll');
   await expect(card.locator('input[type=checkbox]')).toHaveCount(5);
   await expect(card.locator('time')).toHaveCount(0);
   for (const name of choices) await expect(card).toContainText(name);
   expect(attempts).toHaveLength(2);
   expect(attempts[1]).toBe(attempts[0]);
   const form = new URLSearchParams(attempts[0]);
-  expect(form.get('tags')).toBe('Topic');
+  expect(form.get('object_type')).toBe('Question');
+  expect(form.get('tags') || '').toBe('');
   expect(form.get('poll_choices')).toBe(choices.join('\n'));
   expect(form.get('poll_multiple')).toBe('true');
   expect(form.get('poll_unit')).toBe('unlimited');
@@ -295,8 +299,8 @@ for (const mode of ['ir', 'wysiwyg']) {
 }
 
 test('edits during a save survive a conflict and a successful close cannot be submitted twice', async ({ page }) => {
-  await openEditor(page, '/admin/publish?id=' + process.env.E2E_POLL_EDIT_ID);
-  const close = page.locator('#closeTopicPoll');
+  await openEditor(page, '/account/publish?id=' + process.env.E2E_POLL_EDIT_ID);
+  const close = page.locator('#closeNotePoll');
   const title = page.locator('#inputTitle');
   const button = page.getByTestId('publish-submit');
   await title.fill('First draft');
@@ -304,13 +308,13 @@ test('edits during a save survive a conflict and a successful close cannot be su
     const submitted = await title.inputValue();
     const pending = Promise.withResolvers<URLSearchParams>();
     const release = Promise.withResolvers<void>();
-    await page.route('**/admin/publish?*', async route => {
+    await page.route('**/account/publish?*', async route => {
       pending.resolve(new URLSearchParams(route.request().postData()!));
       await release.promise;
       if (fail) return route.fulfill({ status: 409, body: 'conflict' });
       return route.continue();
     }, { times: 1 });
-    const response = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/admin/publish'));
+    const response = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/account/publish'));
     await button.click();
     const form = await pending.promise;
     try {
@@ -379,7 +383,8 @@ test('library selectors reserve space for the arrow on a narrow screen', async (
   await page.setViewportSize({ width: 320, height: 760 });
   await page.goto('/account');
   await page.getByTestId('admin-nav-toggle').click();
-  await page.locator('#admin-navigation a[href="/account/statuses"]').click();
+  await page.getByTestId('personal-nav-note').click();
+  await page.getByTestId('note-audiences').locator('a[href="/account/statuses"]').click();
   await page.locator('[aria-controls=statusPoll]').click();
   for (const selector of ['#statusAudience', '#statusPollUnit', '#quotes select']) {
     if (selector === '#quotes select') {

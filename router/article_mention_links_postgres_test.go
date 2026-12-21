@@ -37,7 +37,7 @@ func TestPostgresArticleMentionLinks(t *testing.T) {
 			}
 			model.SyncThemeConfig(solitudes.System.Config(), themes)
 			s.pages.Get("/", index)
-			s.pages.Get("/tags/{tag}/", tags)
+			s.pages.Get("/notes/", notes)
 			s.pages.Get("/{slug}", article)
 			s.pages.Get("/{slug}/{version}", article)
 			const actor = "https://social.example/users/lin"
@@ -50,7 +50,7 @@ func TestPostgresArticleMentionLinks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p := model.Article{Slug: "spring", AuthorID: &s.author.ID, RawTags: "Topic", TopicPoll: poll, TemplateID: solitudes.ArticleTemplateID,
+			p := model.Article{Slug: "spring", AuthorID: &s.author.ID, ObjectType: "Question", NotePoll: poll, TemplateID: solitudes.ArticleTemplateID,
 				Content:            "谢谢@Lin@social.example，和 **" + handle + "** 见面了。 @unknown@social.example\n\n`" + handle + "` [" + handle + "](https://example.org/guide)\n\n```access:private\nprivate-only @secret@social.example\n```",
 				FederationMentions: map[string]string{handle: actor}}
 			if err := s.db.Create(&p).Error; err != nil {
@@ -68,8 +68,8 @@ func TestPostgresArticleMentionLinks(t *testing.T) {
 			if err := s.db.Create(&model.ArticleHistory{ArticleID: s.post.ID, Version: 1, Content: handle, Title: "Old article"}).Error; err != nil {
 				t.Fatal(err)
 			}
-			for _, path := range []string{"/", "/tags/Topic/", articlePathOf(&p)} {
-				selector := "[data-topic-slug=spring] [data-testid=topic-content]"
+			for _, path := range []string{"/", "/notes/", articlePathOf(&p)} {
+				selector := "[data-note-slug=spring] [data-testid=note-content]"
 				if path == articlePathOf(&p) {
 					selector = "#article-body"
 				}
@@ -89,7 +89,7 @@ func TestPostgresArticleMentionLinks(t *testing.T) {
 			}
 			path := articlePathOf(&s.post)
 			body := mentionTestSection(t, s, path, "", "#article-body")
-			if body.Find(".topic-poll").Length() != 1 || body.Find("a[href='"+profile+"']").Length() != 2 {
+			if body.Find(".note-poll").Length() != 1 || body.Find("a[href='"+profile+"']").Length() != 2 {
 				t.Error("missing embedded poll or surrounding mention links")
 			}
 			if older := mentionTestSection(t, s, path+"/v1", "", "#article-body"); older.Find("a").Length() != 0 || !strings.Contains(older.Text(), handle) {
@@ -134,7 +134,7 @@ func TestPostgresQuoteAuthorLinks(t *testing.T) {
 			if err := s.db.Create(&post).Error; err != nil {
 				t.Fatal(err)
 			}
-			quote := model.Article{Slug: "quoted", AuthorID: &s.author.ID, Content: "First flowers", RawTags: "Topic", TemplateID: solitudes.ArticleTemplateID, OutgoingQuote: model.OutgoingQuote{Quote: post.ObjectID, QuoteAuthor: actor, QuoteAuthorization: actor + "/stamp"}}
+			quote := model.Article{Slug: "quoted", AuthorID: &s.author.ID, Content: "First flowers", ObjectType: "Note", TemplateID: solitudes.ArticleTemplateID, OutgoingQuote: model.OutgoingQuote{Quote: post.ObjectID, QuoteAuthor: actor, QuoteAuthorization: actor + "/stamp"}}
 			if err := s.db.Create(&quote).Error; err != nil {
 				t.Fatal(err)
 			}

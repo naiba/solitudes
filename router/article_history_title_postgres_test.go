@@ -224,6 +224,7 @@ func TestPostgresNoteTitleFollowsPublicationAndRevision(t *testing.T) {
 	}
 	publish := func(a model.Article, tags, revision string) model.Article {
 		t.Helper()
+		a.ObjectType = "Note"
 		form := articleForm(a, model.VisibilityPublic, tags)
 		form.Set("new_version", revision)
 		form.Set("generated_note_title", "true")
@@ -241,12 +242,12 @@ func TestPostgresNoteTitleFollowsPublicationAndRevision(t *testing.T) {
 		{Slug: "20000229123456", Content: "Custom URL without a title"},
 		{Slug: "journal", Title: "20000229123456", Content: "Explicit numeric title"},
 	} {
-		saved := publish(a, "Topic", "0")
+		saved := publish(a, "Note", "0")
 		if got := heading(saved.Slug); got != saved.Title || got == "" {
 			t.Errorf("author's numeric title %q displayed as %q", saved.Title, got)
 		}
 	}
-	note := publish(model.Article{Content: "Automatically titled note"}, "Topic", "0")
+	note := publish(model.Article{Content: "Automatically titled note"}, "Note", "0")
 	date := heading(note.Slug)
 	if note.Title != note.Slug || len(note.Title) != 14 || date == note.Title || !strings.Contains(date, note.Title[8:10]+":"+note.Title[10:12]) {
 		t.Fatalf("untitled note %q displayed as %q", note.Title, date)
@@ -269,12 +270,12 @@ func TestPostgresNoteTitleFollowsPublicationAndRevision(t *testing.T) {
 		}
 	}
 	note.Slug = "renamed-note"
-	note = publish(note, "Topic", "0")
+	note = publish(note, "Note", "0")
 	if got := heading(note.Slug); got != date {
 		t.Errorf("changing the URL changed the date to %q", got)
 	}
 	note.Title = "200101010000"
-	note = publish(note, "Topic", "1")
+	note = publish(note, "Note", "1")
 	if got := heading(note.Slug); got != note.Title {
 		t.Errorf("edited title displayed as %q", got)
 	}
@@ -287,8 +288,8 @@ func TestPostgresNoteTitleAfterTagChanges(t *testing.T) {
 	for _, edit := range []string{"publish", "delete", "merge"} {
 		t.Run(edit, func(t *testing.T) {
 			site, save := editorSite(t)
-			note := model.Article{Content: "Note leaving the short post list"}
-			if status := save(articleForm(note, model.VisibilityPublic, "Topic,Diary")); status != 200 {
+			note := model.Article{ObjectType: "Note", Content: "Note retaining its timestamp"}
+			if status := save(articleForm(note, model.VisibilityPublic, "Note,Diary")); status != 200 {
 				t.Fatalf("publish: %d", status)
 			}
 			if err := site.db.Take(&note, "content = ?", note.Content).Error; err != nil || !note.GeneratedNoteTitle {
@@ -300,17 +301,17 @@ func TestPostgresNoteTitleAfterTagChanges(t *testing.T) {
 					t.Fatalf("remove tag in editor: %d", status)
 				}
 			case "delete":
-				if err := retag("Topic", ""); err != nil {
+				if err := retag("Note", ""); err != nil {
 					t.Fatal(err)
 				}
 			case "merge":
-				if err := retag("Topic", "Diary"); err != nil {
+				if err := retag("Note", "Diary"); err != nil {
 					t.Fatal(err)
 				}
 			}
 			var article model.Article
-			if err := site.db.Take(&article, "id = ?", note.ID).Error; err != nil || article.RawTags != "Diary" || article.GeneratedNoteTitle || article.Title != note.Title {
-				t.Fatalf("after removing Topic: tags=%q generated=%v title=%q err=%v", article.RawTags, article.GeneratedNoteTitle, article.Title, err)
+			if err := site.db.Take(&article, "id = ?", note.ID).Error; err != nil || article.RawTags != "Diary" || !article.GeneratedNoteTitle || article.ObjectType != "Note" || article.Title != note.Title {
+				t.Fatalf("after removing Note: tags=%q generated=%v title=%q err=%v", article.RawTags, article.GeneratedNoteTitle, article.Title, err)
 			}
 		})
 	}

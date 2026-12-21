@@ -4,29 +4,69 @@
 {{template "site/menu" .}}
 <article class="post search-page" id="main-content" tabindex="-1">
   <div class="content">
-    {{template "site/search_form" (dict "Tr" .Tr "heading" "h1")}}
+    {{template "site/search_form" (dict "Tr" .Tr "heading" "h1" "Data" .Data)}}
     <section aria-label="{{.Tr.T "search"}}">
-      {{if .Data.results}}
-      <div id="search-result">
+    {{if .Data.results}}
+    <div id="search-result" class="search-results">
         <ul class="search-result-list">
-          {{range .Data.results}}
-          <li>
-            <a href="/{{pathEscape .Slug}}" class="search-result-title">{{noteTitle .Title .GeneratedNoteTitle ($.Tr.T "date_format")}}</a>
-            {{if .Content}}
-            <p class="search-result">
-              {{.Content|unsafe}}
-            </p>
+            {{range .Data.results}}
+            <li class="search-result-item">
+                <div class="search-result-heading">
+                    <a href="/{{pathEscape .Slug}}{{if .CommentID}}?thread={{.CommentID}}#comment-{{.CommentID}}{{end}}" class="search-result-title">{{if .HighlightedTitle}}{{.HighlightedTitle}}{{else}}{{noteTitle .Title .GeneratedNoteTitle ($.Tr.T "date_format")}}{{end}}</a>
+                    <div class="search-result-meta">
+                        <span class="publication-type">{{template "site/publication_type" (dict "type" .PublicationType "Tr" $.Tr)}}</span>
+                        {{with .CommentAuthor}}<span class="search-comment-author">{{.}}</span>{{end}}
+                        <time datetime="{{iso8601 .CreatedAt}}">{{tf .CreatedAt "2006-01-02"}}</time>
+                        {{range .Tags}}<a href="/tags/{{pathEscape .}}/">#{{.}}</a>{{end}}
+                    </div>
+                </div>
+                {{if or .Content .Excerpt .MatchedChoices}}
+                <div class="search-result-excerpt">
+                    {{if or .Content .Excerpt}}<p class="search-result">{{if .Content}}{{.Content}}{{else}}{{.Excerpt}}{{end}}</p>{{end}}
+                    {{with .MatchedChoices}}<p class="search-poll-options"><span>{{$.Tr.T "search_poll_options"}}</span> {{.}}</p>{{end}}
+                </div>
+                {{end}}
+            </li>
             {{end}}
-          </li>
-          {{end}}
         </ul>
-      </div>
-      {{else if .Data.searched}}
-      <p class="search-no-result" style="display: block;">{{.Tr.T "no_search_results"}}</p>
-      {{end}}
+    </div>
+    {{else}}
+    <div class="search-guidance">
+        {{if .Data.searched}}<p class="search-no-result">{{.Tr.T "no_search_results"}} {{.Tr.T "search_retry"}}</p>
+        {{else}}<p>{{.Tr.T "search_desc"}}</p>{{end}}
+        <div class="search-browse">{{.Tr.T "search_browse"}}
+            <a href="/posts/">{{.Tr.T "publication_article"}}</a>
+            <a href="/notes/">{{.Tr.T "publication_note"}}</a>
+            <a href="/tags/">{{.Tr.T "tags"}}</a>
+        </div>
+    </div>
+    {{end}}
     </section>
   </div>
 {{template "site/pagination" (dict "nav" .Data.navigation "tr" .Tr)}}
 </article>
 {{template "site/footer" .}}
+{{end}}
+
+{{define "site/search_filters"}}
+<div class="search-filters">
+    <label><span class="sr-only">{{.Tr.T "search_type"}}</span>
+        <select name="type">
+            <option value="">{{.Tr.T "search_all"}}</option>
+            <option value="article"{{if eq .Data.kind "article"}} selected{{end}}>{{.Tr.T "publication_article"}}</option>
+            <option value="note"{{if eq .Data.kind "note"}} selected{{end}}>{{.Tr.T "publication_note"}}</option>
+            <option value="question"{{if eq .Data.kind "question"}} selected{{end}}>{{.Tr.T "publication_question"}}</option>
+            <option value="page"{{if eq .Data.kind "page"}} selected{{end}}>{{.Tr.T "publication_page"}}</option>
+            <option value="comment"{{if eq .Data.kind "comment"}} selected{{end}}>{{.Tr.T "search_comment"}}</option>
+        </select>
+    </label>
+    <label><span class="sr-only">{{.Tr.T "search_sort"}}</span>
+        <select name="sort">
+            <option value="">{{.Tr.T "search_relevant"}}</option>
+            <option value="newest"{{if eq .Data.order "newest"}} selected{{end}}>{{.Tr.T "search_newest"}}</option>
+        </select>
+    </label>
+    {{if or .Data.kind .Data.order}}<a class="search-reset" href="/search/?w={{.Data.query}}">{{.Tr.T "search_reset"}}</a>{{end}}
+    {{with .Data.results}}<span class="search-page-count">{{$.Tr.T "search_page_count" (int2str (len .))}}</span>{{end}}
+</div>
 {{end}}

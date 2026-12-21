@@ -1,10 +1,10 @@
 {{define "site/index"}}
 {{/* Article slugs are single URL path segments, not query strings or fragments. */}}
 {{template "site/header" .}}
-{{$topics := .Queries.Articles "newest" 5 "tag" "Topic"}}
-{{/* Without topics the writing list takes their place in the main column. */}}
-{{$articleCount := 6}}{{if not $topics}}{{$articleCount = 10}}{{end}}
-{{$articles := .Queries.Articles "newest" $articleCount "without_tag" "Topic"}}
+{{$notes := .Queries.Articles "newest" 5 "archive" "notes"}}
+{{/* Without notes the writing list takes their place in the main column. */}}
+{{$articleCount := 6}}{{if not $notes}}{{$articleCount = 10}}{{end}}
+{{$articles := .Queries.Articles "newest" $articleCount "archive" "posts"}}
 {{$readers := .Queries.Users "newest" 4}}
 {{/* More comments than usually fit: the list ends level with the main column
      and shows only the rows that reach that far (see main.css). */}}
@@ -75,14 +75,14 @@
         {{end}}
       </ul>
     </div>
-    {{if $topics}}
-    <div class="home-topics-section">
+    {{if $notes}}
+    <div class="home-notes-section">
       <div class="h1 sl-menu">
-        <a href="https://{{.Conf.Site.Domain}}/tags/Topic/">{{.Tr.T "topic"}}</a>
-        <a href="https://{{.Conf.Site.Domain}}/tags/Topic/">{{.Tr.T "view_more"}} <span aria-hidden="true">➤</span></a>
+        <a href="https://{{.Conf.Site.Domain}}/notes/">{{.Tr.T "note"}}</a>
+        <a href="https://{{.Conf.Site.Domain}}/notes/">{{.Tr.T "view_more"}} <span aria-hidden="true">➤</span></a>
       </div>
       <ul class="post-list">
-        {{range $topics}}
+        {{range $notes}}
         {{template "site/article_list_entry" (dict "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}
         {{end}}
       </ul>
@@ -90,7 +90,7 @@
     {{end}}
     </div>
     <aside class="home-column home-secondary">
-    {{$pool := .Queries.Articles "reads" 10 "without_tag" "Topic" "template" "1"}}
+    {{$pool := .Queries.Articles "reads" 10 "archive" "posts" "template" "1"}}
     {{$picks := randomIndices (len $pool) 3}}
     {{if $picks}}
     <section class="home-most-read-section">

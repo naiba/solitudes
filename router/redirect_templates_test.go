@@ -76,7 +76,7 @@ func TestRedirectTemplates(t *testing.T) {
 			if manual.Find(`[data-testid="redirect-source"]`).Text() != maliciousPath || manual.Find(`[data-testid="redirect-target"]`).Text() != rules[0].TargetPath {
 				t.Fatal("paths were altered or rendered as markup")
 			}
-			if automatic.Find(`[data-testid="redirect-target"]`).Text() != "/latest-slug" || automatic.Find(`[data-testid="redirect-article"]`).Text() != maliciousTitle || automatic.Find(`[data-testid="redirect-article"]`).AttrOr("href", "") != "/admin/publish?id="+articleID {
+			if automatic.Find(`[data-testid="redirect-target"]`).Text() != "/latest-slug" || automatic.Find(`[data-testid="redirect-article"]`).Text() != maliciousTitle || automatic.Find(`[data-testid="redirect-article"]`).AttrOr("href", "") != "/account/publish?id="+articleID {
 				t.Fatal("automatic rule does not show its associated article and resolved current target")
 			}
 			if !strings.Contains(automatic.Text(), translated.T("redirect_automatic_hint")) || !strings.Contains(doc.Find(`[data-testid="redirect-priority-hint"]`).Text(), translated.T("redirect_priority_hint")) {

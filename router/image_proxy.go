@@ -123,6 +123,7 @@ type imageCacheEntry struct {
 	// FailureKind names the failure for the admin page in its language;
 	// Failure keeps the technical detail.
 	FailureKind string `json:"failure_kind,omitempty"`
+	Transient   bool   `json:"transient,omitempty"`
 	Blocked     bool   `json:"blocked,omitempty"`
 	// Also check cached aliases against every redirect. Store only cache
 	// keys, not signed query strings from a third-party Location header.
@@ -215,6 +216,9 @@ var imageFetchClient = publicFetchClient
 // fetchProxiedImage downloads an image into the cache, bounded in size and
 // accepted only when its bytes are a supported picture.
 func fetchProxiedImage(ctx context.Context, raw string, entry *imageCacheEntry) error {
+	// The proxy already retries within a request. Allow the next viewer to
+	// recover sooner after transport failures without retrying invalid images.
+	entry.Transient = false
 	fail := func(kind, detail string) error {
 		lock := imageEntryLock(entry.Name)
 		lock.Lock()
@@ -262,6 +266,7 @@ func fetchProxiedImage(ctx context.Context, raw string, entry *imageCacheEntry) 
 		if errors.Is(err, errImageBlocked) || egress.IsLocal(err) {
 			return err
 		}
+		entry.Transient = retryDocumentFetch(err) || errors.Is(err, io.ErrUnexpectedEOF)
 		return fail("fetch", err.Error())
 	}
 	defer response.Body.Close()
@@ -269,6 +274,7 @@ func fetchProxiedImage(ctx context.Context, raw string, entry *imageCacheEntry) 
 		return fail("gone", fmt.Sprintf("HTTP %d", response.StatusCode))
 	}
 	if response.StatusCode != http.StatusOK {
+		entry.Transient = transientStatus(response.StatusCode)
 		return fail("status", fmt.Sprintf("HTTP %d", response.StatusCode))
 	}
 	// A concurrent limit increase must not turn the overflow byte of a
@@ -279,6 +285,7 @@ func fetchProxiedImage(ctx context.Context, raw string, entry *imageCacheEntry) 
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {
+		entry.Transient = retryDocumentFetch(err) || errors.Is(err, io.ErrUnexpectedEOF)
 		return fail("fetch", err.Error())
 	}
 	if int64(len(data)) > limit {
@@ -469,7 +476,11 @@ func serveProxiedImage(writer http.ResponseWriter, httpRequest *http.Request) er
 		return writeStatus(writer, http.StatusGone)
 	}
 	stale := entry.Type == "" || time.Since(entry.FetchedAt) > imageCacheFreshFor
-	recentlyFailed := entry.Failure != "" && time.Since(entry.FailedAt) < imageFailureRetry
+	cooldown := imageFailureRetry
+	if entry.Transient {
+		cooldown = time.Minute
+	}
+	recentlyFailed := entry.Failure != "" && time.Since(entry.FailedAt) < cooldown
 	if stale && !recentlyFailed {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		_, fetchErr, _ := imageFetches.Do(name, func() (any, error) { return nil, fetchProxiedImage(ctx, raw, entry) })

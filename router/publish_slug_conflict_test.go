@@ -31,10 +31,10 @@ func TestPublishNewArticleRefusesSlugOfExistingArticle(t *testing.T) {
 		requestValue(httpRequest, solitudes.CtxAccount, &account)
 		return nil
 	})
-	app.Post("/admin/publish", publishHandler)
+	app.Post("/account/publish", publishHandler)
 
 	fields := url.Values{"id": {""}, "slug": {"taken-slug"}, "title": {"Brand new"}, "content": {"new text"}, "template": {"1"}, "visibility": {"public"}}
-	request := httptest.NewRequest(http.MethodPost, "/admin/publish", strings.NewReader(fields.Encode()))
+	request := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(fields.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response, err := testRequest(app, request)
 	if err != nil {

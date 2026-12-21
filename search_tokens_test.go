@@ -11,7 +11,7 @@ import (
 // one: a search listed every post, private notes titled by their time
 // first.
 func TestSearchMatchesWordsNotSpacesOrPunctuation(t *testing.T) {
-	indexMapping, err := newSearchIndexMapping()
+	indexMapping, err := NewSearchIndexMapping()
 	if err != nil {
 		t.Fatal(err)
 	}

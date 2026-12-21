@@ -283,6 +283,11 @@ func verifyActivitySender(ctx context.Context, httpRequest *http.Request, body [
 }
 
 func handleActivity(ctx context.Context, activity activitypub.Object, sender *model.RemoteActor, recipient *model.Account) error {
+	if activity.Type() == "Create" || activity.Type() == "Update" {
+		if err := observePublicQuote(activity, sender); err != nil {
+			return err
+		}
+	}
 	switch activity.Type() {
 	case "QuoteRequest":
 		return receiveQuoteRequest(ctx, activity, sender, recipient)
@@ -313,7 +318,7 @@ func handleActivity(ctx context.Context, activity activitypub.Object, sender *mo
 		// A poll choice has a name but no message body. Consume it
 		// before the direct-message path, including rejected ballots.
 		if note := activity.Embedded("object"); note != nil && note.Type() == "Note" && note.String("name") != "" && note.String("content") == "" && strings.HasPrefix(activitypub.ID(note["inReplyTo"]), articleObjectID("")) {
-			return receiveTopicVote(activity, note, sender, recipient)
+			return receiveNoteVote(activity, note, sender, recipient)
 		}
 		// Followers-only posts and direct messages are kept for the members
 		// they were delivered to, never as public comments.
@@ -521,6 +526,9 @@ func undoActivity(activity activitypub.Object, sender *model.RemoteActor) error 
 		if err := revokeRemoteCreate(tx, sender.ID, key); err != nil {
 			return err
 		}
+		if err := tx.Where("source=? AND remote_actor_id=?", undoneID, sender.ID).Delete(&model.CommentReaction{}).Error; err != nil {
+			return err
+		}
 		if err := tx.Where("source=? AND remote_actor_id=?", undoneID, sender.ID).Delete(&model.Webmention{}).Error; err != nil {
 			return err
 		}
@@ -535,7 +543,7 @@ func storeReaction(activity activitypub.Object, sender *model.RemoteActor) error
 	if err != nil {
 		return err
 	}
-	if article == nil || comment != nil || slices.Contains(article.Author.BlockedActors, sender.ID) {
+	if article == nil && comment == nil || article != nil && personalBlock(&article.Author, sender.ID) || comment != nil && (comment.Private || comment.DirectTo != "" || personalBlock(comment.Account, sender.ID)) {
 		return nil
 	}
 	// A Like without addressing is common. Explicitly restricted reactions
@@ -557,21 +565,45 @@ func storeReaction(activity activitypub.Object, sender *model.RemoteActor) error
 		return errForeignObject
 	}
 	now := time.Now()
-	reaction := model.Webmention{ArticleID: article.ID, Source: activity.String("id"), Target: publicBaseURL() + siteurl.ArticlePath(article.Slug),
+	reaction := model.Webmention{Source: activity.String("id"),
 		Status: model.WebmentionVerified, Type: kind, AuthorName: remoteDisplayName(sender), AuthorURL: sender.URL,
 		AuthorPhoto: sender.Icon, URL: sender.URL, PublishedAt: &now, NextCheckAt: now, RemoteActorID: sender.ID}
+	if article != nil {
+		reaction.ArticleID, reaction.Target = article.ID, publicBaseURL()+siteurl.ArticlePath(article.Slug)
+	}
 	// Reactions share the Webmention unique index, including its byte limit.
 	if reaction.Source == "" || validateFetchURL(reaction.Source) != nil || !fitsWebmentionIndex(reaction.Source, reaction.Target) {
 		return rejectActivity("reaction has no usable id")
 	}
 	// Reactions observe the same locked comment policy as replies.
 	return solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
-		locked, err := readPreparedArticle(tx, article.ID, true)
-		if err != nil || locked == nil || !federatesAsArticle(locked) {
-			return err
+		var locked *model.Article
+		if article != nil {
+			var err error
+			locked, err = readPreparedArticle(tx, article.ID, true)
+			if err != nil || locked == nil || !federatesAsArticle(locked) || locked.FederationGeneration != article.FederationGeneration || personalBlock(&locked.Author, sender.ID) {
+				return err
+			}
 		}
 		if revoked, err := reactionRevoked(tx, sender.ID, reaction.Source); err != nil || revoked {
 			return err
+		}
+		if comment != nil {
+			var c model.Comment
+			err := tx.Clauses(lockForUpdate).Preload("Account").Take(&c, "id=? AND article_id IS NOT DISTINCT FROM ? AND source='' AND direct_to='' AND NOT (private OR is_spam OR held_while_closed OR local_only)", comment.ID, comment.ArticleID).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if !commentPublisher(&c) || personalBlock(c.Account, sender.ID) || publishedCommentID(&c, locked) != activitypub.ID(activity["object"]) {
+				return nil
+			}
+			if visible, err := visibleCommentAncestors(tx, &c); err != nil || !visible {
+				return err
+			}
+			return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&model.CommentReaction{Kind: strings.ToLower(activity.Type()), CommentID: c.ID, RemoteActorID: sender.ID, Source: &reaction.Source, AuthorName: reaction.AuthorName, HeldWhileClosed: locked != nil && locked.DisableComment}).Error
 		}
 		// The locked article serializes replays across slug changes. The
 		// activity ID, including its fragment, survives a change of target.
@@ -1065,6 +1097,9 @@ func removeRemoteActor(id string) error {
 	}
 	// Its likes and boosts are found by the account itself: the address
 	// it declares may be any site's, whose Webmentions would go too.
+	if err := db.Where("remote_actor_id = ?", id).Delete(&model.CommentReaction{}).Error; err != nil {
+		return err
+	}
 	if err := db.Where("remote_actor_id = ?", id).Delete(&model.Webmention{}).Error; err != nil {
 		return err
 	}
@@ -1108,7 +1143,8 @@ func remoteActorHasDataHere(id string) (bool, error) {
 		OR EXISTS (SELECT 1 FROM remote_posts WHERE author_id = @id)
 		OR EXISTS (SELECT 1 FROM remote_posts WHERE batch_addressees<>'' AND @id = ANY(string_to_array(batch_addressees,' ')))
 		OR EXISTS (SELECT 1 FROM remote_posts WHERE addressees<>'' AND `+model.RecipientMatchSQL(model.PostRecipientsSQL, "@id")+`)
-		OR EXISTS (SELECT 1 FROM webmentions WHERE remote_actor_id = @id)`, sql.Named("id", id)).Scan(&known).Error
+		OR EXISTS (SELECT 1 FROM comment_reactions WHERE remote_actor_id = @id)
+ OR EXISTS (SELECT 1 FROM webmentions WHERE remote_actor_id = @id)`, sql.Named("id", id)).Scan(&known).Error
 	if err != nil {
 		return false, fmt.Errorf("look up remote account %s: %w", id, err)
 	}

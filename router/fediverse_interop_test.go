@@ -472,7 +472,7 @@ func TestFediverseInteropWithGoToSocial(t *testing.T) {
 
 	// A short post arrives as a post, shown whole.
 	short := model.Article{Title: "20261215093000", Slug: "20261215093000", Content: "Coffee by the **river**.", TemplateID: solitudes.ArticleTemplateID,
-		Version: 1, Visibility: model.VisibilityPublic, AuthorID: &site.author.ID, RawTags: "Topic"}
+		Version: 1, Visibility: model.VisibilityPublic, AuthorID: &site.author.ID, ObjectType: "Note"}
 	if err := site.db.Create(&short).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -505,7 +505,7 @@ func TestFediverseInteropWithGoToSocial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	question := model.Article{Title: "Drinks", Slug: "drinks", Content: "What would you like?", TemplateID: solitudes.ArticleTemplateID, Version: 1, Visibility: model.VisibilityPublic, AuthorID: &site.author.ID, RawTags: "Topic", TopicPoll: poll}
+	question := model.Article{Title: "Drinks", Slug: "drinks", Content: "What would you like?", TemplateID: solitudes.ArticleTemplateID, Version: 1, Visibility: model.VisibilityPublic, AuthorID: &site.author.ID, ObjectType: "Question", NotePoll: poll}
 	if err := site.db.Create(&question).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -532,12 +532,12 @@ func TestFediverseInteropWithGoToSocial(t *testing.T) {
 		if err := site.db.Take(&post, "id=?", question.ID).Error; err != nil {
 			t.Fatal(err)
 		}
-		return post.TopicPoll.Voters == 1 && post.TopicPoll.Counts[0] == 1 && post.TopicPoll.Counts[4] == 1
+		return post.NotePoll.Voters == 1 && post.NotePoll.Counts[0] == 1 && post.NotePoll.Counts[4] == 1
 	})
 	if err := site.db.Model(&site.reader).Update("email_verified_at", time.Now()).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (topicBallot{id: question.ID, choices: []string{"Tea"}, accountID: site.reader.ID}).submit(); err != nil {
+	if _, err := (noteBallot{id: question.ID, choices: []string{"Tea"}, accountID: site.reader.ID}).submit(); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "GoToSocial receives the tally including the local ballot", func() bool {
@@ -769,8 +769,8 @@ func TestFediverseInteropWithGoToSocial(t *testing.T) {
 
 	// No follow in either direction. Searching for the URI could fetch the
 	// object on demand, so require an unsolicited mention notification.
-	for _, post := range []struct{ slug, tags string }{{"short-greeting", "Topic"}, {"article-greeting", "music"}} {
-		mention := model.Article{Title: "Hello from Ada", Slug: post.slug, Content: "Hello @alice@" + interopGTSHost + "!", TemplateID: solitudes.ArticleTemplateID, Visibility: model.VisibilityPublic, AuthorID: &site.author.ID, RawTags: post.tags}
+	for _, post := range []struct{ slug, tags string }{{"short-greeting", "Note"}, {"article-greeting", "Article"}} {
+		mention := model.Article{Title: "Hello from Ada", Slug: post.slug, Content: "Hello @alice@" + interopGTSHost + "!", TemplateID: solitudes.ArticleTemplateID, Visibility: model.VisibilityPublic, AuthorID: &site.author.ID, ObjectType: post.tags}
 		if err := site.db.Create(&mention).Error; err != nil {
 			t.Fatal(err)
 		}

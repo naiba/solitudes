@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/naiba/solitudes"
+	"github.com/naiba/solitudes/internal/model"
 )
 
 // outgoingWork is what a save sends to other sites: activities prepared
@@ -74,6 +75,9 @@ func (w *outgoingWork) storeIn(tx *gorm.DB) error {
 		}
 	}
 	if w.withdrawnArticle != "" {
+		if err := tx.Model(&model.QuoteGrant{}).Where("quote=? AND state IN ('pending','approved')", w.withdrawnArticle).UpdateColumns(map[string]any{"state": "revoked", "excerpt": "", "public": false}).Error; err != nil {
+			return err
+		}
 		if err := expireQuoteGrants(tx, w, "target=?", w.withdrawnArticle); err != nil {
 			return err
 		}

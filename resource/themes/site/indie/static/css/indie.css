@@ -252,10 +252,10 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
    clipped there, so the "/" of whichever fact starts a row is cut off. With
    "* + *::before" the fact that began a wrapped row on a phone kept its "/". */
 .entry-meta { --fact-separator: .9rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0; margin-left: calc(-1 * var(--fact-separator)); clip-path: inset(-.375rem -.375rem -.375rem calc(var(--fact-separator) - .15rem)); font-size: .6875rem; color: var(--muted); }
-.entry-meta > :not(.topic-inline-actions)::before, .entry-meta .topic-inline-actions > *::before { content: "/"; display: inline-block; width: var(--fact-separator); text-align: center; color: var(--faint); }
+.entry-meta > :not(.note-inline-actions)::before, .entry-meta .note-inline-actions > *::before { content: "/"; display: inline-block; width: var(--fact-separator); text-align: center; color: var(--faint); }
 .entry-meta a { color: inherit; text-decoration-color: currentColor; }
 /* The counters and actions wrap as facts of the line itself. */
-.entry-meta .topic-inline-actions { display: contents; }
+.entry-meta .note-inline-actions { display: contents; }
 .entry-title { font-size: 1.125rem; font-weight: 600; line-height: 1.25; margin-top: .15rem; }
 .entry-title a { text-decoration-thickness: .07em; }
 .entry-byline { display: flex; flex-wrap: wrap; gap: .075rem .5625rem; margin-top: .2625rem; font-size: .6562rem; }
@@ -272,16 +272,16 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
 .archive-year:first-child h2 { margin-top: 0; }
 
 /* Notes: the text itself is the entry, its replies follow in small type. */
-.topic-note { padding-bottom: .2625rem; }
-.topic-entry > .entry-meta { margin-top: .1875rem; }
-.topic-note .e-content > * + * { margin-top: .5625rem; }
-.topic-note .e-content img { max-height: 18rem; width: auto; }
-.topic-comments-preview { margin-top: .5625rem; padding-left: .75rem; border-left: 3px solid var(--band-strong); font-size: .7031rem; line-height: 1.45; }
-.topic-comments-preview li { display: flex; align-items: baseline; min-width: 0; }
-.topic-comments-preview li + li { margin-top: .15rem; }
-.topic-comment-byline { flex: none; font-weight: 600; margin-right: .375rem; }
-.topic-comment-byline .comment-role { margin-left: .2625rem; }
-.topic-comment-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-decoration-color: var(--faint); }
+.note-note { padding-bottom: .2625rem; }
+.note-entry > .entry-meta { margin-top: .1875rem; }
+.note-note .e-content > * + * { margin-top: .5625rem; }
+.note-note .e-content img { max-height: 18rem; width: auto; }
+.note-comments-preview { margin-top: .5625rem; padding-left: .75rem; border-left: 3px solid var(--band-strong); font-size: .7031rem; line-height: 1.45; }
+.note-comments-preview li { display: flex; align-items: baseline; min-width: 0; }
+.note-comments-preview li + li { margin-top: .15rem; }
+.note-comment-byline { flex: none; font-weight: 600; margin-right: .375rem; }
+.note-comment-byline .comment-role { margin-left: .2625rem; }
+.note-comment-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-decoration-color: var(--faint); }
 
 /* -------------------------------------------------------------- roles */
 .comment-role { font-size: .6094rem; font-weight: 400; color: var(--muted); }
@@ -570,24 +570,24 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hyperlink); wi
 .reader-circle-intro { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .75rem; max-width: 40.5rem; }
 .reader-circle-intro p { font-size: .9375rem; margin-top: .375rem; }
 .reader-circle-layout { max-width: var(--measure); }
-.reader-circle-layout > section, .reader-circle-members > section { margin-top: 2.25rem; }
+.reader-circle-layout > section, .reader-circle-members > section { margin-top: 1.5rem; }
 .circle-hint { font-size: .75rem; color: var(--muted); margin-top: -.375rem; margin-bottom: .75rem; }
 .circle-feed-list { list-style: none; padding: 0; }
 /* The date sits at the end of the name line: on a line of its own under
    the entry it made every event four lines and repeated a note's title. */
-.circle-feed-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .75rem; align-items: baseline; padding: .675rem 0; }
-.circle-feed-item > .circle-log-entry { grid-column: 1; grid-row: 1; min-width: 0; }
+.circle-feed-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .75rem; align-items: baseline; padding: .5rem 0; }
+.circle-feed-item > .circle-log-entry { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: .4rem; overflow-wrap: anywhere; grid-column: 1; grid-row: 1; min-width: 0; }
 .circle-feed-item > .circle-log-date { grid-column: 2; grid-row: 1; }
 .circle-feed-item + .circle-feed-item { border-top: 1px solid var(--rule); }
-.circle-log-date { font-size: .7031rem; color: var(--muted); }
+.circle-log-date { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: .7031rem; color: var(--muted); }
 .circle-feed-byline { display: flex; flex-wrap: wrap; align-items: baseline; gap: .375rem; font-weight: 600; }
 .circle-feed-action { font-size: .7969rem; }
-.circle-feed-excerpt { margin-top: .1875rem; font-size: .75rem; color: var(--muted); }
-.reader-cards { list-style: none; padding: 0; display: grid; gap: .675rem; }
+.circle-feed-excerpt { flex-basis: 100%; margin: .125rem 0 0; font-size: .75rem; color: var(--muted); }
+.reader-cards { list-style: none; padding: 0; display: grid; gap: .45rem; }
 .reader-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: .075rem .45rem; }
 .reader-card-name { font-weight: 600; }
 .reader-card-since { font-size: .6562rem; color: var(--muted); }
-.reader-card p { flex-basis: 100%; font-size: .75rem; color: var(--muted); }
+.reader-card p { flex-basis: 100%; margin: 0 0 0 2rem; font-size: .75rem; color: var(--muted); }
 .auth-notice, .auth-warning { padding: .5625rem .75rem; background: var(--band); border-left: 3px solid var(--hyperlink); font-size: .75rem; }
 
 /* Sign in and sign up: a short letter-like page, the form on the band. */
@@ -775,18 +775,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hyperlink); wi
 .reply-sign-in { margin-top: 1.875rem; font-size: .8438rem; color: var(--muted); }
 
 /* Short posts share one ballot on lists and article pages. */
-.topic-poll { --poll-accent: var(--hyperlink-text); margin: 1rem 0; font-size: .95rem; line-height: 1.5; text-align: left; scroll-margin-top: 5rem; }
-.topic-poll form, .topic-poll fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-.topic-poll legend { padding: 0; font-weight: 600; }
-.topic-poll label, .topic-poll-option { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .65rem; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: .4rem; margin-top: .5rem; padding: .65rem .8rem; }
-.topic-poll label { cursor: pointer; }
-.topic-poll label:hover, .topic-poll label:has(:checked) { border-color: var(--poll-accent); background: color-mix(in srgb, var(--poll-accent) 7%, transparent); }
-.topic-poll label span, .topic-poll-option span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.topic-poll label input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--poll-accent); }
-.topic-poll progress { width: 100%; height: .45rem; accent-color: var(--poll-accent); }
-.topic-poll-status { display: flex; gap: .5rem 1rem; align-items: center; flex-wrap: wrap; margin-top: .8rem; font-size: .86rem; }
-.topic-poll-status button { font: inherit; color: var(--poll-accent); border: 1px solid; border-radius: .4rem; background: transparent; padding: .45rem 1.2rem; cursor: pointer; }
-.topic-poll-status button:hover { background: color-mix(in srgb, var(--poll-accent) 10%, transparent); }
+.note-poll { --poll-accent: var(--hyperlink-text); margin: 1rem 0; font-size: .95rem; line-height: 1.5; text-align: left; scroll-margin-top: 5rem; }
+.note-poll form, .note-poll fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.note-poll legend { padding: 0; font-weight: 600; }
+.note-poll label, .note-poll-option { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .65rem; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: .4rem; margin-top: .5rem; padding: .65rem .8rem; }
+.note-poll label { cursor: pointer; }
+.note-poll label:hover, .note-poll label:has(:checked) { border-color: var(--poll-accent); background: color-mix(in srgb, var(--poll-accent) 7%, transparent); }
+.note-poll label span, .note-poll-option span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.note-poll label input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--poll-accent); }
+.note-poll progress { width: 100%; height: .45rem; accent-color: var(--poll-accent); }
+.note-poll-status { display: flex; gap: .5rem 1rem; align-items: center; flex-wrap: wrap; margin-top: .8rem; font-size: .86rem; }
+.note-poll-status button { font: inherit; color: var(--poll-accent); border: 1px solid; border-radius: .4rem; background: transparent; padding: .45rem 1.2rem; cursor: pointer; }
+.note-poll-status button:hover { background: color-mix(in srgb, var(--poll-accent) 10%, transparent); }
 
 [data-author-markdown] a.mention { overflow-wrap: anywhere; }
 .quoted-post {
@@ -799,3 +799,28 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hyperlink); wi
 .quoted-post strong, .quoted-post summary { display: block; margin-top: .3em; }
 .quoted-post summary { display: list-item; cursor: pointer; }
 .quoted-post p { margin: .3em 0 0; }
+
+.search-page .search-result-list > li + li { margin-top: 0; }
+.search-page .search-result-excerpt .search-poll-options { font-size: .8rem; }
+.search-page .search-result-item p.search-result { margin: .35rem 0 0; line-height: 1.55; }
+.search-page .search-guidance p { margin: 0; font-size: .85rem; }
+.search-result-meta, .reader-contributions, .reader-circle .circle-totals { color: var(--muted); font-size: .775rem; }
+.reader-card .reader-card-since { margin-left: auto; font-size: .72rem; }
+.reader-circle .circle-feed-excerpt { padding-left: 1.875rem; }
+@media (max-width: 600px) {
+  .reader-circle-intro { align-items: center; gap: .25rem; }
+  .reader-circle-intro .circle-join { font-size: .7rem; padding: .35rem .55rem; }
+  .reader-circle-intro .page-title, .reader-circle-intro .circle-totals { margin: 0; }
+  .reader-circle-layout > .circle-feed { margin-top: 1rem; }
+  .circle-feed .circle-section-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+  .circle-feed .circle-section-heading h2 { font-size: 1rem; }
+  .circle-feed .circle-hint { font-size: .675rem; }
+  /* Reclaim the date column for prose on a narrow screen. */
+  .circle-feed-item { display: block; }
+  .circle-feed-item > .circle-log-date { float: right; margin-top: .2rem; }
+  .circle-feed-item > .circle-log-entry { display: block; }
+  .circle-feed-byline { margin-bottom: .1rem; }
+  .circle-feed-action { display: inline; }
+  .circle-topics { margin-left: .3rem; }
+  .reader-circle .circle-feed-excerpt { padding-left: 0; }
+}

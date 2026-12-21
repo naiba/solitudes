@@ -33,17 +33,19 @@ type SibilingArticle struct {
 
 // Article 文章表
 type Article struct {
-	ID          string  `gorm:"type:uuid;primary_key;default:uuid_generate_v4()"`
-	AuthorID    *string `gorm:"type:uuid"`
-	Author      Account `gorm:"foreignKey:AuthorID" json:"-"`
-	UpdatedByID *string `gorm:"type:uuid"`
-	UpdatedBy   Account `gorm:"foreignKey:UpdatedByID;constraint:OnDelete:RESTRICT" json:"-"`
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	InteractionTotals *ArticleInteractionTotals `gorm:"-" json:"-" form:"-"`
+	ID                string                    `gorm:"type:uuid;primary_key;default:uuid_generate_v4()"`
+	AuthorID          *string                   `gorm:"type:uuid"`
+	Author            Account                   `gorm:"foreignKey:AuthorID" json:"-"`
+	UpdatedByID       *string                   `gorm:"type:uuid"`
+	UpdatedBy         Account                   `gorm:"foreignKey:UpdatedByID;constraint:OnDelete:RESTRICT" json:"-"`
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 
 	Slug       string `form:"slug" validate:"required" gorm:"uniqueIndex;not null"`
 	Title      string `form:"title" validate:"required"`
 	Content    string `form:"content" validate:"required" gorm:"type:text"`
+	ObjectType string `gorm:"type:varchar(16);not null;default:Article;index" form:"-"`
 	TemplateID byte   `form:"template" validate:"required"`
 	IsBook     bool   `form:"is_book"`
 	RawTags    string `form:"tags" gorm:"-"`
@@ -60,7 +62,7 @@ type Article struct {
 	// Only the publisher knows whether it generated both values.
 	GeneratedNoteTitle bool `gorm:"not null;default:false" form:"-" json:"-"`
 	OutgoingQuote      `gorm:"embedded;embeddedPrefix:outgoing_" form:"-" json:"-"`
-	TopicPoll          *Poll `gorm:"serializer:json;type:jsonb" form:"-" json:"-"`
+	NotePoll           *Poll `gorm:"serializer:json;type:jsonb" form:"-" json:"-"`
 	Pinned             bool  `gorm:"not null;default:false" form:"-"`
 	DisableComment     bool  `form:"disable_comment"`
 	// FederationGeneration counts the times the article left the public.
@@ -117,12 +119,12 @@ func (t *Article) BeforeSave(tx *gorm.DB) (err error) {
 		return fmt.Errorf("invalid article visibility %q", t.Visibility)
 	}
 	t.ParseTags()
-	if t.TopicPoll != nil {
+	if t.NotePoll != nil {
 		// Searching raw Markdown would let an editor probe restricted text
 		// through result counts. Refresh only the anonymous excerpt on save.
-		poll := *t.TopicPoll
+		poll := *t.NotePoll
 		poll.PublicQuestion = content.Excerpt(t.ContentFor(nil, nil), PollQuestionLength)
-		t.TopicPoll = &poll
+		t.NotePoll = &poll
 	}
 	return nil
 }
@@ -163,10 +165,16 @@ func (t *Article) AfterFind(tx *gorm.DB) (err error) {
 	return nil
 }
 
-// IsTopic 是否是哔哔
-func (t Article) IsTopic() bool {
-	t.parseRawTags()
-	return lo.Contains(t.Tags, "Topic")
+// ObjectType uses ActivityStreams vocabulary. Both short forms share an
+// archive, while tags can be added or removed independently of publication.
+const (
+	ObjectArticle  = "Article"
+	ObjectNote     = "Note"
+	ObjectQuestion = "Question"
+)
+
+func (t Article) IsShortPost() bool {
+	return t.ObjectType == ObjectNote || t.ObjectType == ObjectQuestion
 }
 
 // GenTOC 生成标题树
@@ -212,4 +220,21 @@ type ArticleMentionRetry struct {
 	Attempts          int
 	LocalFailureSince *time.Time
 	Next              time.Time
+}
+
+// ArticleInteractionTotals is populated in one query for a public list.
+type ArticleInteractionTotals struct {
+	ID            string
+	Likes, Shares int64
+}
+
+// ArticleLike is a local favourite. Reactions from other servers retain
+// their own delivery identities and moderation state in Webmention.
+type ArticleLike struct {
+	ID        string   `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
+	ArticleID string   `gorm:"type:uuid;not null;uniqueIndex:idx_article_liker"`
+	Article   *Article `gorm:"constraint:OnDelete:CASCADE"`
+	AccountID string   `gorm:"type:uuid;not null;uniqueIndex:idx_article_liker;index"`
+	Account   *Account `gorm:"constraint:OnDelete:CASCADE"`
+	CreatedAt time.Time
 }

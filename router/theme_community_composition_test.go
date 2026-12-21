@@ -37,16 +37,16 @@ func TestReadersNotListedDropsMembersAlreadyShown(t *testing.T) {
 
 // communityFixtureQueries serves as many rows as a template asks for, up to
 // what the fixture holds.
-type communityFixtureQueries struct{ articles, topics, comments int }
+type communityFixtureQueries struct{ articles, notes, comments int }
 
 func (q communityFixtureQueries) Articles(order string, count int, filters ...string) []*model.Article {
 	available, tags := q.articles, ""
-	if len(filters) > 0 && filters[0] == "tag" {
-		available, tags, order = q.topics, "Topic", "topic"
+	if len(filters) >= 2 && filters[0] == "archive" && filters[1] == "notes" {
+		available, tags, order = q.notes, "Note", "note"
 	}
 	rows := make([]*model.Article, 0, count)
 	for i := 0; i < min(count, available); i++ {
-		rows = append(rows, &model.Article{ID: fmt.Sprintf("%s-%d", order, i), Slug: fmt.Sprintf("%s-%d", order, i), Title: fmt.Sprintf("%s %d", order, i), Content: "Body", RawTags: tags})
+		rows = append(rows, &model.Article{ID: fmt.Sprintf("%s-%d", order, i), Slug: fmt.Sprintf("%s-%d", order, i), Title: fmt.Sprintf("%s %d", order, i), Content: "Body", ObjectType: tags})
 	}
 	return rows
 }
@@ -123,7 +123,7 @@ func TestSiteThemeCommunityComposition(t *testing.T) {
 			}
 
 			t.Run("home", func(t *testing.T) {
-				busy := render(t, "index", communityFixtureQueries{articles: 40, topics: 9, comments: 40}, viewData{})
+				busy := render(t, "index", communityFixtureQueries{articles: 40, notes: 9, comments: 40}, viewData{})
 				quiet := render(t, "index", communityFixtureQueries{articles: 40, comments: 40}, viewData{})
 				authors := busy.Find(`[data-testid="home-comment-author"]`)
 				if authors.Eq(0).AttrOr("href", "") != "/@reader_one" || authors.Eq(1).AttrOr("href", "") != "/users/member-id" {
@@ -136,27 +136,27 @@ func TestSiteThemeCommunityComposition(t *testing.T) {
 					count(t, busy, `.home-comments-list.fill-rows > [data-testid="home-recent-comment"]`, 12)
 					count(t, busy, `.home-primary .fill-rows`, 0)
 					count(t, busy, `.home-articles-section [data-testid="article-list-link"]`, 6)
-					// Without topics the writing log takes their place.
+					// Without notes the writing log takes their place.
 					count(t, quiet, `.home-articles-section [data-testid="article-list-link"]`, 10)
-					count(t, quiet, `.home-topics-section`, 0)
+					count(t, quiet, `.home-notes-section`, 0)
 					return
 				}
 				if theme == "indie" {
 					// One column of "Recent …" sections, nothing beside anything else.
 					count(t, busy, `.home > .home-section`, 5)
 					count(t, busy, `.home-articles-section [data-testid="article-list-link"]`, 5)
-					count(t, busy, `.home-topics-section [data-testid="topic-entry"]`, 5)
+					count(t, busy, `.home-notes-section [data-testid="note-entry"]`, 5)
 					count(t, busy, `.home-comments [data-testid="home-recent-comment"]`, 6)
 					count(t, busy, `.reader-circle-home [data-testid="reader-circle-member"]`, 8)
 					count(t, busy, `.fill-rows, [class*="grid"], [class*="side"]`, 0)
-					count(t, quiet, `.home-topics-section`, 0)
+					count(t, quiet, `.home-notes-section`, 0)
 					count(t, quiet, `.home > .home-section`, 4)
 					return
 				}
 				// Departments stack down the page; each fills whole rows of its own grid.
 				count(t, busy, `.journal-community > .journal-department`, 3)
 				count(t, busy, `.journal-community [class*="side"]`, 0)
-				count(t, busy, `.journal-topic-grid [data-testid="topic-entry"]`, 4)
+				count(t, busy, `.journal-note-grid [data-testid="note-entry"]`, 4)
 				count(t, busy, `.journal-department [data-testid="home-recent-comment"]`, 6)
 				count(t, busy, `.journal-department [data-testid="reader-circle-member"]`, 6)
 				count(t, busy, `[data-testid="folio-recommendation"]`, 2)
@@ -172,7 +172,12 @@ func TestSiteThemeCommunityComposition(t *testing.T) {
 				}
 				username := "member_zero"
 				events[0].Username = &username
-				full := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "navigation": pageNavigation{Page: 1}, "activity": events, "active": members("Active", 3), "latest": members("New", 4)})
+				full := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "reader_count": int64(7), "navigation": pageNavigation{Page: 1}, "activity": events, "active": members("Active", 3), "latest": members("New", 4)})
+				count(t, full, `[data-testid="reader-circle-activity-author"] img.reader-avatar[src$="seed=member"]`, readerCircleFeedSize)
+				count(t, full, `.reader-card img.reader-avatar`, 7)
+				if got := full.Find(`[data-testid="reader-circle-activity"] time`).First().Text(); got != events[0].HappenedAt.Format("01-02 15:04") {
+					t.Errorf("unexpected activity time %q", got)
+				}
 				eventAuthors := full.Find(`[data-testid="reader-circle-activity-author"]`)
 				if eventAuthors.Eq(0).AttrOr("href", "") != "/@member_zero" || eventAuthors.Eq(1).AttrOr("href", "") != "/users/member" {
 					t.Errorf("activity author links: %q, %q", eventAuthors.Eq(0).AttrOr("href", ""), eventAuthors.Eq(1).AttrOr("href", ""))
@@ -182,17 +187,23 @@ func TestSiteThemeCommunityComposition(t *testing.T) {
 				count(t, full, `[data-testid="reader-circle-latest"]`, 4)
 				count(t, full, `.fill-rows`, 0)
 				// Everyone is already listed as active: no empty "new faces" heading.
-				onlyActive := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "navigation": pageNavigation{Page: 1}, "activity": events, "active": members("Active", 3)})
+				onlyActive := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "reader_count": int64(3), "navigation": pageNavigation{Page: 1}, "activity": events, "active": members("Active", 3)})
 				count(t, onlyActive, `#circle-new-title`, 0)
 				count(t, onlyActive, `#circle-active-title`, 1)
 				// ...unless there are further pages of newcomers to reach.
-				paged := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "navigation": pageNavigation{Page: 1, Next: "/readers/?page=2", TotalPage: 2}, "activity": events, "active": members("Active", 3)})
+				paged := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "reader_count": int64(16), "navigation": pageNavigation{Page: 1, Next: "/readers/?page=2", TotalPage: 2}, "activity": events, "active": members("Active", 3)})
 				count(t, paged, `#circle-new-title`, 1)
 				count(t, paged, `[data-testid="pagination-next"]`, 1)
 				// An empty circle still invites the first member.
-				empty := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "navigation": pageNavigation{Page: 1}})
+				empty := render(t, "reader_circle", communityFixtureQueries{}, viewData{"page": 1, "reader_count": int64(0), "navigation": pageNavigation{Page: 1}})
 				count(t, empty, `#circle-new-title`, 1)
 				count(t, empty, `[data-testid="reader-circle-latest"]`, 0)
+				// The header counts public accounts, even when only a subset is on this page.
+				for doc, total := range map[*goquery.Document]int{full: 7, onlyActive: 3, paged: 16, empty: 0} {
+					if got := doc.Find(`[data-testid="reader-count"]`).Text(); got != fmt.Sprintf("%d public members", total) {
+						t.Errorf("expected %d public members, got %q", total, got)
+					}
+				}
 			})
 
 			t.Run("member page", func(t *testing.T) {

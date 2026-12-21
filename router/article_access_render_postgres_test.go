@@ -20,8 +20,8 @@ func TestPostgresTemplatesUseModelQueries(t *testing.T) {
 	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
 	}
-	for i, tag := range []string{"", "Topic"} {
-		a := model.Article{Title: "Render", Slug: []string{"story", "topic"}[i], RawTags: tag, TemplateID: solitudes.ArticleTemplateID, Content: "Public\n\n```access:members\nnever-expose-token\n```"}
+	for i, tag := range []string{"", "Note"} {
+		a := model.Article{Title: "Render", Slug: []string{"story", "note"}[i], ObjectType: tag, TemplateID: solitudes.ArticleTemplateID, Content: "Public\n\n```access:members\nnever-expose-token\n```"}
 		if err := db.Create(&a).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -44,7 +44,7 @@ func TestPostgresTemplatesUseModelQueries(t *testing.T) {
 			app.Use(trans)
 			app.Get("/", index)
 			app.Get("/:slug", article)
-			for _, url := range []string{"/", "/story", "/topic"} {
+			for _, url := range []string{"/", "/story", "/note"} {
 				resp, err := testRequest(app, httptest.NewRequest("GET", url, nil))
 				if err != nil {
 					t.Fatal(err)

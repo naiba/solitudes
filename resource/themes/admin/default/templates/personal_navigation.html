@@ -2,20 +2,19 @@
 <div data-testid="personal-navigation">
     {{if .Account.Role.CanPublish}}
     <div class="sidebar-compose">
-        <a href="/account/publish" class="admin-button primary" {{if eq .Path "/account/publish"}}aria-current="page"{{end}}><i class="fa-solid fa-plus" aria-hidden="true"></i>{{.Tr.T "compose"}}</a>
-        <a href="/account/topic" class="admin-button" {{if eq .Path "/account/topic"}}aria-current="page"{{end}}><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>{{.Tr.T "quick_topic_publish"}}</a>
+        <a href="/account/publish" data-testid="personal-nav-publish" class="admin-button primary" {{if eq .Path "/account/publish"}}aria-current="page"{{end}}><i class="fa-solid fa-plus" aria-hidden="true"></i>{{.Tr.T "compose"}}</a>
+        <a href="/account/note" data-testid="personal-nav-note" class="admin-button" {{if or (eq .Path "/account/note") (eq .Path "/account/statuses")}}aria-current="page"{{end}}><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>{{.Tr.T "quick_note_publish"}}</a>
     </div>
     {{end}}
     <a href="/account" class="sidebar-link {{if eq .Path "/account"}}active{{end}}" {{if eq .Path "/account"}}aria-current="page"{{end}}><i class="fa-solid fa-gauge" aria-hidden="true"></i>{{.Tr.T "personal_dashboard"}}</a>
+    <a href="/following/saved" class="sidebar-link {{if eq .Path "/following/saved"}}active{{end}}" {{if eq .Path "/following/saved"}}aria-current="page"{{end}}><i class="fa-solid fa-bookmark" aria-hidden="true"></i>{{.Tr.T "saved_tab"}}</a>
     {{if .Account.Role.CanPublish}}
     <a href="/account/articles" class="sidebar-link {{if eq .Path "/account/articles"}}active{{end}}" {{if eq .Path "/account/articles"}}aria-current="page"{{end}}><i class="fa-solid fa-file-lines" aria-hidden="true"></i>{{.Tr.T "my_articles"}}</a>
-    {{if .PersonalFederated}}<a href="/account/statuses" class="sidebar-link {{if eq .Path "/account/statuses"}}active{{end}}" {{if eq .Path "/account/statuses"}}aria-current="page"{{end}}><i class="fa-solid fa-globe" aria-hidden="true"></i>{{.Tr.T "federated_posts"}}</a>{{end}}
     <section class="sidebar-group">
         <h2>{{.Tr.T "account_reading"}}</h2>
         <a href="/following" class="sidebar-link {{if or (eq .Path "/following") (hasPrefix .Path "/following/posts/") (eq .Path "/following/sources") (eq .Path "/following/tags") (eq .Path "/authorize_interaction")}}active{{end}}" {{if or (eq .Path "/following") (hasPrefix .Path "/following/posts/") (eq .Path "/following/sources") (eq .Path "/following/tags") (eq .Path "/authorize_interaction")}}aria-current="page"{{end}}><i class="fa-solid fa-rss" aria-hidden="true"></i>{{.Tr.T "my_following"}}</a>
         {{if .PersonalFederated}}
-        <a href="/following/saved" class="sidebar-link {{if eq .Path "/following/saved"}}active{{end}}" {{if eq .Path "/following/saved"}}aria-current="page"{{end}}><i class="fa-solid fa-bookmark" aria-hidden="true"></i>{{.Tr.T "saved_tab"}}</a>
-        <a href="/following/library" class="sidebar-link {{if eq .Path "/following/library"}}active{{end}}" {{if eq .Path "/following/library"}}aria-current="page"{{end}}><i class="fa-solid fa-bell" aria-hidden="true"></i>{{.Tr.T "reader_library"}}</a>
+        <a href="/following/library" class="sidebar-link {{if eq .Path "/following/library"}}active{{end}}" {{if eq .Path "/following/library"}}aria-current="page"{{end}}><i class="fa-solid fa-bell" aria-hidden="true"></i>{{.Tr.T "reader_library"}}{{with .Data.unread}}<span class="following-unread" data-testid="account-notice-unread" aria-label="{{$.Tr.T "following_unread" (printf "%d" .)}}">{{.}}</span>{{end}}</a>
         <a href="/following/private" class="sidebar-link {{if hasPrefix .Path "/following/private"}}active{{end}}" {{if hasPrefix .Path "/following/private"}}aria-current="page"{{end}}><i class="fa-solid fa-envelope" aria-hidden="true"></i>{{.Tr.T "following_tab_private"}}{{with privateUnread .Account .Data.private_unread}}<span class="following-unread" data-testid="account-private-unread" aria-label="{{$.Tr.T "following_unread" (printf "%d" .)}}">{{.}}</span>{{end}}</a>
         {{end}}
     </section>

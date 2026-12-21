@@ -53,7 +53,7 @@ test.describe('Folio editorial visual review', () => {
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
       for (const [name, route] of [['home', '/'], ['posts', '/posts/'], ['article', `/${articleSlug}`],
-        ['long', '/visual-long-article'], ['topics', '/tags/Topic/'], ['readers', '/readers/'],
+        ['long', '/visual-long-article'], ['notes', '/notes/'], ['readers', '/readers/'],
         ['profile', `/users/${editorID}`], ['login', '/login']] as const) {
         await capture(page, 'guest', String(width), 'editorial-' + name, route);
       }
@@ -119,7 +119,7 @@ async function capture(page: Page, role: string, viewport: string, name: string,
     await expect(avatar).toBeVisible();
     await expect.poll(() => avatar.evaluate(node => (node as HTMLImageElement).naturalWidth), { timeout: 20000 }).toBeGreaterThan(0);
   }
-  if (await page.locator('#editSection, #topicContent').count()) {
+  if (await page.locator('#editSection, #noteContent').count()) {
     await expect(page.locator('.vditor-toolbar').first()).toBeVisible({ timeout: 20000 });
     // The split-view editor edits in a textarea; the other modes use contenteditable.
     await expect(page.locator('.vditor textarea.vditor-sv:visible, .vditor [contenteditable="true"]:visible').first()).toBeVisible({ timeout: 20000 });
@@ -181,7 +181,7 @@ test('visual inventory of every live theme page and interactive state', async ({
     ['home', '/'], ['posts', '/posts/'], ['books', '/books/'], ['reader-circle', '/readers/'],
     ['search', '/search/?w=reading'], ['tags', '/tags/'], ['tag-detail', '/tags/design/'],
     ['article', `/${articleSlug}`], ['article-long', '/visual-long-article'],
-    ['topic', '/visual-topic'], ['topic-discussion', '/visual-topic-discussion'], ['topic-list', '/tags/Topic/'], ['page', '/visual-page'],
+    ['note', '/visual-note'], ['note-discussion', '/visual-note-discussion'], ['note-list', '/notes/'], ['page', '/visual-page'],
     ['comments-closed-article', '/visual-closed-1'], ['comments-closed-page', '/visual-closed-2'],
     ['book-detail', '/visual-book'], ['chapter', '/visual-chapter'],
     ['profile-admin', `/users/${adminID}`],
@@ -190,8 +190,8 @@ test('visual inventory of every live theme page and interactive state', async ({
     ['not-found', '/visual-missing-page', 404],
   ];
   const adminPages: Array<[string, string, number?]> = [
-    ['dashboard', '/admin/'], ['topic', '/admin/topic'], ['articles', '/admin/articles'],
-    ['publish', '/admin/publish'], ['comments', '/admin/comments'],
+    ['dashboard', '/admin/'], ['note', '/account/note'], ['articles', '/admin/articles'],
+    ['publish', '/account/publish'], ['comments', '/admin/comments'],
     ['tags', '/admin/tags'], ['media', '/admin/media'],
     ['users', '/admin/users'], ['providers', '/admin/auth/providers'],
     ['oidc-clients', '/admin/oidc/clients'], ['settings', '/admin/settings'],
@@ -202,13 +202,13 @@ test('visual inventory of every live theme page and interactive state', async ({
   ] as const) {
     await page.setViewportSize(size);
     for (const [name, route, status] of guestPages) await capture(page, 'guest-site', viewport, name, route, status);
-    await page.goto('/tags/Topic/', { waitUntil: 'domcontentloaded' });
-    const topicAction = page.getByTestId('topic-reply-link').first();
-    await expect(topicAction).toBeVisible();
-    const byline = page.locator('[data-topic-slug="visual-topic"]').getByTestId('topic-byline');
+    await page.goto('/notes/', { waitUntil: 'domcontentloaded' });
+    const noteAction = page.getByTestId('note-reply-link').first();
+    await expect(noteAction).toBeVisible();
+    const byline = page.locator('[data-note-slug="visual-note"]').getByTestId('note-byline');
     await expect(byline).toContainText('Browser Admin');
     await expect(byline.locator('time')).toBeVisible();
-    await expect(byline.getByTestId('topic-reply-link')).toBeVisible();
+    await expect(byline.getByTestId('note-reply-link')).toBeVisible();
     if (viewport === 'mobile') {
       await page.goto('/', { waitUntil: 'domcontentloaded' });
       await page.locator(site === 'folio' ? '#folio-menu-toggle' : '#cactus-navigation .icon button').click();
@@ -281,7 +281,7 @@ test('visual inventory of every live theme page and interactive state', async ({
     await capture(page, 'reader-site', viewport, 'account', '/account');
     await capture(page, 'reader-site', viewport, 'clients', '/account/oidc/clients');
     await capture(page, 'reader-site', viewport, 'public-profile', `/users/${readerID}`);
-    await capture(page, 'reader', viewport, 'admin-publish-denied', '/admin/publish', 403);
+    await capture(page, 'reader', viewport, 'admin-publish-denied', '/account/publish', 403);
     await capture(page, 'reader', viewport, 'admin-users-denied', '/admin/users', 403);
     await signOut(page);
   }
@@ -289,7 +289,7 @@ test('visual inventory of every live theme page and interactive state', async ({
   console.log(`VISUAL_AUDIT ${site}/${admin}: ${manifest.length} screenshots in ${base}`);
 });
 
-test('expanded article menus and topic conversations', async ({ page }) => {
+test('expanded article menus and note conversations', async ({ page }) => {
   test.skip(!outputRoot, 'Opt-in expanded interaction screenshots.');
   mkdirSync(base, { recursive: true });
   for (const role of ['guest', 'reader', 'editor', 'admin'] as const) {
@@ -309,13 +309,13 @@ test('expanded article menus and topic conversations', async ({ page }) => {
         await page.getByTestId('article-share-menu').click();
         await capture(page, role + '-site', String(width), 'article-share-open');
       }
-      await capture(page, role + '-site', String(width), 'topic-conversations', '/tags/Topic/');
+      await capture(page, role + '-site', String(width), 'note-conversations', '/notes/');
       await capture(page, role + '-site', String(width), 'home-density', '/');
     }
     if (role !== 'guest') await signOut(page);
   }
   await page.emulateMedia({ colorScheme: 'dark' });
-  await capture(page, 'guest-site', '390-dark', 'topic-conversations', '/tags/Topic/');
+  await capture(page, 'guest-site', '390-dark', 'note-conversations', '/notes/');
   await capture(page, 'guest-site', '390-dark', 'home-density', '/');
 });
 
@@ -327,13 +327,13 @@ test('modern admin workspace visual review', async ({ page }) => {
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     for (const [name, route] of [
-      ['dashboard', '/admin/'], ['topic', '/admin/topic'], ['articles', '/admin/articles'], ['comments', '/admin/comments'],
-      ['media', '/admin/media'], ['tags', '/admin/tags'], ['publish', '/admin/publish'], ['settings', '/admin/settings'],
+      ['dashboard', '/admin/'], ['note', '/account/note'], ['articles', '/admin/articles'], ['comments', '/admin/comments'],
+      ['media', '/admin/media'], ['tags', '/admin/tags'], ['publish', '/account/publish'], ['settings', '/admin/settings'],
       ['users', '/admin/users'], ['user', '/admin/users/' + adminID], ['clients', '/admin/oidc/clients'],
       ['client', '/admin/oidc/clients/' + process.env.E2E_OIDC_CLIENT_ID], ['providers', '/admin/auth/providers'], ['audit', '/admin/audit'],
     ]) await capture(page, 'admin', String(width), 'modern-' + name, route);
     await page.getByTestId('admin-theme-toggle').click();
-    for (const [name, route] of [['users', '/admin/users'], ['publish', '/admin/publish'], ['providers', '/admin/auth/providers']]) {
+    for (const [name, route] of [['users', '/admin/users'], ['publish', '/account/publish'], ['providers', '/admin/auth/providers']]) {
       await capture(page, 'admin', width + '-dark', 'modern-' + name, route);
     }
     await page.getByTestId('admin-theme-toggle').click();
@@ -358,7 +358,7 @@ test('modern admin workspace Chinese visual review', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh');
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const [name, route] of [['dashboard', '/admin/'], ['topic', '/admin/topic'], ['articles', '/admin/articles'],
+    for (const [name, route] of [['dashboard', '/admin/'], ['note', '/account/note'], ['articles', '/admin/articles'],
       ['comments', '/admin/comments'], ['settings', '/admin/settings']]) {
       await capture(page, 'admin-zh', String(width), 'modern-' + name, route);
     }

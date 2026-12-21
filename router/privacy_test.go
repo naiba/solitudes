@@ -188,13 +188,21 @@ func TestBuildSearchResponsesRedactsUsingCurrentDatabaseState(t *testing.T) {
 			},
 		},
 	}
-	articles := map[string]model.Article{
+	articles := map[string]*model.Article{
 		"private-content": {ID: "private-content", Title: "Private content", Slug: "private-content", Version: 1, Visibility: model.VisibilityPrivate},
 		"private-title":   {ID: "private-title", Title: "Private title", Slug: "private-title", Version: 2, Visibility: model.VisibilityPrivate},
 		"public":          {ID: "public", Title: "Public", Slug: "public", Version: 1},
 	}
 
-	results := buildSearchResponses(hits, articles)
+	var matches []publicationMatch
+	for _, hit := range hits {
+		matches = append(matches, publicationMatch{articles[articleIDFromIndexID(hit.ID)], hit})
+	}
+	var page searchPage
+	if err := page.appendPublications(matches, nil); err != nil {
+		t.Fatal(err)
+	}
+	results := page.items
 	if len(results) != 2 {
 		t.Fatalf("got %d result(s), want 2: %+v", len(results), results)
 	}

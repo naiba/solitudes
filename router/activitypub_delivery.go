@@ -340,7 +340,7 @@ func federateArticle(article *model.Article, kind string) error {
 // Mastodon delivers the post and its edits to the quoted author independently
 // of the consent request. This is a silent recipient, not a visible @mention.
 func quotedRecipient(a *model.Article) string {
-	if a.Quote == "" || a.Rejected || personalBlock(&a.Author, a.QuoteAuthor) {
+	if strings.HasPrefix(a.Quote, articleObjectID("")) || a.Quote == "" || a.Rejected || personalBlock(&a.Author, a.QuoteAuthor) {
 		return ""
 	}
 	return a.QuoteAuthor
@@ -398,6 +398,9 @@ func prepareArticleDelivery(article *model.Article, kind string, discover bool) 
 			return nil, nil
 		}
 		obj := articleBodyObject(article)
+		if err := addInteractionTotals(solitudes.System.DB, map[string]map[string]any{article.ID: obj}); err != nil {
+			return nil, err
+		}
 		named, err = prepareArticleMentions(article, obj, discover)
 		if err != nil {
 			return nil, err
@@ -676,6 +679,11 @@ func commentActivityOf(comment *model.Comment, article *model.Article, kind stri
 			return nil, err
 		}
 	}
+	if kind != "Delete" {
+		if err := addCommentCollections(solitudes.System.DB, comment, article, object); err != nil {
+			return nil, err
+		}
+	}
 	activity := map[string]any{"@context": "https://www.w3.org/ns/activitystreams", "id": newActivityID(comment.Account.ID),
 		"type": kind, "actor": actorID(comment.Account.ID), "to": object["to"], "cc": object["cc"], "object": object}
 	if object["tag"] != nil && kind != "Delete" {
@@ -911,6 +919,10 @@ func (r *deliveryRefusals) allowQueuedDelivery(d *model.FediverseDelivery) bool 
 			return false
 		}
 		obj := deliveryArticleObject(article, a.Type())
+		if err := addInteractionTotals(db, map[string]map[string]any{article.ID: obj}); err != nil {
+			log.Printf("read interaction totals: %v", err)
+			return false
+		}
 		withQuoteContext(a)
 		// An old envelope must not authorize a removed mention on a retry.
 		a["object"], a["cc"] = obj, obj["cc"]
@@ -926,6 +938,27 @@ func (r *deliveryRefusals) allowQueuedDelivery(d *model.FediverseDelivery) bool 
 			return false
 		}
 		d.Payload = string(payload)
+	}
+	if rest, ok := strings.CutPrefix(d.ObjectID, commentObjectID("")); ok && (strings.HasPrefix(d.Activity, "Create ") || strings.HasPrefix(d.Activity, "Update ")) {
+		id, _, valid := splitObjectGeneration(rest)
+		var envelope activitypub.Object
+		if !valid || json.Unmarshal([]byte(d.Payload), &envelope) != nil {
+			return false
+		}
+		if obj := envelope.Embedded("object"); obj.IsPublic() {
+			c, a, err := federatedComment(id, false)
+			if err != nil || c.Private || c.DirectTo != "" || c.Account.ID != d.AccountID || publishedCommentID(c, a) != d.ObjectID || obj.String("id") != d.ObjectID {
+				return false
+			}
+			if err = addCommentCollections(db, c, a, obj); err != nil {
+				return false
+			}
+			payload, err := json.Marshal(envelope)
+			if err != nil {
+				return false
+			}
+			d.Payload = string(payload)
+		}
 	}
 	refuse, err := r.refuses(d)
 	if errors.Is(err, errInboxMoved) {
@@ -1171,7 +1204,20 @@ func interactionStillAllowed(delivery *model.FediverseDelivery) (bool, error) {
 		err := db.Model(&model.FollowedSource{}).Where("kind='fediverse' AND account_id=? AND target=? AND follow_activity_id=? AND state=?", delivery.AccountID, delivery.ObjectID, id, model.FollowStatePending).Count(&count).Error
 		return count > 0, err
 	}
-	err := db.Table("remote_reactions r").Joins("JOIN remote_posts p ON p.id=r.post_id").Where("r.account_id=? AND r.activity_id=? AND r.kind=? AND p.object_id=? AND p.deleted_at IS NULL", delivery.AccountID, id, strings.ToLower(activity.Type()), delivery.ObjectID).Where(privatePostCondition("p"), delivery.AccountID).Count(&count).Error
+	if activity.Type() == "Announce" && strings.HasPrefix(delivery.ObjectID, articleObjectID("")) {
+		source, err := quotedArticle(db, delivery.ObjectID, false)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		var sender model.Account
+		err = db.Model(&model.Account{}).Select("accounts.*").Joins("JOIN article_actions r ON r.account_id=accounts.id").
+			Where("r.account_id=? AND r.article_id=? AND r.kind='announce' AND r.activity_id=? AND r.target=?", delivery.AccountID, source.ID, id, delivery.ObjectID).Limit(1).Find(&sender).Error
+		return canShare(source, &sender), err
+	}
+	err := db.Table("remote_reactions r").Joins("JOIN remote_posts p ON p.id=r.post_id").Where("r.account_id=? AND r.activity_id=? AND r.kind=? AND p.object_id=? AND p.deleted_at IS NULL", delivery.AccountID, id, strings.ToLower(activity.Type()), delivery.ObjectID).Where("NOT "+hiddenPostBranch("p.id")).Where(privatePostCondition("p"), delivery.AccountID).Count(&count).Error
 	return count > 0, err
 }
 
@@ -1420,7 +1466,10 @@ func (e authorKeyError) Unwrap() error { return e.err }
 // address, the directory choice) sent every follower's server an Update
 // of a profile that had not changed.
 func profileShownChanged(stored, saved *model.Account) bool {
-	return stored.ApproveFollowers != saved.ApproveFollowers || stored.MovedTo != saved.MovedTo || !slices.Equal(stored.Aliases, saved.Aliases) || stored.Nickname != saved.Nickname || stored.Bio != saved.Bio || stored.Links != saved.Links ||
+	return stored.PublicFollows != saved.PublicFollows || stored.AllowFeaturing != saved.AllowFeaturing ||
+		!slices.Equal(stored.FeaturedTags, saved.FeaturedTags) || !slices.Equal(stored.FeaturedAccounts, saved.FeaturedAccounts) ||
+		stored.ApproveFollowers != saved.ApproveFollowers || stored.MovedTo != saved.MovedTo || !slices.Equal(stored.Aliases, saved.Aliases) ||
+		stored.Nickname != saved.Nickname || stored.Bio != saved.Bio || stored.Links != saved.Links ||
 		derefOrEmpty(stored.Username) != derefOrEmpty(saved.Username)
 }
 

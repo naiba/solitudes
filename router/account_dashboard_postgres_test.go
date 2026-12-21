@@ -57,7 +57,7 @@ func TestPostgresPersonalDashboard(t *testing.T) {
 	if member.Find("[data-testid=personal-dashboard]").Length() != 1 || member.Find("[data-testid=account-workspace], [data-testid=account-profile-form], [data-testid=account-password-form], [data-testid=timeline-preview], [data-stat=articles]").Length() != 0 {
 		t.Error("reader dashboard mixes editing, settings or subscription controls")
 	}
-	article := model.Article{Title: "Only my private topic", Slug: "topic-example", TemplateID: solitudes.ArticleTemplateID, Visibility: model.VisibilityPrivate, AuthorID: &s.author.ID, RawTags: "Topic", Content: "body-not-in-dashboard"}
+	article := model.Article{Title: "Only my private note", Slug: "note-example", TemplateID: solitudes.ArticleTemplateID, Visibility: model.VisibilityPrivate, AuthorID: &s.author.ID, ObjectType: "Note", Content: "body-not-in-dashboard"}
 	for _, row := range []any{
 		&article,
 		&model.Article{Title: "Not my work", Slug: "other-post", TemplateID: solitudes.ArticleTemplateID, AuthorID: &s.reader.ID},
@@ -76,12 +76,12 @@ func TestPostgresPersonalDashboard(t *testing.T) {
 		}
 	}
 	doc := get("author-session", "/account?author="+s.reader.ID, 200)
-	for name, want := range map[string]string{"articles": "1", "topics": "1", "comments": "1", "likes": "1", "followers": "1", "following": "0", "requests": "1", "notices": "3", "messages": "0"} {
+	for name, want := range map[string]string{"articles": "1", "notes": "1", "comments": "1", "likes": "1", "followers": "1", "following": "0", "requests": "1", "notices": "3", "messages": "0"} {
 		if got := strings.TrimSpace(doc.Find("[data-stat=" + name + "]").Text()); got != want {
 			t.Errorf("personal %s got %q want %q", name, got, want)
 		}
 	}
-	for _, text := range []string{"Only my private topic", "Hello fediverse", "Real liker", "Real visitor"} {
+	for _, text := range []string{"Only my private note", "Hello fediverse", "Real liker", "Real visitor"} {
 		if !strings.Contains(doc.Text(), text) {
 			t.Errorf("missing %s", text)
 		}
@@ -108,7 +108,13 @@ func TestPostgresPersonalDashboard(t *testing.T) {
 	if get("author-session", "/account", 200).Find("[data-stat=notices]").Text() != "3" {
 		t.Error("failed visit acknowledged notifications")
 	}
+	if count := get("author-session", "/following", 200).Find("[data-testid=following-notice-unread]").Text(); count != "3" {
+		t.Errorf("following must show all three unread notifications, got %q", count)
+	}
 	get("author-session", libraryPath, 200)
+	if get("author-session", "/following", 200).Find("[data-testid=following-notice-unread]").Length() != 0 {
+		t.Error("read notifications still have a badge")
+	}
 	if get("author-session", "/account", 200).Find("[data-stat=notices]").Text() != "0" {
 		t.Error("opening the library did not acknowledge notifications")
 	}
@@ -297,4 +303,57 @@ func TestPostgresConcurrentNotificationVisits(t *testing.T) {
 	if err := s.db.Take(&other, "id=?", s.reader.ID).Error; err != nil || len(other.SeenNotifications) != 0 {
 		t.Fatalf("receipt leaked to another account: %v", err)
 	}
+}
+
+func TestPostgresDashboardDiscussionReply(t *testing.T) {
+	s, get := dashboardSite(t)
+	root := model.RemotePost{ObjectID: "https://example.org/posts/root", Kind: model.FollowKindFediverse, AuthorID: "https://example.org/author", PublishedAt: time.Now()}
+	create := func(v any) {
+		t.Helper()
+		if err := s.db.Create(v).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	create(&root)
+	parent := model.Comment{RemotePostID: &root.ID, AccountID: &s.author.ID, Content: "Local answer"}
+	create(&parent)
+	copy := model.RemotePost{ObjectID: "https://example.org/posts/reply", Kind: root.Kind, AuthorID: root.AuthorID, ThreadRootID: &root.ID, PublishedAt: time.Now()}
+	reply := model.Comment{RemotePostID: &root.ID, ReplyTo: &parent.ID, RemoteID: &copy.ObjectID, RemoteAuthorURL: copy.AuthorID, Nickname: "Visitor", Content: "Remote reply", Source: "activitypub"}
+	create(&reply)
+	link := "/following/posts/" + root.ID + "?focus_post=" + root.ID + "&focus=" + reply.ID + "#d-" + reply.ID
+	check := func(want int) {
+		t.Helper()
+		notices, err := readerNotifications(s.db, &s.author)
+		if err != nil || len(notices) != want || want == 1 && (notices[0].Kind != "reply" || notices[0].Link != link || notices[0].Name != reply.Nickname) {
+			t.Fatalf("wanted %d discussion replies, got %+v, %v", want, notices, err)
+		}
+	}
+	check(1)
+	create(&copy)
+	create(&model.RemotePostRecipient{AccountID: s.author.ID, PostID: copy.ID, ReceivedAt: time.Now(), PublicMention: true})
+	check(1)
+	if get("author-session", libraryPath, 200).Find("a[href='"+link+"']").Length() != 1 {
+		t.Error("reply did not point to the discussion anchor")
+	}
+	if got := get("author-session", "/account", 200).Find("[data-stat=notices]").Text(); got != "0" {
+		t.Errorf("opening notifications left %q unread", got)
+	}
+	for _, field := range []string{"is_spam", "held_while_closed", "private"} {
+		if err := s.db.Model(&parent).Update(field, true).Error; err != nil {
+			t.Fatal(err)
+		}
+		check(0)
+		if err := s.db.Model(&parent).Update(field, false).Error; err != nil {
+			t.Fatal(err)
+		}
+		check(1)
+	}
+	if err := s.db.Delete(&copy).Error; err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+	if err := s.db.Delete(&reply).Error; err != nil {
+		t.Fatal(err)
+	}
+	check(0)
 }

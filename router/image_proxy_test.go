@@ -2,6 +2,7 @@ package router
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -524,8 +525,8 @@ func TestImageBlockedDuringAFetchStaysBlocked(t *testing.T) {
 }
 
 // A stale copy whose refresh fails is served meanwhile and tried again
-// after imageFailureRetry, not after another imageCacheFreshFor: the
-// failure is not a fetch.
+// after the transient failure cooldown. A failed
+// fetch does not advance the timestamp of a successful one.
 func TestAFailedRefreshIsTriedAgainSoon(t *testing.T) {
 	picture := pngBytes(t)
 	var down atomic.Bool
@@ -574,7 +575,7 @@ func TestAFailedRefreshIsTriedAgainSoon(t *testing.T) {
 	// After it, the next view tries again and gets the new copy.
 	down.Store(false)
 	entry, _ = readImageEntry(name)
-	entry.FailedAt = time.Now().Add(-imageFailureRetry - time.Minute)
+	entry.FailedAt = time.Now().Add(-2 * time.Minute)
 	writeImageEntry(entry)
 	if response := getImage(t, app, proxiedImageURL(raw)); response.StatusCode != http.StatusOK || requests.Load() != before+1 {
 		t.Fatalf("after the retry wait: %d, %d requests", response.StatusCode, requests.Load()-before)
@@ -764,5 +765,72 @@ func TestImageDownloadKeepsInitialLimit(t *testing.T) {
 	entry := &imageCacheEntry{Name: imageCacheName(raw)}
 	if err := fetchProxiedImage(t.Context(), raw, entry); err == nil || entry.FailureKind != "size" || entry.Size != 0 {
 		t.Errorf("truncated download size %d failure %s %v", entry.Size, entry.FailureKind, err)
+	}
+}
+
+func TestImageProxyColdFailureCooldown(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		status, want int
+		transient    bool
+	}{
+		{"timeout", 0, http.StatusBadGateway, true},
+		{"rate limited", 429, http.StatusBadGateway, true},
+		{"unavailable", 503, http.StatusBadGateway, true},
+		{"gone", 404, http.StatusNotFound, false},
+		{"invalid", 200, http.StatusBadGateway, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := imageProxyApp(t)
+			egresstest.Use(t, nil, nil)
+			picture := pngBytes(t)
+			var requests atomic.Int32
+			var healthy atomic.Bool
+			imageFetchClient = func() *http.Client {
+				return &http.Client{Transport: requestTransport(func(r *http.Request) (*http.Response, error) {
+					requests.Add(1)
+					status, data := tc.status, []byte("unavailable")
+					if healthy.Load() {
+						status, data = http.StatusOK, picture
+					} else if status == 0 {
+						return nil, context.DeadlineExceeded
+					}
+					return &http.Response{Request: r, StatusCode: status, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(data))}, nil
+				})}
+			}
+			raw := "https://images.example/blossoms.png"
+			path := proxiedImageURL(raw)
+			if got := getImage(t, app, path).StatusCode; got != tc.want {
+				t.Fatalf("first request %d", got)
+			}
+			entry, err := readImageEntry(imageCacheName(raw))
+			if err != nil || entry.Transient != tc.transient || entry.FailedAt.IsZero() {
+				t.Fatalf("failure record %+v, %v", entry, err)
+			}
+			healthy.Store(true)
+			before := requests.Load()
+			if got := getImage(t, app, path).StatusCode; got != tc.want || requests.Load() != before {
+				t.Fatalf("ignored cooldown: %d", got)
+			}
+			entry.FailedAt = time.Now().Add(-2 * time.Minute)
+			if err := writeImageEntry(entry); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.transient {
+				if got := getImage(t, app, path).StatusCode; got != tc.want || requests.Load() != before {
+					t.Fatalf("premature retry: %d", got)
+				}
+				entry.FailedAt = time.Now().Add(-imageFailureRetry - time.Minute)
+				if err := writeImageEntry(entry); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := getImage(t, app, path).StatusCode; got != http.StatusOK || requests.Load() != before+1 {
+				t.Fatalf("recovery: %d, requests %d", got, requests.Load()-before)
+			}
+			if fresh, err := readImageEntry(entry.Name); err != nil || fresh.Transient || fresh.Failure != "" || fresh.Type != "image/png" {
+				t.Errorf("stale failure %+v, %v", fresh, err)
+			}
+		})
 	}
 }

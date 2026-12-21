@@ -109,7 +109,7 @@ type fediverseTestSite struct {
 func newFediverseTestSite(t *testing.T) *fediverseTestSite {
 	t.Helper()
 	db := newWebmentionTestSite(t)
-	if err := db.AutoMigrate(&model.ActorKey{}, &model.FediverseFollower{}, &model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.TopicVote{}, &model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{}, &model.OutgoingWebmention{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{}); err != nil {
+	if err := db.AutoMigrate(&model.ActorKey{}, &model.FediverseFollower{}, &model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.NoteVote{}, &model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{}, &model.OutgoingWebmention{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{}); err != nil {
 		t.Fatal(err)
 	}
 	previousClient := newFediverseClient

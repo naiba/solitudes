@@ -243,21 +243,26 @@ func profilePathOf(value any) string {
 	return ""
 }
 
-// Reuse the public profile's moderation checks for reply feeds.
-func publicCommentRows(db *gorm.DB) *gorm.DB {
-	return db.Model(&model.Comment{}).
-		Where("comments.is_spam = false AND NOT comments.held_while_closed AND NOT comments.private").
-		Where(`NOT EXISTS (
-			WITH RECURSIVE ancestors AS (
-				SELECT parent.id, parent.reply_to, parent.is_spam OR parent.private OR parent.held_while_closed AS hidden FROM comments AS parent WHERE parent.id = comments.reply_to
-				UNION
-				SELECT parent.id, parent.reply_to, parent.is_spam OR parent.private OR parent.held_while_closed AS hidden FROM comments AS parent
-				JOIN ancestors ON ancestors.reply_to = parent.id
-			)
-			SELECT 1 FROM ancestors WHERE ancestors.hidden
-		)`)
+const hiddenComment = "parent.is_spam OR parent.private OR parent.held_while_closed"
 
+// A hidden parent hides its entire thread in profiles, feeds and reader
+// statistics. UNION also stops recursion if imported replies form a cycle.
+const publicCommentCondition = `NOT comments.is_spam AND NOT comments.held_while_closed AND NOT comments.private
+    AND (comments.reply_to IS NULL OR NOT EXISTS (
+        WITH RECURSIVE ancestors AS (
+            SELECT parent.id, parent.reply_to, ` + hiddenComment + ` AS hidden
+            FROM comments AS parent WHERE parent.id = comments.reply_to
+            UNION
+            SELECT parent.id, parent.reply_to, ` + hiddenComment + `
+            FROM comments AS parent JOIN ancestors ON ancestors.reply_to = parent.id
+        )
+        SELECT 1 FROM ancestors WHERE ancestors.hidden
+    ))`
+
+func publicCommentRows(db *gorm.DB) *gorm.DB {
+	return db.Model(&model.Comment{}).Where(publicCommentCondition)
 }
+
 func publicProfileComments(db *gorm.DB, accountID string) *gorm.DB {
 	return publicCommentRows(db).Joins("LEFT JOIN articles ON articles.id = comments.article_id").
 		Where("comments.account_id = ? AND (articles.visibility = 'public' OR comments.remote_post_id IS NOT NULL)", accountID).

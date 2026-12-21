@@ -58,7 +58,7 @@
                 <a class="u-url" href="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}"><time class="dt-published" datetime="{{iso8601 .Data.article.CreatedAt}}">{{tf .Data.article.CreatedAt (.Tr.T "date_format")}}</time></a>
                 {{if readingMinutes .Data.article.Content}}<span class="reading-time" data-testid="article-reading-time">{{.Tr.T "reading_minutes" (int2str (readingMinutes .Data.article.Content))}} · {{.Tr.T "reading_words" (int2str (readingWords .Data.article.Content))}}</span>{{end}}
                 {{/* Only another hand is credited: "by A, last edited by A" says nothing. */}}{{if and .Data.article.UpdatedBy.ID (ne .Data.article.UpdatedBy.ID .Data.article.Author.ID) (.Data.article.UpdatedAt.After .Data.article.CreatedAt)}}<span class="article-updated-by" data-testid="article-updated-by">{{.Tr.T "last_edited_by"}} <a href="{{profilePath .Data.article.UpdatedBy}}">{{.Data.article.UpdatedBy.Nickname}}</a></span>{{end}}
-                {{if and .Login (or .Account.Role.IsAdmin (eq .Account.ID .Data.article.Author.ID))}}<a href="{{if .Account.Role.IsAdmin}}/admin{{else}}/account{{end}}/publish?id={{.Data.article.ID}}" data-testid="article-edit-link">{{.Tr.T "edit_article"}}</a>{{end}}
+                {{if and .Login (or .Account.Role.IsAdmin (eq .Account.ID .Data.article.Author.ID))}}<a href="/account/publish?id={{.Data.article.ID}}" data-testid="article-edit-link">{{.Tr.T "edit_article"}}</a>{{end}}
             </p>
             {{template "site/share_button" .}}
             </div>
@@ -80,12 +80,12 @@
         <div class="content e-content" data-reading-content data-author-markdown id="article-body">
             {{/* Keep both Markdown paths in the same author-only rendering scope. */}}
             {{with .Data.article_blocks}}
-                {{range .}}{{if .Poll}}{{template "site/topic_poll" (dict "article" .Poll "tr" $.Tr "reference" .)}}{{else}}{{.HTML|localEmojiHTML}}{{end}}{{end}}
+                {{range .}}{{if .Poll}}{{template "site/note_poll" (dict "article" .Poll "tr" $.Tr "reference" .)}}{{else}}{{.HTML|localEmojiHTML}}{{end}}{{end}}
             {{else}}
                 {{(articleMarkdown .Data.article.GetIndexID .Data.article.Content)|mentionLinks .Data.article.MentionProfiles|localEmojiHTML}}
             {{end}}
         </div>
-        {{template "site/topic_poll" (dict "article" .Data.article "Queries" .Queries "tr" .Tr)}}
+        {{template "site/note_poll" (dict "article" .Data.article "Queries" .Queries "tr" .Tr)}}
         {{if .Data.article.Quote}}{{template "site/quoted_post" (dict "quote" .Data.article.OutgoingQuote "Queries" .Queries "tr" .Tr)}}{{end}}
         {{if .Data.article.IsBook}}
         <section class="book-section" data-testid="book-section" aria-labelledby="book-chapters-title">
@@ -119,7 +119,7 @@
                 <div class="facts-group facts-reactions" data-testid="article-reactions"><dt><span aria-hidden="true">🧪</span> {{.Tr.T "reactions"}}</dt>
                     <dd><span aria-hidden="true">👀</span> {{.Tr.T "reaction_views" (uint2str .Data.article.ReadNum)}}</dd>
                     <dd><span aria-hidden="true">💬</span> {{.Tr.T "reaction_comments" (uint2str .Data.article.CommentNum)}}</dd>
-                    {{with .Data.webmentions}}{{if .Responses}}<dd><span aria-hidden="true">📣</span> {{$.Tr.T "reaction_mentions" (int2str .ResponseCount)}}</dd>{{end}}{{if .Reposts}}<dd><span aria-hidden="true">🔁</span> {{$.Tr.T "reaction_reposts" (int2str .RepostCount)}}</dd>{{end}}{{if .Likes}}<dd><span aria-hidden="true">⭐️</span> {{$.Tr.T "reaction_likes" (int2str .LikeCount)}}</dd>{{end}}{{if .Bookmarks}}<dd><span aria-hidden="true">🔖</span> {{$.Tr.T "reaction_bookmarks" (int2str .BookmarkCount)}}</dd>{{end}}{{end}}
+                    {{with .Data.webmentions}}{{if .Responses}}<dd><span aria-hidden="true">📣</span> {{$.Tr.T "reaction_mentions" (int2str .ResponseCount)}}</dd>{{end}}{{$shares := .RepostCount}}{{with $.Data.likes}}{{$shares = .Shares}}{{end}}{{if $shares}}<dd><span aria-hidden="true">🔁</span> {{$.Tr.T "reaction_reposts" (int2str $shares)}}</dd>{{end}}{{$total := .LikeCount}}{{with $.Data.likes}}{{$total = .Total}}{{end}}{{if $total}}<dd><span aria-hidden="true">⭐️</span> {{$.Tr.T "reaction_likes" (int2str $total)}}</dd>{{end}}{{if .Bookmarks}}<dd><span aria-hidden="true">🔖</span> {{$.Tr.T "reaction_bookmarks" (int2str .BookmarkCount)}}</dd>{{end}}{{end}}
                 </div>
                 {{if and .Data.can_read_history (gt .Data.article.Version 1) (not (gt .Data.article.NewVersion .Data.article.Version))}}{{$versions := .Data.article.PreviousVersions}}
                 <div class="facts-group facts-history"><dt><span aria-hidden="true">🗂️</span> {{.Tr.T "article_history"}}</dt>
@@ -147,6 +147,7 @@
         </nav>
         {{end}}
     </article>
+    {{template "site/article_like" .}}
     {{template "site/webmentions" .}}
     {{if or (not .Data.article.DisableComment) (gt .Data.article.CommentNum 0)}}
     <span id="comments"></span><div id="reply-list">
@@ -265,8 +266,8 @@
   {{if .quote.AwaitingApproval}}{{.tr.T "status_waiting"}}
   {{else}}{{with .Queries.QuotedPost .quote}}
     <div class="quote-source">
-      {{if or .Post.AuthorHandle .Post.AuthorName}}<a href="{{externalLink .Post.AuthorURL}}" rel="nofollow noopener noreferrer" target="_blank">{{or .Post.AuthorHandle .Post.AuthorName}}</a>{{end}}
-      <a href="{{externalLink (or .Post.URL .Post.ObjectID)}}" rel="nofollow noopener noreferrer" target="_blank">{{$.tr.T "quote_original"}} <span aria-hidden="true">↗</span></a>
+      {{if or .Post.AuthorHandle .Post.AuthorName}}<a href="{{.QuoteAuthorURL}}" rel="nofollow noopener noreferrer" target="_blank">{{or .Post.AuthorHandle .Post.AuthorName}}</a>{{end}}
+      <a href="{{.QuoteURL}}" rel="nofollow noopener noreferrer" target="_blank">{{$.tr.T "quote_original"}} <span aria-hidden="true">↗</span></a>
     </div>
     {{if or .Post.Summary .Post.Sensitive}}<details><summary>{{or .Post.Summary ($.tr.T "following_sensitive")}}</summary>{{template "site/quote_excerpt" .}}</details>
     {{else}}{{template "site/quote_excerpt" .}}{{end}}

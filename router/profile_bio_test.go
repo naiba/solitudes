@@ -84,11 +84,11 @@ func TestProfileBioThemeRendering(t *testing.T) {
 		}
 		bio := `<img src=x onerror=alert(1)> Homepage: https://example.com/?a=1&b=2`
 		profile := model.Account{ID: "reader", Nickname: "Reader", Bio: bio, Role: model.RoleUser}
-		reader := viewData{"ID": profile.ID, "Nickname": profile.Nickname, "Role": profile.Role, "Bio": bio, "CreatedAt": profile.CreatedAt, "ActivityCount": 1}
+		reader := viewData{"ID": profile.ID, "Nickname": profile.Nickname, "Role": profile.Role, "Bio": bio, "CreatedAt": profile.CreatedAt, "CommentCount": int64(1), "PostCount": int64(0), "Latest": profile.CreatedAt, "TotalPosts": int64(0), "TotalComments": int64(1)}
 		for _, view := range []string{"site/user_profile", "site/reader_circle"} {
 			t.Run(theme+"/"+view, func(t *testing.T) {
 				var output bytes.Buffer
-				data := viewData{"Tr": &translator.Translator{Translator: tr, Trans: tr}, "Conf": &model.Config{}, "Path": "/readers/", "Theme": viewData{}, "Data": viewData{"profile": profile, "introduction_html": profileIntroductionHTML(&profile), "active": []viewData{reader}, "latest": []viewData{reader}, "page": 1, "navigation": pageNavigation{Page: 1}, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}}}
+				data := viewData{"Tr": &translator.Translator{Translator: tr, Trans: tr}, "Conf": &model.Config{}, "Path": "/readers/", "Theme": viewData{}, "Data": viewData{"profile": profile, "introduction_html": profileIntroductionHTML(&profile), "reader_count": int64(1), "active": []viewData{reader}, "latest": []viewData{reader}, "page": 1, "navigation": pageNavigation{Page: 1}, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}}}
 				if err := engine.Render(&output, view, data); err != nil {
 					t.Fatal(err)
 				}

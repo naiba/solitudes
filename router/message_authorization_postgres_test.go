@@ -315,7 +315,7 @@ func TestPostgresReaderOptOutBetweenQueries(t *testing.T) {
 	if err != nil || !changed {
 		t.Fatalf("reader hook %v %v", changed, err)
 	}
-	if len(rows) != 1 || rows[0].ID != s.reader.ID || rows[0].ActivityCount != 1 {
+	if len(rows) != 1 || rows[0].ID != s.reader.ID || rows[0].CommentCount != 1 || rows[0].PostCount != 0 {
 		t.Fatalf("expected only the visible commenter after opt-out, got %+v", rows)
 	}
 }

@@ -59,7 +59,7 @@ func auditResource(path string) (route, target, client string) {
 		return route, target, client
 	}
 	switch path {
-	case "/admin/users", "/admin/oidc/clients", "/admin/settings", "/admin/auth/providers", "/admin/publish", "/account/publish", "/admin/articles", "/account/articles", "/admin/audit", "/admin/redirects":
+	case "/admin/users", "/admin/oidc/clients", "/admin/settings", "/admin/auth/providers", "/account/publish", "/admin/articles", "/account/articles", "/admin/audit", "/admin/redirects":
 		return path, "", ""
 	}
 	return "", "", ""
@@ -129,7 +129,7 @@ func auditAction(method, path string) string {
 		return "settings.update"
 	case "/admin/oidc/keys/rotate":
 		return "oidc.keys.rotate"
-	case "/admin/publish", "/account/publish":
+	case "/account/publish":
 		return "article.save"
 	case "/admin/redirects":
 		if method == http.MethodDelete {

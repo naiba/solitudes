@@ -75,7 +75,7 @@ func newPostgresIdentityTestDB(t testing.TB) *gorm.DB {
 	if err := db.Exec(`CREATE FUNCTION uuid_generate_v4() RETURNS uuid LANGUAGE SQL AS 'SELECT gen_random_uuid()'`).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.AuditEvent{}, &model.LoginSummary{}, &model.RedirectRule{}); err != nil {
+	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.AuditEvent{}, &model.LoginSummary{}, &model.RedirectRule{}, &model.ArticleLike{}, &model.ArticleAction{}, &model.CommentReaction{}); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -945,13 +945,13 @@ func TestPostgresSiblingArticlesStayWithinTheirKind(t *testing.T) {
 	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(&model.Config{})
 	base := time.Now().Add(-time.Hour)
 	// In order of publication: an article, a note, an article, a note. Notes
-	// ("Topic") stay separate whether the title was generated or handwritten.
+	// ("Note") stay separate whether the title was generated or handwritten.
 	// Tags are given as RawTags: saving an article rebuilds Tags from it.
 	entries := []model.Article{
 		{Slug: "first-article", Title: "First article"},
-		{Slug: "20260101000000", Title: "20260101000000", RawTags: "Topic", GeneratedNoteTitle: true},
+		{Slug: "20260101000000", Title: "20260101000000", ObjectType: "Note", GeneratedNoteTitle: true},
 		{Slug: "second-article", Title: "Second article", RawTags: "Notes"},
-		{Slug: "20260102000000", Title: "20260102000000", RawTags: "Daily,Topic"},
+		{Slug: "20260102000000", Title: "20260102000000", ObjectType: "Note", RawTags: "Daily"},
 	}
 	for i := range entries {
 		entries[i].Content, entries[i].TemplateID, entries[i].Version = "body", solitudes.ArticleTemplateID, 1

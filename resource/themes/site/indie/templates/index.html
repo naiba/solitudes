@@ -1,8 +1,8 @@
 {{define "site/index"}}
 {{/* Article slugs are single URL path segments, not query strings or fragments. */}}
 {{template "site/header" .}}
-{{$topics := .Queries.Articles "newest" 5 "tag" "Topic"}}
-{{$articles := .Queries.Articles "newest" 5 "without_tag" "Topic"}}
+{{$notes := .Queries.Articles "newest" 5 "archive" "notes"}}
+{{$articles := .Queries.Articles "newest" 5 "archive" "posts"}}
 {{$readers := .Queries.Users "newest" 8}}
 {{$comments := .Queries.RecentComments 6}}
 {{/* html/template escapes JSON strings; manual escaping would double-encode names. */}}
@@ -55,13 +55,13 @@
       {{range $articles}}{{template "site/article_list_entry" (dict "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries "full" true)}}{{else}}<li class="post-item"><p>{{.Tr.T "no_article"}}</p></li>{{end}}
     </ul>
   </section>
-  {{if $topics}}
-  <section class="home-section home-topics-section" id="recent-notes" aria-labelledby="recent-notes-title">
-    <h2 class="section-title" id="recent-notes-title">{{(.Tr.T "recent_section" (printf `<a href="/tags/Topic/">%s</a>` (.Tr.T "section_notes")))|unsafe}} <a class="section-anchor" href="#recent-notes" aria-hidden="true" tabindex="-1">#</a></h2>
-    <ul class="post-list stream">{{range $topics}}{{template "site/article_list_entry" (dict "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}{{end}}</ul>
+  {{if $notes}}
+  <section class="home-section home-notes-section" id="recent-notes" aria-labelledby="recent-notes-title">
+    <h2 class="section-title" id="recent-notes-title">{{(.Tr.T "recent_section" (printf `<a href="/notes/">%s</a>` (.Tr.T "section_notes")))|unsafe}} <a class="section-anchor" href="#recent-notes" aria-hidden="true" tabindex="-1">#</a></h2>
+    <ul class="post-list stream">{{range $notes}}{{template "site/article_list_entry" (dict "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}{{end}}</ul>
   </section>
   {{end}}
-  {{$pool := .Queries.Articles "reads" 10 "without_tag" "Topic" "template" "1"}}
+  {{$pool := .Queries.Articles "reads" 10 "archive" "posts" "template" "1"}}
   {{$picks := randomIndices (len $pool) 3}}
   {{if $picks}}
   <section class="home-section home-most-read-section" id="recommended" aria-labelledby="recommended-title">

@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/naiba/solitudes/internal/model"
 )
 
 // Validate both directions: references must exist, and definitions must have a
@@ -119,6 +121,11 @@ func TestTranslationCatalogContracts(t *testing.T) {
 					if strings.Contains(string(body), `print "member_following_state_"`) {
 						for _, state := range []string{"active", "pending", "refused", "failing"} {
 							used["member_following_state_"+state] = true
+						}
+					}
+					if strings.Contains(string(body), ".Tr.T .Title") && filepath.Base(path) == "public_preview.html" {
+						for _, m := range remoteInteractionCounts(&model.RemotePost{}) {
+							used["original_"+m.key] = true
 						}
 					}
 					// Following pages: every status message a form can pass back.

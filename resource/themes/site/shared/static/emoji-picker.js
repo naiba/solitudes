@@ -1,4 +1,15 @@
 (() => {
+    // A failed 20px image cannot fit its alt text. Keep the shortcode readable
+    // even for cached errors that fired before the footer loaded.
+    function showShortcode(image) {
+        if (image instanceof HTMLImageElement && image.matches('img.custom-emoji') && image.alt) {
+            image.replaceWith(document.createTextNode(image.alt));
+        }
+    }
+    document.addEventListener('error', event => showShortcode(event.target), true);
+    for (const image of document.querySelectorAll('img.custom-emoji')) {
+        if (image.complete && !image.naturalWidth) showShortcode(image);
+    }
     const labels = document.currentScript.dataset;
     const fields = document.querySelectorAll('textarea#id_content, textarea[name="body"]');
     if (!fields.length && !('editor' in labels)) return;

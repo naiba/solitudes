@@ -90,7 +90,7 @@ test('a public handle can be copied even when clipboard access fails', async ({p
 
 // The home page, reader circle and member pages are composed so that no column
 // can trail off beside a longer one. They once paired lists that grow with
-// unrelated things (topics with comments, a feed with member lists, articles
+// unrelated things (notes with comments, a feed with member lists, articles
 // with comments), and whichever was shorter left a strip of empty page.
 // Runs on the multi-page fixture: only a populated site shows the difference.
 test('pagination contract: community pages are composed of level sections', async ({ page }) => {
@@ -185,6 +185,8 @@ test('pagination contract: community pages are composed of level sections', asyn
     const members = (await page.locator('.reader-circle-members').boundingBox())!;
     expect(Math.abs(members.width - feed.width), 'the feed and the member lists both span the page').toBeLessThan(2);
     await expect(page.getByTestId('reader-circle-activity')).toHaveCount(12);
+    await expect(page.getByTestId('reader-count')).toBeVisible();
+    await expect(page.getByTestId('reader-circle-activity').locator('img.reader-avatar')).toHaveCount(12);
     expect(await columnsOf('[data-testid="reader-circle-activity"]'), 'feed columns').toBe(siteTheme === 'folio' ? 2 : 1);
     for (const roster of ['reader-circle-active', 'reader-circle-latest']) {
       // The themes introduce people in their own way: Folio in cards set three
@@ -621,7 +623,7 @@ for (const role of ['guest', 'member', 'editor', 'admin'] as const) {
       }
     }
     if (role === 'guest' || role === 'member') {
-      const response = await page.request.post('/admin/publish', {maxRedirects:0, form:{title:'Forbidden',slug:'forbidden-access',content:'not allowed',template:'1',visibility:'public'},headers:{Origin:new URL(page.url()).origin}});
+      const response = await page.request.post('/account/publish', {maxRedirects:0, form:{title:'Forbidden',slug:'forbidden-access',content:'not allowed',template:'1',visibility:'public'},headers:{Origin:new URL(page.url()).origin}});
       expect(response.status()).not.toBe(200);
     }
     if (process.env.SOLITUDES_ACCESS_SCREENSHOTS) {
@@ -674,7 +676,7 @@ for (const role of ['admin', 'editor'] as const) {
     test.skip(!adminEmail, 'Requires isolated fixtures.');
     await useRealEditor(page);
     await signIn(page, role === 'admin' ? adminEmail : editorEmail);
-    const workspace = role === 'admin' ? '/admin' : '/account';
+    const workspace = '/account';
     await page.goto(workspace+'/publish', {waitUntil:'domcontentloaded'});
     await waitForEditor(page);
     await expect(page.locator('#editSection [data-mode="sv"]')).toHaveClass(/vditor-menu--current/);
@@ -739,7 +741,7 @@ test('publish unsaved protection survives delayed editor initialization', async 
     await route.fulfill({path:path.resolve('node_modules/vditor/dist/js/lute/lute.min.js')});
   });
   await signIn(page);
-  await page.goto('/admin/publish', {waitUntil:'domcontentloaded'});
+  await page.goto('/account/publish', {waitUntil:'domcontentloaded'});
   try { await page.getByTestId('publish-title').fill('Written while the editor loads'); }
   finally { release(); }
   await waitForEditor(page);
@@ -751,27 +753,27 @@ test('publish unsaved protection remains active when the editor CDN fails', asyn
   test.skip(!adminEmail, 'Requires isolated fixtures.');
   await page.route('https://cdn.jsdelivr.net/npm/vditor@4.0.1/dist/**', route => route.abort());
   await signIn(page);
-  await page.goto('/admin/publish', {waitUntil:'domcontentloaded'});
+  await page.goto('/account/publish', {waitUntil:'domcontentloaded'});
   await page.getByTestId('publish-title').fill('Keep my title even without the editor');
   await refreshWithUnsavedChanges(page);
   await expect(page.getByTestId('publish-title')).toHaveValue('Keep my title even without the editor');
   // The user can still explicitly choose to discard changes and leave.
   page.once('dialog', dialog => dialog.accept());
-  await page.locator('#admin-navigation a[href="/admin/articles"]').click();
-  await expect(page).toHaveURL(/\/admin\/articles$/);
+  await page.locator('#admin-navigation a[href="/account/articles"]').click();
+  await expect(page).toHaveURL(/\/account\/articles$/);
 });
 
 test('publish unsaved protection survives save failure and edits during saving', async ({page}) => {
   test.skip(!adminEmail, 'Requires isolated fixtures.');
   await useRealEditor(page);
   await signIn(page);
-  await page.goto('/admin/publish', {waitUntil:'domcontentloaded'});
+  await page.goto('/account/publish', {waitUntil:'domcontentloaded'});
   await waitForEditor(page);
   const slug = `unsaved-${siteTheme}-${Date.now()}`;
   await page.getByTestId('publish-title').fill('Unsaved regression');
   await page.getByTestId('publish-slug').fill(slug);
   await page.evaluate(() => eval('vditor.setValue("Submitted paragraph")'));
-  await page.route('**/admin/publish', route => route.fulfill({status:500,body:'Save failed'}), {times:1});
+  await page.route('**/account/publish', route => route.fulfill({status:500,body:'Save failed'}), {times:1});
   const failure = page.waitForEvent('dialog');
   const failedSubmit = page.getByTestId('publish-submit').click();
   const error = await failure;
@@ -784,7 +786,7 @@ test('publish unsaved protection survives save failure and edits during saving',
   const gate = new Promise<void>(resolve => { release = resolve; });
   let persisted!: () => void;
   const saved = new Promise<void>(resolve => { persisted = resolve; });
-  await page.route('**/admin/publish', async route => {
+  await page.route('**/account/publish', async route => {
     const response = await route.fetch();
     persisted();
     await gate;
@@ -795,7 +797,7 @@ test('publish unsaved protection survives save failure and edits during saving',
   try { await page.evaluate(() => eval('vditor.setValue("Submitted paragraph\\n\\nNew unsaved paragraph")')); }
   finally { release(); }
   await expect(page.getByTestId('publish-status')).not.toBeEmpty();
-  await expect(page).toHaveURL(/\/admin\/publish$/);
+  await expect(page).toHaveURL(/\/account\/publish$/);
   await expect(page.locator('#inputID')).not.toHaveValue('');
   const articleID = await page.locator('#inputID').inputValue();
   await refreshWithUnsavedChanges(page);
@@ -806,7 +808,7 @@ test('publish unsaved protection survives save failure and edits during saving',
   await expect(page).toHaveURL(new RegExp('/'+slug+'$'));
   expect(warnings).toEqual([]);
   await expect(page.getByTestId('site-article')).toContainText('New unsaved paragraph');
-  await page.goto('/admin/publish?id='+articleID, {waitUntil:'domcontentloaded'});
+  await page.goto('/account/publish?id='+articleID, {waitUntil:'domcontentloaded'});
   await waitForEditor(page);
   await page.getByTestId('publish-title').click();
   await page.reload({waitUntil:'domcontentloaded'});
@@ -819,7 +821,7 @@ test('real Vditor inserts and publishes restricted Markdown', async ({page, brow
   // language assets. No widget stub, and CI does not depend on a CDN request.
   await useRealEditor(page);
   await signIn(page);
-  await page.goto('/admin/publish', {waitUntil:'domcontentloaded'});
+  await page.goto('/account/publish', {waitUntil:'domcontentloaded'});
   await waitForEditor(page);
   const tool = page.locator('[data-type="restricted-content"]');
   await expect(tool).toBeVisible({timeout:30000});
@@ -867,35 +869,38 @@ test('real Vditor inserts and publishes restricted Markdown', async ({page, brow
   await guest.close();
 });
 
-test('quick Topic real Vditor protects fragments across roles and public surfaces', async ({page, browser}) => {
+test('quick Note real Vditor protects fragments across roles and public surfaces', async ({page, browser}) => {
   test.skip(!adminEmail || !readerEmail || !editorEmail);
   await useRealEditor(page);
   await signIn(page);
   await page.goto('/admin/');
   await expect(page.getByTestId('health-database')).toBeVisible();
-  await expect(page.locator('#topicContent')).toHaveCount(0);
-  await expect(page.locator('.admin-container a[href="/admin/topic"]')).toHaveCount(0);
+  await expect(page.locator('#noteContent')).toHaveCount(0);
+  await expect(page.locator('.admin-container a[href="/account/note"]')).toHaveCount(0);
   if (await page.getByTestId('admin-nav-toggle').isVisible()) await page.getByTestId('admin-nav-toggle').click();
-  await page.locator('.sidebar-compose [data-testid="admin-nav-topic"]').click();
-  await expect(page).toHaveURL(/\/admin\/topic$/);
+  await expect(page.locator('#admin-navigation .sidebar-compose')).toHaveCount(0);
+  await page.getByTestId('admin-account-nav').click();
+  if (await page.getByTestId('admin-nav-toggle').isVisible()) await page.getByTestId('admin-nav-toggle').click();
+  await page.getByTestId('personal-nav-note').click();
+  await expect(page).toHaveURL(/\/account\/note$/);
   await waitForEditor(page);
   const tool = page.locator('[data-type="restricted-content"]');
   await expect(tool).toBeVisible({timeout:30000});
-  await page.evaluate(() => eval('vditor.setValue("Quick public topic\\n\\nselected-topic-secret")'));
+  await page.evaluate(() => eval('vditor.setValue("Quick public note\\n\\nselected-note-secret")'));
   await page.locator('[data-type="edit-mode"]').click();
   await page.locator('[data-mode="sv"]').click();
-  await page.locator('#topicContent textarea.vditor-sv').evaluate((el: HTMLTextAreaElement) => {
-    el.focus(); el.setSelectionRange(el.value.indexOf('selected-topic-secret'), el.value.length);
+  await page.locator('#noteContent textarea.vditor-sv').evaluate((el: HTMLTextAreaElement) => {
+    el.focus(); el.setSelectionRange(el.value.indexOf('selected-note-secret'), el.value.length);
   });
   await tool.click();
-  await expect(page.getByTestId('access-content')).toHaveValue(/selected-topic-secret/);
+  await expect(page.getByTestId('access-content')).toHaveValue(/selected-note-secret/);
   await page.getByTestId('access-level').selectOption('members');
-  await page.getByTestId('access-content').fill('topic-member-secret\n\n```access:editors\ntopic-editor-secret\n```\n\n```access:private\ntopic-private-secret\n```');
+  await page.getByTestId('access-content').fill('note-member-secret\n\n```access:editors\nnote-editor-secret\n```\n\n```access:private\nnote-private-secret\n```');
   await page.getByTestId('access-insert').click();
   expect(await page.evaluate(() => eval('vditor.getValue()'))).toContain('````access:members');
   page.once('dialog', dialog => dialog.accept());
-  await page.getByTestId('topic-publish-submit').click();
-  await expect(page.getByTestId('site-article')).toContainText('topic-private-secret');
+  await page.getByTestId('note-publish-submit').click();
+  await expect(page.getByTestId('site-article')).toContainText('note-private-secret');
   const slug = new URL(page.url()).pathname;
   const baseURL = new URL(page.url()).origin;
   for (const [role, email, password, visible] of [
@@ -905,12 +910,12 @@ test('quick Topic real Vditor protects fragments across roles and public surface
     const context = await browser.newContext({baseURL});
     const visitor = await context.newPage();
     if (email) await signIn(visitor, email, password);
-    for (const route of ['/', '/tags/Topic/', slug, '/feed/rss', '/feed/atom', '/feed/json']) {
+    for (const route of ['/', '/notes/', slug, '/feed/rss', '/feed/atom', '/feed/json']) {
       const response = await context.request.get(route);
       expect(response.status(), `${role} ${route}`).toBe(200);
       const body = await response.text();
-      expect(body, `${role} ${route}`).toContain('Quick public topic');
-      for (const [i, marker] of ['topic-member-secret','topic-editor-secret','topic-private-secret'].entries()) {
+      expect(body, `${role} ${route}`).toContain('Quick public note');
+      for (const [i, marker] of ['note-member-secret','note-editor-secret','note-private-secret'].entries()) {
         // Feeds are always public, even with a signed-in browser cookie.
         if (!route.startsWith('/feed') && i < visible) expect(body, `${role} ${route}`).toContain(marker);
         else expect(body, `${role} ${route}`).not.toContain(marker);
@@ -1222,13 +1227,13 @@ test('Unicode article URLs survive publishing, metadata, sign-in links and renam
   test.setTimeout(90000);
   await useRealEditor(page);
   await signIn(page);
-  await page.goto('/admin/publish', {waitUntil:'domcontentloaded'});
+  await page.goto('/account/publish', {waitUntil:'domcontentloaded'});
   await waitForEditor(page);
   const slug = `中文-${siteTheme} C#? % + &`;
   await page.getByTestId('publish-title').fill('Unicode URL round-trip');
   await page.getByTestId('publish-slug').fill(slug);
   await page.evaluate(() => eval('vditor.setValue("Unicode URL body")'));
-  const saved = page.waitForResponse(r => new URL(r.url()).pathname === '/admin/publish' && r.request().method() === 'POST');
+  const saved = page.waitForResponse(r => new URL(r.url()).pathname === '/account/publish' && r.request().method() === 'POST');
   const counted = page.waitForRequest(r => new URL(r.url()).pathname === '/api/count' && new URL(r.url()).searchParams.get('slug') === slug);
   await page.getByTestId('publish-submit').click();
   const saveResponse = await saved;
@@ -1256,7 +1261,7 @@ test('Unicode article URLs survive publishing, metadata, sign-in links and renam
   await signIn(page);
   const renamed = `改名-${siteTheme} C#? % + &`;
   const origin = new URL(page.url()).origin;
-  const published = await page.request.post('/admin/publish', {headers:{Origin:origin}, form:{
+  const published = await page.request.post('/account/publish', {headers:{Origin:origin}, form:{
     id:articleID, title:'Unicode URL round-trip', slug:renamed, content:'Unicode URL body', template:'1', visibility:'public',
   }});
   expect(published.status()).toBe(200);
@@ -1264,7 +1269,7 @@ test('Unicode article URLs survive publishing, metadata, sign-in links and renam
   expect(old.status()).toBe(301);
   expect(decodeURIComponent(new URL(old.headers().location!, origin).pathname)).toBe('/' + renamed);
   expect((await page.goto(old.headers().location!, {waitUntil:'domcontentloaded'}))!.status()).toBe(200);
-  const rejected = await page.request.post('/admin/publish', {headers:{Origin:origin}, form:{
+  const rejected = await page.request.post('/account/publish', {headers:{Origin:origin}, form:{
     id:articleID, title:'Unicode URL round-trip', slug:'POSTS', content:'Unicode URL body', template:'1', visibility:'public',
   }});
   expect(rejected.status()).toBe(400);
@@ -1420,7 +1425,7 @@ test('modern admin page layouts stay usable across desktop tablet and phone', as
   for (const width of [1440, 1024, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
     for (const route of ['/admin/', '/admin/articles', '/admin/comments', '/admin/media', '/admin/tags',
-      '/admin/publish', '/admin/topic', '/admin/users', '/admin/oidc/clients', '/admin/auth/providers', '/admin/audit', '/admin/settings']) {
+      '/account/publish', '/account/note', '/admin/users', '/admin/oidc/clients', '/admin/auth/providers', '/admin/audit', '/admin/settings']) {
       expect((await page.goto(route, { waitUntil: 'domcontentloaded' }))?.status(), route).toBe(200);
       await expect(page.locator('main h1')).toHaveCount(1);
       await expect(page.locator('#admin-current-page')).toHaveText(await page.locator('main h1').innerText());
@@ -1567,12 +1572,12 @@ test('modern admin navigation respects editor and reader roles', async ({ page }
   await expect(page).toHaveURL(/\/account\/articles$/);
   await expect(page.getByTestId('personal-navigation')).toBeVisible();
   await expect(page.getByTestId('admin-nav-identity-menu')).toHaveCount(0);
-  await page.locator('#admin-navigation a[href="/account/topic"]').click();
+  await page.locator('#admin-navigation a[href="/account/note"]').click();
   await waitForEditor(page);
   await page.evaluate(() => eval('vditor.setValue("Written from my personal workspace")'));
   page.once('dialog', dialog => dialog.accept());
   const publish = page.waitForResponse(response => new URL(response.url()).pathname === '/account/publish' && response.request().method() === 'POST');
-  await page.getByTestId('topic-publish-submit').click();
+  await page.getByTestId('note-publish-submit').click();
   expect((await publish).ok()).toBe(true);
   await expect(page.getByTestId('site-article')).toContainText('Written from my personal workspace');
   const edit = page.getByTestId('article-edit-link');
@@ -1591,14 +1596,14 @@ test('modern admin navigation respects editor and reader roles', async ({ page }
   await expect(row).toHaveCount(0);
   await page.locator('#admin-navigation a[href="/account/publish"]').click();
   await waitForEditor(page);
-  for (const path of ['/admin', '/admin/articles', '/admin/topic', '/admin/publish', '/admin/api/polls']) {
+  for (const path of ['/admin', '/admin/articles', '/admin/note', '/admin/publish', '/admin/api/polls']) {
     expect((await page.request.get(path)).status(), path).toBe(403);
   }
   await page.goto('/account');
   await page.getByTestId('account-logout').click();
   await signIn(page, readerEmail!, readerPassword!);
   expect((await page.goto('/admin/users'))?.status()).toBe(403);
-  await expect(page.getByTestId('admin-nav-publish')).toHaveCount(0);
+  await expect(page.locator('.sidebar-compose')).toHaveCount(0);
   await expect(page.getByTestId('admin-nav-identity-menu')).toHaveCount(0);
 });
 
@@ -1623,9 +1628,9 @@ test('modern admin comments resolve registered authors without a guest nickname 
   await signIn(page);
   await page.goto('/admin/comments');
   for (const [prefix, name, email] of [
-    ['Admin topic reply:', 'Browser Admin', adminEmail],
-    ['Editor topic reply:', 'Browser Editor', editorEmail],
-    ['Member topic reply:', 'Browser Reader', readerEmail],
+    ['Admin note reply:', 'Browser Admin', adminEmail],
+    ['Editor note reply:', 'Browser Editor', editorEmail],
+    ['Member note reply:', 'Browser Reader', readerEmail],
   ]) {
     // Every site theme runs against one database, so the cases of earlier
     // themes add newer comments: look further than the first page for the fixture.
@@ -1642,7 +1647,7 @@ test('modern admin comments resolve registered authors without a guest nickname 
 
 test('public metadata is canonical and private drafts cannot be indexed or cached', async ({ page }) => {
   await page.goto('/?utm_source=seo-check', { waitUntil: 'domcontentloaded' });
-  // Custom home HTML and Markdown topics can contain their own headings.
+  // Custom home HTML and Markdown notes can contain their own headings.
   // Check the site-owned page title, without imposing limits on user content.
   await expect(page.locator(siteTheme === 'folio' ? '.journal-masthead h1' : 'main > h1')).toHaveCount(1);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', /^https:\/\/[^/?]+\/$/);
@@ -2001,7 +2006,7 @@ test('restricted pages explain access and return each role to a reachable destin
   await page.getByTestId('account-logout').click();
 
   await signIn(page, readerEmail!, readerPassword!, /\/account/);
-  expect((await page.goto('/admin/publish', { waitUntil: 'domcontentloaded' }))?.status()).toBe(403);
+  expect((await page.goto('/account/publish', { waitUntil: 'domcontentloaded' }))?.status()).toBe(403);
   await expect(page.locator('body')).toContainText('403 Access denied');
   await expect(page.getByTestId('error-recovery-link')).toHaveAttribute('href', '/account');
   await page.getByTestId('error-recovery-link').click();
@@ -2304,7 +2309,7 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
   } else if (siteTheme === 'indie') {
     await expect(page.locator('#readers-title').getByTestId('reader-circle-more')).toHaveCount(1);
     await expect(page.locator('#main-content .section-more')).toHaveCount(0);
-    for (const [title, href] of [['#recent-articles-title', '/posts/'], ['#recent-notes-title', '/tags/Topic/']] as const) {
+    for (const [title, href] of [['#recent-articles-title', '/posts/'], ['#recent-notes-title', '/notes/']] as const) {
       const heading = page.locator(title);
       await expect(heading.locator(`a[href="${href}"]`)).toHaveCount(1);
     }
@@ -2321,7 +2326,7 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
     const intro = await page.getByTestId('home-top-content').boundingBox();
     const search = await page.locator('.home-search-section').boundingBox();
     expect(intro && search && search.y - intro.y - intro.height, 'search follows the introduction').toBeLessThan(70);
-    await expect(page.locator('.home-topics-section')).toHaveCSS('max-height', 'none');
+    await expect(page.locator('.home-notes-section')).toHaveCSS('max-height', 'none');
   }
   await expect(page.getByTestId('site-reader-circle-nav')).toHaveAttribute('href', '/readers/');
   await expect(page.getByTestId('site-manage-nav')).toHaveCount(0);
@@ -2387,7 +2392,7 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
   if (siteTheme === 'cactus') {
     const primary = page.locator('.home-primary');
     const secondary = page.locator('.home-secondary');
-    await expect(primary.getByTestId('topic-entry').first()).toBeVisible();
+    await expect(primary.getByTestId('note-entry').first()).toBeVisible();
     await expect(secondary.getByTestId('home-recent-comments')).toBeVisible();
     const primaryBox = (await primary.boundingBox())!;
     const secondaryBox = (await secondary.boundingBox())!;
@@ -2396,23 +2401,23 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
     expect(await firstReaderHomeComment.getByTestId('home-comment-link').evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeLessThanOrEqual(14);
   } else if (siteTheme === 'indie') {
     // Indie runs one column of sections: notes, then comments, at the same measure.
-    const topics = (await page.locator('.home-topics-section').boundingBox())!;
+    const notes = (await page.locator('.home-notes-section').boundingBox())!;
     const comments = (await page.getByTestId('home-recent-comments').boundingBox())!;
-    await expect(page.locator('.home-topics-section').getByTestId('topic-entry').first()).toBeVisible();
-    expect(comments.y, 'comments follow the notes').toBeGreaterThanOrEqual(topics.y + topics.height - 1);
-    expect(Math.abs(comments.x - topics.x)).toBeLessThan(2);
+    await expect(page.locator('.home-notes-section').getByTestId('note-entry').first()).toBeVisible();
+    expect(comments.y, 'comments follow the notes').toBeGreaterThanOrEqual(notes.y + notes.height - 1);
+    expect(Math.abs(comments.x - notes.x)).toBeLessThan(2);
     // Who replied comes first, then what they said, in reading size.
     const said = (await firstReaderHomeComment.getByTestId('home-comment-link').boundingBox())!;
     const byline = (await firstReaderHomeComment.locator('.response-byline').boundingBox())!;
     expect(said.y).toBeGreaterThanOrEqual(byline.y + byline.height - 1);
     expect(await firstReaderHomeComment.getByTestId('home-comment-link').evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(16);
   } else {
-    // Folio stacks its departments: topics, then letters, each the width of the page.
-    const topics = (await page.locator('.journal-community .home-topics-section').boundingBox())!;
+    // Folio stacks its departments: notes, then letters, each the width of the page.
+    const notes = (await page.locator('.journal-community .home-notes-section').boundingBox())!;
     const letters = (await page.getByTestId('home-recent-comments').boundingBox())!;
-    await expect(page.locator('.journal-community .home-topics-section').getByTestId('topic-entry').first()).toBeVisible();
-    expect(letters.y, 'letters follow the topics').toBeGreaterThanOrEqual(topics.y + topics.height - 1);
-    expect(Math.abs(letters.width - topics.width)).toBeLessThan(2);
+    await expect(page.locator('.journal-community .home-notes-section').getByTestId('note-entry').first()).toBeVisible();
+    expect(letters.y, 'letters follow the notes').toBeGreaterThanOrEqual(notes.y + notes.height - 1);
+    expect(Math.abs(letters.width - notes.width)).toBeLessThan(2);
     // A letter leads with what was said, set as running text rather than a caption.
     const quote = (await firstReaderHomeComment.getByTestId('home-comment-link').boundingBox())!;
     const byline = (await firstReaderHomeComment.locator('.home-comment-byline').boundingBox())!;
@@ -3392,7 +3397,7 @@ test('page width and start height contract stays consistent within each theme an
     await capture('home',width);
     const routes = [
       ['/posts/','posts','.posts-listing'], ['/books/','books','.posts-listing'],
-      ['/tags/','tags','.tag-cloud'], ['/tags/Topic/','topics','.posts-listing'],
+      ['/tags/','tags','.tag-cloud'], ['/notes/','notes','.posts-listing'],
       ['/search/?w=reading','search','.search-section'], ['/readers/','readers','#main-content'],
       ['/users/'+process.env.E2E_ADMIN_ID,'profile','#main-content'],
     ] as const;
@@ -3867,11 +3872,11 @@ test('comment previews are unnumbered without removing Markdown list numbers or 
   // Old asset URLs can stay in a returning visitor's cache for 30 days.
   // Poison those URLs so accidentally restoring one fails this regression.
   await page.route(/\/static\/site\/(cactus\/css\/main\.css\?v2026092706|folio\/css\/style\.css\?v2026092705)$/, route =>
-    route.fulfill({ contentType: 'text/css', body: '.home-comments-list, .topic-comments-preview { list-style: decimal !important; }' }));
+    route.fulfill({ contentType: 'text/css', body: '.home-comments-list, .note-comments-preview { list-style: decimal !important; }' }));
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/', { waitUntil: 'load' });
-    for (const selector of ['.home-comments-list', '.topic-comments-preview']) {
+    for (const selector of ['.home-comments-list', '.note-comments-preview']) {
       const list = page.locator(selector).first();
       await expect(list).toBeVisible();
       expect(await list.evaluate(node => node.tagName)).toBe('UL');
@@ -3888,40 +3893,40 @@ test('comment previews are unnumbered without removing Markdown list numbers or 
   }
 });
 
-test('topics keep compact comments inside the bubble and author metadata outside', async ({ page }) => {
+test('notes keep compact comments inside the bubble and author metadata outside', async ({ page }) => {
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const route of ['/', '/tags/Topic/']) {
+    for (const route of ['/', '/notes/']) {
       await page.goto(route, { waitUntil: 'domcontentloaded' });
-      const quiet = page.locator('[data-topic-slug="visual-topic"]');
-      const busy = page.locator('[data-topic-slug="visual-topic-discussion"]');
+      const quiet = page.locator('[data-note-slug="visual-note"]');
+      const busy = page.locator('[data-note-slug="visual-note-discussion"]');
       for (const entry of [quiet, busy]) {
         await expect(entry).toBeVisible();
-        if (siteTheme === 'cactus') await expect(entry.getByTestId('topic-bubble')).toHaveCSS('border-style', 'dashed');
-        await expect(entry.getByTestId('topic-content').getByTestId('article-author-link')).toHaveCount(0);
+        if (siteTheme === 'cactus') await expect(entry.getByTestId('note-bubble')).toHaveCSS('border-style', 'dashed');
+        await expect(entry.getByTestId('note-content').getByTestId('article-author-link')).toHaveCount(0);
         // Read both boxes in one step: web fonts arriving between two separate reads move the page under the first one.
         const [contentBottom, bylineTop] = await entry.evaluate(node => [
-          node.querySelector('[data-testid="topic-bubble"]')!.getBoundingClientRect().bottom,
-          node.querySelector('[data-testid="topic-byline"]')!.getBoundingClientRect().top]);
+          node.querySelector('[data-testid="note-bubble"]')!.getBoundingClientRect().bottom,
+          node.querySelector('[data-testid="note-byline"]')!.getBoundingClientRect().top]);
         expect(bylineTop, 'author row belongs outside and below the content bubble').toBeGreaterThanOrEqual(contentBottom);
         await expect(entry.getByTestId('article-author-link')).toHaveAttribute('href', /^\/users\//);
-        await expect(entry.getByTestId('topic-reply-link')).toBeVisible();
+        await expect(entry.getByTestId('note-reply-link')).toBeVisible();
       }
-      await expect(quiet.getByTestId('topic-comments')).toHaveCount(0);
-      await expect(busy.getByTestId('topic-comment')).toHaveCount(4);
+      await expect(quiet.getByTestId('note-comments')).toHaveCount(0);
+      await expect(busy.getByTestId('note-comment')).toHaveCount(4);
       // Registered readers carry no role label; authors, administrators and guests do.
       for (const role of ['admin', 'editor', 'guest']) await expect(busy.locator('.role-' + role)).toHaveCount(1);
       await expect(busy.locator('.role-user')).toHaveCount(0);
-      await expect(busy).not.toContainText('topic-spam-must-not-render');
+      await expect(busy).not.toContainText('note-spam-must-not-render');
       await expect(busy.getByTestId('comment-author-link')).toHaveCount(3);
-      const preview = (await busy.getByTestId('topic-comments').boundingBox())!;
-      const bubble = (await busy.getByTestId('topic-bubble').boundingBox())!;
-      await expect(busy.getByTestId('topic-bubble').getByTestId('topic-comments')).toHaveCount(1);
+      const preview = (await busy.getByTestId('note-comments').boundingBox())!;
+      const bubble = (await busy.getByTestId('note-bubble').boundingBox())!;
+      await expect(busy.getByTestId('note-bubble').getByTestId('note-comments')).toHaveCount(1);
       expect(preview.y).toBeGreaterThan(bubble.y);
       expect(preview.y + preview.height).toBeLessThan(bubble.y + bubble.height);
       expect(preview.height, 'four comment previews remain compact at every width').toBeLessThan(130);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      const link = busy.getByTestId('topic-comment-link').first();
+      const link = busy.getByTestId('note-comment-link').first();
       const target = await link.getAttribute('href');
       const badgeColors = await busy.locator('.comment-role').evaluateAll(badges => badges.map(badge => ({
         role: Array.from(badge.classList).find(name => name.startsWith('role-'))!,
@@ -4124,7 +4129,7 @@ test('public profiles show only public activity and comments distinguish every i
 test('admin navigation, authoring, identity, users, and OIDC controls share selectors', async ({ page }) => {
   test.skip(!adminEmail || !adminPassword, 'Set isolated E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD.');
   await signIn(page);
-  await page.goto('/admin/publish', { waitUntil: 'domcontentloaded' });
+  await page.goto('/account/publish', { waitUntil: 'domcontentloaded' });
   for (const id of ['publish-title', 'publish-slug', 'publish-tags', 'publish-template',
     'publish-content', 'publish-visibility', 'publish-submit']) {
     await expect(page.getByTestId(id)).toBeVisible();
@@ -4146,7 +4151,7 @@ test('admin navigation, authoring, identity, users, and OIDC controls share sele
   await expect(page.locator(`link[href*="/static/admin/${adminTheme}/"]`).first()).toHaveCount(1);
 });
 
-test('publish button creates an article from the default admin workspace', async ({ page }) => {
+test('an administrator publishes from their personal workspace', async ({ page }) => {
   test.skip(!adminEmail || !adminPassword, 'Set isolated E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD.');
   await signIn(page);
   // Exercise the real publish request even when the editor has no poll toolbar.
@@ -4167,15 +4172,15 @@ test('publish button creates an article from the default admin workspace', async
       setTheme() {}
     };` })
   );
-  await page.goto('/admin/publish', { waitUntil: 'domcontentloaded' });
+  await page.goto('/account/publish', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('publish-content')).toHaveAttribute('data-editor-ready', 'true');
   const slug = `e2e-ui-${Date.now()}`;
   await page.getByTestId('publish-title').fill('Browser UI post');
   await page.getByTestId('publish-slug').fill(slug);
   await page.evaluate(() => (window as any).__testEditor.setValue('Published using the real button'));
-  await expect(page.locator('[data-type="topic-poll"]')).toHaveCount(0);
+  await expect(page.locator('[data-type="note-poll"]')).toHaveCount(0);
   const [published] = await Promise.all([
-    page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/admin/publish'),
+    page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/account/publish'),
     page.getByTestId('publish-submit').click(),
   ]);
   expect(published.status()).toBe(200);
@@ -4185,7 +4190,7 @@ test('publish button creates an article from the default admin workspace', async
     // finish instead of racing it with a second page.goto().
     await expect(page).toHaveURL(new RegExp(`/${slug}$`));
   } else {
-    await expect(page).toHaveURL(/\/admin\/publish\?id=/);
+    await expect(page).toHaveURL(/\/account\/publish\?id=/);
     await page.goto('/' + slug, { waitUntil: 'domcontentloaded' });
   }
   await expect(page.getByTestId('site-article')).toContainText('Browser UI post');
@@ -4852,8 +4857,8 @@ test('Indie fact lines never start a wrapped row with a separator', async ({ pag
     await page.goto(route, { waitUntil: 'domcontentloaded' });
     await page.evaluate(() => document.fonts.ready);
     const report = await page.locator('.entry-meta').evaluateAll(lines => lines.flatMap(line => {
-      const items = Array.from(line.querySelectorAll(':scope > *, :scope > .topic-inline-actions > *'))
-        .filter(item => !item.classList.contains('topic-inline-actions') && item.getClientRects().length > 0);
+      const items = Array.from(line.querySelectorAll(':scope > *, :scope > .note-inline-actions > *'))
+        .filter(item => !item.classList.contains('note-inline-actions') && item.getClientRects().length > 0);
       // Rows come from page coordinates taken before any scrolling below.
       const tops = items.map(item => item.getBoundingClientRect().top + window.scrollY);
       let previousTop = -Infinity;
@@ -5086,18 +5091,18 @@ test('Cactus tags stay readable as a compact wrapping cluster', async ({ page },
       expect(boxes[1]!.y, 'short tags share a line instead of becoming full-width index rows').toBe(boxes[0]!.y);
       expect(boxes[0]!.width, 'tag hit area follows its text').toBeLessThan(150);
       expect((await page.locator('#tags').boundingBox())!.height, 'four tags remain a compact cluster').toBeLessThan(110);
-      const topic = entries.filter({hasText:'Topic'});
-      await expect(topic).toHaveCount(1);
-      await topic.focus();
-      await expect(topic).toBeFocused();
+      const note = entries.filter({hasText:'Note'});
+      await expect(note).toHaveCount(1);
+      await note.focus();
+      await expect(note).toBeFocused();
       await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(/\/tags\/Topic\/$/);
+      await expect(page).toHaveURL(/\/notes\/$/);
       await expect(page.locator('#main-content h1')).toBeVisible();
-      await expect(page.locator('#main-content h1')).toContainText('Topic');
-      // Earlier editor tests add topics to the shared database; verify the
+      await expect(page.locator('#main-content h1')).toContainText('Note');
+      // Earlier editor tests add notes to the shared database; verify the
       // seeded entries explicitly instead of assuming an unchanged total.
-      for (const slug of ['visual-topic', 'visual-topic-discussion']) {
-        await expect(page.locator(`[data-testid="topic-entry"][data-topic-slug="${slug}"]`)).toBeVisible();
+      for (const slug of ['visual-note', 'visual-note-discussion']) {
+        await expect(page.locator(`[data-testid="note-entry"][data-note-slug="${slug}"]`)).toBeVisible();
       }
       await page.locator('#main-content a[href="/tags/"]').click();
       await expect(page).toHaveURL(/\/tags\/$/);
@@ -5187,33 +5192,33 @@ test('theme surfaces keep their own material: Cactus rules and Folio columns, ne
       top: style.borderTopWidth, right: style.borderRightWidth };
   });
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/tags/Topic/');
-  const topic = await flat('[data-testid="topic-bubble"]');
-  expect(topic.background).toBe('rgba(0, 0, 0, 0)');
-  expect(topic.shadow).toBe('none');
+  await page.goto('/notes/');
+  const note = await flat('[data-testid="note-bubble"]');
+  expect(note.background).toBe('rgba(0, 0, 0, 0)');
+  expect(note.shadow).toBe('none');
   if (siteTheme === 'cactus') {
-    const bubble = page.getByTestId('topic-bubble').first();
+    const bubble = page.getByTestId('note-bubble').first();
     await expect(bubble).toHaveCSS('border', '1px dashed rgb(102, 102, 102)');
     await expect(bubble).toHaveCSS('border-radius', '14.4px');
     await expect(bubble).toHaveCSS('padding', '8px');
   } else {
-    expect(topic.radius).toBe('0px');
-    expect(topic.right).toBe('0px');
+    expect(note.radius).toBe('0px');
+    expect(note.right).toBe('0px');
   }
   if (siteTheme === 'indie') {
     // A note is set as plain writing in the site's one serif, without a rule or quotation mark.
-    await expect(page.locator('[data-testid="topic-bubble"]').first()).toHaveCSS('border-left-width', '0px');
-    expect(await page.locator('[data-testid="topic-bubble"]').first().evaluate(node => getComputedStyle(node, '::before').content)).toBe('none');
-    await expect(page.getByTestId('topic-content').first()).toHaveCSS('font-family', /Newsreader/);
+    await expect(page.locator('[data-testid="note-bubble"]').first()).toHaveCSS('border-left-width', '0px');
+    expect(await page.locator('[data-testid="note-bubble"]').first().evaluate(node => getComputedStyle(node, '::before').content)).toBe('none');
+    await expect(page.getByTestId('note-content').first()).toHaveCSS('font-family', /Newsreader/);
   } else if (siteTheme === 'folio') {
-    expect(await page.locator('[data-testid="topic-bubble"]').first().evaluate(node => getComputedStyle(node, '::before').content)).toBe('"\u201C"');
-    await expect(page.getByTestId('topic-content').first()).toHaveCSS('font-family', /Cormorant|serif/i);
+    expect(await page.locator('[data-testid="note-bubble"]').first().evaluate(node => getComputedStyle(node, '::before').content)).toBe('"\u201C"');
+    await expect(page.getByTestId('note-content').first()).toHaveCSS('font-family', /Cormorant|serif/i);
   }
 
   // The comment form is for members only: guest commenting was removed.
   // The editor: an earlier case changes the reader's password.
   await signIn(page, editorEmail!, readerPassword!);
-  await page.goto('/visual-topic-discussion#comments');
+  await page.goto('/visual-note-discussion#comments');
   if (siteTheme === 'folio') {
     // Correspondence is ruled, with the letter aligned under its signature.
     const comment = await flat('[data-testid="comment-entry"]');
@@ -5265,7 +5270,7 @@ test('theme surfaces keep their own material: Cactus rules and Folio columns, ne
   // were identical in both themes and glared on dark palettes.
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
-    await page.goto('/visual-topic-discussion#comments');
+    await page.goto('/visual-note-discussion#comments');
     const badges = await page.getByTestId('comment-role').evaluateAll(nodes => nodes.map(node => {
       // color-mix() computes to color(srgb …); paint it to read plain 8-bit channels.
       const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
@@ -5489,7 +5494,7 @@ test('short pages end at the viewport, with readable links and findable fields i
     // The comment field is for members only: guest commenting was removed.
     // The editor: an earlier case changes the reader's password.
     await signIn(page, editorEmail!, readerPassword!);
-    await page.goto('/visual-topic-discussion#comments');
+    await page.goto('/visual-note-discussion#comments');
     expect(await paintedContrast(page, '#reply .comment-editor', 'borderTopColor'), `comment field edge ${colorScheme}`).toBeGreaterThanOrEqual(3);
     await page.context().clearCookies();
   }
@@ -5499,7 +5504,7 @@ test('short pages end at the viewport, with readable links and findable fields i
 test('interface text stays legible and keeps to the faces of its theme', async ({ page }) => {
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const route of ['/', '/readers/', '/visual-topic-discussion', '/tags/', '/login']) {
+    for (const route of ['/', '/readers/', '/visual-note-discussion', '/tags/', '/login']) {
       await page.goto(route);
       await page.evaluate(async () => { await document.fonts.ready; });
       const small = await page.evaluate(() => {
@@ -5528,7 +5533,7 @@ test('interface text stays legible and keeps to the faces of its theme', async (
     // Reply notifications must remain readable after the first keystroke.
     // The editor: an earlier case changes the reader's password.
     await signIn(page, editorEmail!, readerPassword!);
-    await page.goto('/visual-topic-discussion#comments');
+    await page.goto('/visual-note-discussion#comments');
     await expect(page.locator('#reply .comment-form-hint')).toBeVisible();
     expect((await page.getByTestId('comment-content').getAttribute('placeholder'))!.length).toBeLessThan(40);
     await expect(page.getByTestId('comment-content')).toHaveAttribute('placeholder', /Markdown/);
@@ -5537,7 +5542,7 @@ test('interface text stays legible and keeps to the faces of its theme', async (
   } else {
     // The editor: an earlier case changes the reader's password.
     await signIn(page, editorEmail!, readerPassword!);
-    await page.goto('/visual-topic-discussion#comments');
+    await page.goto('/visual-note-discussion#comments');
     await expect(page.getByTestId('comment-content')).toHaveAttribute('placeholder', /Markdown/);
     await expect(page.getByTestId('comment-content')).toHaveAttribute('aria-describedby', 'comment-reply-hint comment_content_error');
     await page.context().clearCookies();
@@ -5591,23 +5596,24 @@ test('admin comment actions fit a laptop screen and the phone editor is not spli
   // Author and date read on one line each.
   await page.goto('/admin/articles', { waitUntil: 'domcontentloaded' });
   for (const column of [3, 6]) await expect(page.locator(`.article-table tbody tr td:nth-child(${column})`).first()).toHaveCSS('white-space', 'nowrap');
-  // Both publishing actions live in the navigation, including on phones.
+  // Only the personal workspace offers publishing, including on phones.
   await page.goto('/admin/', { waitUntil: 'domcontentloaded' });
-  const publish = page.getByTestId('admin-nav-publish');
-  const topic = page.getByTestId('admin-nav-topic');
-  await expect(publish).toBeVisible();
-  await expect(topic).toBeVisible();
-  await expect(page.locator('.admin-container a[href="/admin/publish"]')).toHaveCount(0);
+  await expect(page.locator('.sidebar-compose')).toHaveCount(0);
   await expect(page.locator('.stat-note').first()).toHaveText(/: \d+$/);
+  await page.getByTestId('admin-account-nav').click();
+  const publish = page.getByTestId('personal-nav-publish');
+  const note = page.getByTestId('personal-nav-note');
+  await expect(publish).toBeVisible();
+  await expect(note).toBeVisible();
   // Split view on a phone left a 157px editor beside a 134px preview.
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/admin/', { waitUntil: 'domcontentloaded' });
+  await page.goto('/account', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('admin-nav-toggle').click();
-  await expect(topic).toBeVisible();
-  await expect(topic).toHaveAttribute('href', '/admin/topic');
+  await expect(note).toBeVisible();
+  await expect(note).toHaveAttribute('href', '/account/note');
   await useRealEditor(page);
   await publish.click();
-  await expect(page).toHaveURL(/\/admin\/publish$/);
+  await expect(page).toHaveURL(/\/account\/publish$/);
   await waitForEditor(page);
   const source = page.locator('#editSection .vditor-sv');
   await expect(source).toBeVisible({ timeout: 20000 });
@@ -5864,7 +5870,7 @@ test('inner pages, the end of an article and search keep the manner of each them
     await expect(page.getByTestId('article-neighbors')).toHaveCount(0);
     await expect(page.getByTestId('book-navigation')).toBeVisible();
     // A portrait that has not loaded leaves a tinted square, not a hole.
-    await page.goto('/visual-topic-discussion');
+    await page.goto('/visual-note-discussion');
     await expect(page.locator('#reply-list .gravatar img').first()).toHaveCSS('background-color', /^(?!rgba\(0, 0, 0, 0\))/);
   } else if (siteTheme === 'indie') {
     // Page titles start at the edge of the writing, like the sections of the front page.
@@ -5912,7 +5918,7 @@ test('inner pages, the end of an article and search keep the manner of each them
     await page.goto('/visual-chapter');
     await expect(page.getByTestId('article-neighbors')).toHaveCount(0);
     await expect(page.getByTestId('book-navigation')).toBeVisible();
-    await page.goto('/visual-topic-discussion');
+    await page.goto('/visual-note-discussion');
     await expect(page.locator('#reply-list .gravatar img').first()).toHaveCSS('background-color', /^(?!rgba\(0, 0, 0, 0\))/);
   } else {
     // Section fronts open like the nameplate: centred, with the description as a deck.
@@ -6050,7 +6056,7 @@ test('the front page presents the newest piece in the theme layout', async ({ pa
     expect(heading.y - (header.y + header.height), 'no gap is left for a missing introduction').toBeLessThan(80);
     // Every entry credits its author first in the line of facts, beside the
     // date: a credit on a line of its own made each entry a line longer.
-    const credits = await entries.evaluateAll(items => items.filter(item => !item.querySelector('[data-testid="topic-entry"]')).map(item => {
+    const credits = await entries.evaluateAll(items => items.filter(item => !item.querySelector('[data-testid="note-entry"]')).map(item => {
       const meta = item.querySelector('.entry-meta');
       const author = meta?.firstElementChild;
       const link = author?.querySelector('[data-testid="article-author-link"]');
@@ -6139,7 +6145,7 @@ test('a pictured piece keeps its image in the article and follows the theme layo
   const stamp = Date.now();
   // Two pictured pieces: the newer becomes the lead, the older the first story below it.
   for (const [slug, title] of [[`pictured-older-${stamp}`, 'A pictured story'], [`pictured-newer-${stamp}`, 'A second pictured story']] as const) {
-    const response = await page.request.post('/admin/publish', { maxRedirects: 0, headers: { Origin: origin },
+    const response = await page.request.post('/account/publish', { maxRedirects: 0, headers: { Origin: origin },
       form: { title, slug, content: `The opening line of ${title}.\n\n![A desk](/logo.png)\n\nMore of the story follows here.`, template: '1', visibility: 'public' } });
     expect(response.status(), slug).toBeLessThan(400);
   }
@@ -6267,7 +6273,7 @@ test('Folio sets a piece in two scripts as one line and keeps its furniture out 
   expect(await opening.evaluate(node => getComputedStyle(node, '::first-letter').cssFloat)).toBe('none');
 
   // "Comments" outranks "Leave a comment"; with no comment yet only the form's heading shows.
-  await page.goto('/visual-topic-discussion');
+  await page.goto('/visual-note-discussion');
   const [comments, compose] = [page.locator('.comments-heading'), page.locator('.comment-form h3')];
   expect(await page.getByTestId('comment-entry').count()).toBeGreaterThan(0);
   const [commentsSize, composeSize] = [await comments.evaluate(node => parseFloat(getComputedStyle(node).fontSize)), await compose.evaluate(node => parseFloat(getComputedStyle(node).fontSize))];
@@ -6325,8 +6331,8 @@ test('a note published without a title formats only an automatically generated t
   // Quick publishing leaves both fields blank. A numeric slug supplied
   // by the author is a literal fallback title even when it looks like a date.
   for (const slug of ['', '20000229123456']) {
-    const response = await page.request.post('/admin/publish', { maxRedirects: 0, headers: { Origin: origin },
-      form: { title: '', slug, content: 'A short thought, set down between two tasks.', template: '1', visibility: 'public', tags: 'Topic' } });
+    const response = await page.request.post('/account/publish', { maxRedirects: 0, headers: { Origin: origin },
+      form: { title: '', slug, content: 'A short thought, set down between two tasks.', template: '1', visibility: 'public', object_type:'Note' } });
     expect(response.status()).toBe(200);
     const { ID, Slug, Title } = await response.json();
     expect(ID).toBeTruthy();
@@ -6334,7 +6340,7 @@ test('a note published without a title formats only an automatically generated t
       expect(Slug).toMatch(/^\d{14}$/);
       expect(Title).toBe(Slug);
       await page.goto('/' + Slug);
-      await expect(page.getByTestId('article-edit-link')).toHaveAttribute('href', '/admin/publish?id=' + ID);
+      await expect(page.getByTestId('article-edit-link')).toHaveAttribute('href', '/account/publish?id=' + ID);
       const heading = page.locator('#main-content h1').first();
       await expect(heading).toBeVisible();
       if (slug) {
@@ -6465,6 +6471,10 @@ test('members follow other sites, reply, like and boost from the reading page', 
   for (const [index, [text, depth]] of expected.entries()) {
     await expect(entries.nth(index)).toContainText(text);
     await expect(entries.nth(index)).toHaveAttribute('data-depth', depth);
+  }
+  for (const action of ['discussion-like', 'discussion-boost']) {
+    await expect(entries.nth(2).getByTestId(action)).toHaveCount(0);
+    await expect(entries.nth(3).getByTestId(action)).toBeVisible();
   }
   const indent = async (index: number) => entries.nth(index).evaluate(node => node.getBoundingClientRect().left);
   expect(await indent(1), 'an answer is indented under what it answers').toBeGreaterThan(await indent(0));

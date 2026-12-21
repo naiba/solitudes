@@ -44,7 +44,7 @@ func TestBrowserInstanceEmoji(t *testing.T) {
 	// Each browser actually posts a comment. Earlier submissions must not
 	// satisfy assertions or change pagination in a later browser.
 	sites := []string{"indie", "folio", "cactus"}
-	posts := []model.Article{{Slug: "first-day", RawTags: "Topic", TemplateID: solitudes.ArticleTemplateID}}
+	posts := []model.Article{{Slug: "first-day", ObjectType: "Note", TemplateID: solitudes.ArticleTemplateID}}
 	for _, site := range sites {
 		for _, profile := range []string{"desktop-light", "desktop-dark", "mobile-light", "mobile-dark"} {
 			suffix := "-" + site + "-" + profile

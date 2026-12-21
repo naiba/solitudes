@@ -32,7 +32,7 @@ func (roleLabelQueries) Comments(_ string, _ int) []*model.Comment {
 }
 
 // A reply from the fediverse is labelled as one wherever comments are
-// listed. The home page and the topic previews offered only "admin",
+// listed. The home page and the note previews offered only "admin",
 // "editor" or "guest", so fediverse replies read as guests.
 func TestCommentListsLabelFediverseReplies(t *testing.T) {
 	t.Chdir("..")
@@ -81,9 +81,9 @@ func TestCommentListsLabelFediverseReplies(t *testing.T) {
 			}
 			home := render("site/index", viewData{"Tr": tr, "tr": tr, "Conf": conf, "Theme": viewData{}, "Path": "/", "Data": viewData{}, "Queries": roleLabelQueries{}})
 			check("home", home.Find(`[data-testid="home-recent-comment"]`))
-			topic := &model.Article{ID: "topic", Slug: "topic", Content: "A note", RawTags: "Topic"}
-			list := render("site/article_list_entry", viewData{"article": topic, "tr": tr, "Conf": conf, "Queries": roleLabelQueries{}})
-			check("topic preview", list.Find(`[data-testid="topic-comment"]`))
+			note := &model.Article{ID: "note", Slug: "note", Content: "A note", ObjectType: "Note"}
+			list := render("site/article_list_entry", viewData{"article": note, "tr": tr, "Conf": conf, "Queries": roleLabelQueries{}})
+			check("note preview", list.Find(`[data-testid="note-comment"]`))
 		})
 	}
 }

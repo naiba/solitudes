@@ -83,9 +83,6 @@ func retag(name, rename string) error {
 		editedAt := time.Now().Truncate(time.Microsecond)
 		for i := range articles {
 			article := articles[i]
-			if name == topicTag && (article.TopicPoll != nil || article.Quote != "") {
-				return newHTTPError(409, "polls and quotes must keep their Topic tag")
-			}
 			ids = append(ids, article.ID)
 			state, err := articleState(&article, false)
 			if err != nil {
@@ -104,7 +101,7 @@ func retag(name, rename string) error {
 					tags = append(tags, rename)
 				}
 			}
-			// IsTopic parses RawTags even for a change prepared in memory.
+
 			article.RawTags = strings.Join(tags, ",")
 			article.Tags = tags
 			article.UpdatedAt = editedAt
@@ -115,18 +112,13 @@ func retag(name, rename string) error {
 			}
 			work.deliver(update)
 		}
-		return saveAndSend(work, func(tx *gorm.DB) error {
+		if err := saveAndSend(work, func(tx *gorm.DB) error {
 			tags := gorm.Expr("array_remove(tags, ?)", name)
 			if rename != "" {
 				tags = gorm.Expr(`CASE WHEN ? = ANY(tags) THEN array_remove(tags, ?)
 					ELSE array_replace(tags, ?, ?) END`, rename, name, name, rename)
 			}
 			changes := map[string]any{"tags": tags, "updated_at": editedAt}
-			// A bulk edit bypasses the publisher. Clear the date display
-			// with the Topic tag, even if the tag is added back later.
-			if name == topicTag {
-				changes["generated_note_title"] = false
-			}
 			if err := tx.Model(&model.Article{}).Where("id IN ?", ids).UpdateColumns(changes).Error; err != nil {
 				return err
 			}
@@ -138,7 +130,24 @@ func retag(name, rename string) error {
 				return errChangedMeanwhile
 			}
 			return nil
-		})
+		}); err != nil {
+			return err
+		}
+		// Retagging bypasses article saves. Re-read committed rows so a
+		// concurrent edit cannot be replaced with the pre-rename snapshot.
+		if solitudes.System.Search == nil || len(ids) == 0 {
+			return nil
+		}
+		var current []model.Article
+		return solitudes.System.DB.Where("id IN ?", ids).FindInBatches(&current, 200, func(*gorm.DB, int) error {
+			batch := solitudes.System.Search.NewBatch()
+			for i := range current {
+				if err := batch.Index(current[i].GetIndexID(), solitudes.CurrentSearchDocument(&current[i])); err != nil {
+					return err
+				}
+			}
+			return solitudes.System.Search.Batch(batch)
+		}).Error
 	})
 }
 

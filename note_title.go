@@ -25,7 +25,7 @@ func migrateNoteTitles(db *gorm.DB) error {
 			CreatedAt time.Time
 		}
 		return tx.Table("articles").Select("id, title, created_at").
-			Where("template_id = ? AND 'Topic' = ANY(tags) AND title = slug AND length(title) IN (12,14)", ArticleTemplateID).
+			Where("template_id = ? AND object_type IN ('Note','Question') AND title = slug AND length(title) IN (12,14)", ArticleTemplateID).
 			FindInBatches(&notes, 500, func(batch *gorm.DB, _ int) error {
 				var ids []string
 				for _, note := range notes {

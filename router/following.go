@@ -85,6 +85,7 @@ type remoteAttachmentView struct {
 
 // remotePostView is a followed post ready for a template.
 type remotePostView struct {
+	localQuote  bool
 	QuoteMode   string
 	Poll        *remotePoll
 	DisplayName template.HTML
@@ -101,6 +102,25 @@ type remotePostView struct {
 	Liked       bool
 	Boosted     bool
 	Replies     int64
+	StaleCounts bool
+}
+
+// Only locally constructed quote cards have trusted relative paths.
+func (v *remotePostView) QuoteURL() string {
+	if v.localQuote {
+		return v.Post.URL
+	}
+	if v.Post.URL != "" {
+		return externalLink(v.Post.URL)
+	}
+	return externalLink(v.Post.ObjectID)
+}
+
+func (v *remotePostView) QuoteAuthorURL() string {
+	if v.localQuote {
+		return v.Post.AuthorURL
+	}
+	return externalLink(v.Post.AuthorURL)
 }
 
 // remoteContentHTML shows sanitized remote HTML: images through the image
@@ -115,6 +135,7 @@ func newRemotePostView(post model.RemotePost) remotePostView {
 		post.Content, post.Summary, post.Attachments, post.Poll, post.Emojis, post.AuthorEmojis = "", "", "", "", "", ""
 	}
 	view := remotePostView{Post: post, HTML: remoteContentHTML(post.Content), Text: usercontent.RemoteText(post.Content)}
+	view.StaleCounts = staleCounts(&post, time.Now())
 	view.DisplayName = emojiText(post.AuthorName, post.AuthorEmojis)
 	view.HTML = emojiHTML(view.HTML, post.Emojis)
 	view.Poll = decodePoll(post.Poll)
@@ -169,6 +190,15 @@ func renderFollowingPage(writer http.ResponseWriter, httpRequest *http.Request, 
 	withReplyDraft(httpRequest, data)
 	if federated, _ := data["federated"].(bool); federated {
 		data["private_unread"] = privateUnreadExcept(account, receipts.messages)
+		if data["tab"] != "library" {
+			notices, err := readerNotifications(solitudes.System.DB.WithContext(httpRequest.Context()), account)
+			if err != nil {
+				// A badge must not prevent reading a post or recovering a draft.
+				log.Printf("unread notifications unavailable: %v", err)
+			} else {
+				data["unread"] = unreadNotifications(account, notices)
+			}
+		}
 	}
 	data["noindex"] = true
 	writer.Header().Set("Cache-Control", "private, no-store")
@@ -343,23 +373,30 @@ func loadTimeline(db *gorm.DB, accountID, sourceID string, page int, groups ...s
 	return views, total, setQuoteModes(db, accountID, views)
 }
 
-// replyCounts counts this site's visible replies to each post.
+// Every timeline row opens its root discussion. Count that same visible
+// thread, including nested replies, but count a mirrored inbox answer once.
+// The display window only limits bodies. It must not cap the total.
 func replyCounts(db *gorm.DB, accountID string, postIDs []string) (map[string]int64, error) {
 	counts := map[string]int64{}
 	if len(postIDs) == 0 {
 		return counts, nil
 	}
 	var rows []struct {
-		RemotePostID string
-		Count        int64
+		ID    string
+		Total int64
 	}
-	if err := db.Model(&model.Comment{}).Select("remote_post_id, count(*) AS count").
-		Where("remote_post_id IN ? AND reply_to IS NULL AND account_id IS NOT NULL AND is_spam = false", postIDs).Where(privateCommentCondition(""), accountID).
-		Group("remote_post_id").Scan(&rows).Error; err != nil {
+	query := `WITH requested AS (SELECT id,coalesce(thread_root_id,id) AS root FROM remote_posts WHERE id IN ?),
+ totals AS (SELECT roots.root,n.total FROM (SELECT DISTINCT root FROM requested) roots CROSS JOIN LATERAL (
+ ` + visibleDiscussionRows("roots.root") + `
+ SELECT (SELECT count(*) FROM comments WHERE id IN (SELECT id FROM visible) AND (account_id IS NOT NULL OR remote_id IS NOT NULL))
+ + (SELECT count(*) FROM allowed p WHERE p.visibility NOT IN ('public','unlisted') OR NOT EXISTS (
+ SELECT 1 FROM comments c JOIN remote_posts parent ON parent.id=c.remote_post_id WHERE c.remote_id=p.object_id AND c.remote_author_url=p.author_id AND NOT c.private AND coalesce(parent.thread_root_id,parent.id)=roots.root)) AS total
+ ) n) SELECT requested.id,totals.total FROM requested JOIN totals USING(root)`
+	if err := db.Raw(query, postIDs, accountID, accountID, accountID).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
-		counts[row.RemotePostID] = row.Count
+		counts[row.ID] = row.Total
 	}
 	return counts, nil
 }
@@ -1177,6 +1214,11 @@ func followedPostPage(writer http.ResponseWriter, httpRequest *http.Request) err
 	if err != nil {
 		return err
 	}
+	totals, err := replyCounts(db, account.ID, []string{post.ID})
+	if err != nil {
+		return err
+	}
+	view.Replies = totals[post.ID]
 	data["post"], data["discussion"] = view, discussion
 	data["discussion_pending"] = requestThreadFetch(db, post)
 	seen := []string{post.ID}
@@ -1472,6 +1514,14 @@ func reactToFollowedPost(writer http.ResponseWriter, httpRequest *http.Request) 
 	if post.Kind != model.FollowKindFediverse || post.AuthorID == "" || post.DeletedAt != nil {
 		return newHTTPError(http.StatusBadRequest, "only fediverse posts can be liked or boosted")
 	}
+	parent := post
+	commentID := formValue(httpRequest, "comment_id")
+	if httpRequest.PostForm.Has("comment_id") {
+		post, err = answerReactionTarget(db, account, parent, commentID, false)
+		if err != nil {
+			return err
+		}
+	}
 	// A boost would show a private post to the member's followers.
 	if kind == model.ReactionAnnounce && post.IsPrivate() && formValue(httpRequest, "undo") != "1" {
 		return newHTTPError(http.StatusBadRequest, errPrivateBoost.Error())
@@ -1479,7 +1529,10 @@ func reactToFollowedPost(writer http.ResponseWriter, httpRequest *http.Request) 
 	var existing model.RemoteReaction
 	// A read that fails is an error: taken for "not liked", an undo did
 	// nothing and the page said it was done.
-	err = db.Take(&existing, "account_id = ? AND post_id = ? AND kind = ?", account.ID, post.ID, kind).Error
+	err = gorm.ErrRecordNotFound
+	if post.ID != "" {
+		err = db.Take(&existing, "account_id = ? AND post_id = ? AND kind = ?", account.ID, post.ID, kind).Error
+	}
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
@@ -1498,11 +1551,25 @@ func reactToFollowedPost(writer http.ResponseWriter, httpRequest *http.Request) 
 			// maybe made again), its Undo was sent twice and withdrew the
 			// new Like still queued (see prepareDelivery).
 			if err := saveAndSend(work, func(tx *gorm.DB) error {
+				var identity *model.RemotePost
+				if post.ThreadRootID != nil && !readablePost(post) {
+					var err error
+					identity, err = lockAnswerIdentity(tx, post.AuthorID, post.ObjectID)
+					if err != nil {
+						return err
+					}
+				}
 				result := tx.Delete(&existing)
-				if result.Error == nil && result.RowsAffected == 0 {
+				if result.Error != nil {
+					return result.Error
+				}
+				if result.RowsAffected == 0 {
 					return errAlreadyDone
 				}
-				return result.Error
+				if identity != nil && identity.ID == post.ID {
+					return tx.Where("NOT EXISTS (SELECT 1 FROM remote_reactions WHERE post_id=?)", post.ID).Delete(identity).Error
+				}
+				return nil
 			}); err != nil && !errors.Is(err, errAlreadyDone) {
 				log.Printf("undo %s of %s not saved: %v", kind, post.ID, err)
 				return redirectWithNotice(writer, httpRequest, back, errNotSentNotice)
@@ -1534,8 +1601,18 @@ func reactToFollowedPost(writer http.ResponseWriter, httpRequest *http.Request) 
 		if err := reserveOutgoing(tx, account, 1); err != nil {
 			return err
 		}
+		if commentID != "" {
+			target, err := answerReactionTarget(tx, account, parent, commentID, true)
+			if err != nil {
+				return err
+			}
+			if target.AuthorID != post.AuthorID || target.ObjectID != post.ObjectID {
+				return errChangedMeanwhile
+			}
+			reaction.PostID = target.ID
+		}
 		// Serialize with withdrawal. A private post can be liked but never boosted.
-		locked, err := lockReplyPost(tx, account, post.ID, false)
+		locked, err := lockReplyPost(tx, account, reaction.PostID, false)
 		if err != nil {
 			return err
 		}

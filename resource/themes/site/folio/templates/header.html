@@ -123,7 +123,7 @@
     </script>
     <link rel="stylesheet" href="/static/site/folio/css/reading.css?v=2.3.0">
     <link rel="stylesheet" href="/static/site/folio/css/layout.css?v=comments-closed">
-    <link rel="stylesheet" href="/static/site/folio/css/community.css?v=public-profile">
+    <link rel="stylesheet" href="/static/site/folio/css/community.css?v=publication-discovery">
     <link rel="stylesheet" href="/static/site/folio/css/signature.css?v=current-page">
     {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/folio/css/compare.css?v=2.3.0">{{end}}
     {{/* Other sites discover where to send replies (W3C Webmention). The
@@ -132,6 +132,7 @@
     {{if .Data.profile}}<link rel="stylesheet" href="/static/site/shared/profile-pin.css">{{end}}
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
     <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
+    <link rel="stylesheet" href="/static/site/shared/reader-interactions.css?v=publication-discovery">
 </head>
 
 <body class="folio-page">
@@ -159,8 +160,8 @@
         {
           "@type": "ListItem",
           "position": 2,
-          "name": "{{.Tr.T "posts"}}",
-          "item": "https://{{.Conf.Site.Domain}}/posts/"
+           "name": "{{if .Data.article.IsShortPost}}{{.Tr.T "notes"}}{{else}}{{.Tr.T "posts"}}{{end}}",
+          "item": "https://{{.Conf.Site.Domain}}{{if .Data.article.IsShortPost}}/notes/{{else}}/posts/{{end}}"
         }{{end}},
         {
           "@type": "ListItem",
@@ -171,7 +172,7 @@
       ]
     }
     </script>
-    {{else if or .Data.tag $profilePage (eq .Path "/tags/" "/posts/" "/search/" "/books/" "/readers/")}}
+    {{else if or .Data.tag $profilePage (eq .Path "/tags/" "/posts/" "/notes/" "/search/" "/books/" "/readers/")}}
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -200,12 +201,12 @@
           "position": 2,
           "name": "{{.Tr.T "tags"}}",
           "item": "https://{{.Conf.Site.Domain}}/tags/"
-        }{{else if eq .Path "/posts/"}},
+        }{{else if eq .Path "/posts/" "/notes/"}},
         {
           "@type": "ListItem",
           "position": 2,
-          "name": "{{.Tr.T "posts"}}",
-          "item": "https://{{.Conf.Site.Domain}}/posts/"
+           "name": "{{if eq .Path "/notes/"}}{{.Tr.T "notes"}}{{else}}{{.Tr.T "posts"}}{{end}}",
+          "item": "https://{{.Conf.Site.Domain}}{{.Path}}"
         }{{else if eq .Path "/search/"}},
         {
           "@type": "ListItem",

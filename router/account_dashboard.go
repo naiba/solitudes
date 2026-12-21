@@ -13,7 +13,7 @@ import (
 const dashboardPreviewLimit = 5
 
 type personalOverview struct {
-	Articles, Topics, Comments, Likes      int64
+	Articles, Notes, Comments, Likes       int64
 	Following, Followers, Requests, Quotes int64
 	Recent                                 []model.Article  `gorm:"-"`
 	Reading                                []readingPreview `gorm:"-"`
@@ -68,7 +68,7 @@ func (o *personalOverview) loadWriting(db *gorm.DB, a *model.Account) error {
 	// Even an administrator sees only their own titles here. Never select
 	// article bodies or use private visibility as a proxy for draft status.
 	if err := db.Model(&model.Article{}).Where("author_id=?", a.ID).
-		Select("count(*) FILTER (WHERE NOT coalesce('Topic'=ANY(tags), false)) AS articles, count(*) FILTER (WHERE 'Topic'=ANY(tags)) AS topics").Scan(o).Error; err != nil {
+		Select("count(*) FILTER (WHERE object_type='Article') AS articles, count(*) FILTER (WHERE object_type IN ('Note','Question')) AS notes").Scan(o).Error; err != nil {
 		return err
 	}
 	if err := db.Select("id, title, slug, created_at, generated_note_title, visibility").Where("author_id=?", a.ID).Order("created_at DESC, id DESC").Limit(dashboardPreviewLimit).Find(&o.Recent).Error; err != nil {
@@ -77,7 +77,15 @@ func (o *personalOverview) loadWriting(db *gorm.DB, a *model.Account) error {
 	if err := notificationReplies(db, a).Where("a.author_id=?", a.ID).Count(&o.Comments).Error; err != nil {
 		return err
 	}
-	return notificationReactions(db, a).Where("webmentions.type='like'").Count(&o.Likes).Error
+	var local int64
+	if err := localArticleLikes(db, a).Count(&local).Error; err != nil {
+		return err
+	}
+	if err := notificationReactions(db, a).Where("webmentions.type='like'").Count(&o.Likes).Error; err != nil {
+		return err
+	}
+	o.Likes += local
+	return nil
 }
 
 func (o *personalOverview) loadReading(db *gorm.DB, a *model.Account) error {

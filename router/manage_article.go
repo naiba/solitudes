@@ -36,7 +36,13 @@ func manageArticle(writer http.ResponseWriter, httpRequest *http.Request) error 
 	var as []model.Article
 	db := solitudes.System.DB
 	var filterAuthor *model.Account
-	if account := currentAccount(writer, httpRequest); account != nil && (isPersonalPath(requestPath(httpRequest)) || !account.Role.IsAdmin()) {
+	// The same author can open both lists. Keep the title tied to the
+	// query scope even when an administrator filters by a single author.
+	account := currentAccount(writer, httpRequest)
+	tr := requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator)
+	title := tr.T("site_articles")
+	if account != nil && (isPersonalPath(requestPath(httpRequest)) || !account.Role.IsAdmin()) {
+		title = tr.T("my_articles")
 		db = db.Where("author_id = ?", account.ID)
 	} else if id := queryValue(httpRequest, "author"); id != "" {
 		// Administrators can narrow the list to one author, to review a user.
@@ -61,9 +67,8 @@ func manageArticle(writer http.ResponseWriter, httpRequest *http.Request) error 
 	if err := model.AggregateBookCounts(readableArticles(solitudes.System.DB, currentAccount(writer, httpRequest)), as); err != nil {
 		return err
 	}
-	tr := requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator)
 	return renderPage(writer, httpRequest, http.StatusOK, "admin/articles", injectSiteData(writer, httpRequest, viewData{
-		"title":         tr.T("manage_articles"),
+		"title":         title,
 		"articles":      as,
 		"page":          pg,
 		"navigation":    paginatorNavigation(writer, httpRequest, "page", pg, ""),
@@ -73,13 +78,13 @@ func manageArticle(writer http.ResponseWriter, httpRequest *http.Request) error 
 
 // Quick posts share the article submission path and its permission checks.
 // Loading the dashboard no longer needs to initialize an editor.
-func quickTopicPage(writer http.ResponseWriter, httpRequest *http.Request) error {
+func quickNotePage(writer http.ResponseWriter, httpRequest *http.Request) error {
 	if err := requirePublishRole(writer, httpRequest); err != nil {
 		return err
 	}
 	tr := requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator)
-	return renderPage(writer, httpRequest, http.StatusOK, "admin/topic", injectSiteData(writer, httpRequest, viewData{
-		"title": tr.T("quick_topic_publish"),
+	return renderPage(writer, httpRequest, http.StatusOK, "admin/note", injectSiteData(writer, httpRequest, viewData{
+		"title": tr.T("quick_note_publish"),
 	}))
 }
 
@@ -175,6 +180,9 @@ func deleteArticleOnce(account *model.Account, id string, record moderationRecor
 			return err
 		}
 		if err := work.confirm(tx); err != nil {
+			return err
+		}
+		if err := withdrawArticleShares(tx, work, &withdrawn); err != nil {
 			return err
 		}
 		if err := tx.Where("article_id = ?", a.ID).Delete(&model.RedirectRule{}).Error; err != nil {
@@ -328,6 +336,7 @@ func articleChangeWork(before model.Article, after *model.Article, deleted bool)
 }
 
 type publishArticle struct {
+	ObjectType     string                  `form:"object_type"`
 	PollChoices    string                  `form:"poll_choices"`
 	PollDuration   string                  `form:"poll_duration"`
 	PollUnit       string                  `form:"poll_unit"`
@@ -384,6 +393,18 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 	if pa.BookRefer != "" {
 		bookRefer = &pa.BookRefer
 	}
+	if pa.ObjectType == "" {
+		pa.ObjectType = model.ObjectArticle
+	}
+	switch pa.ObjectType {
+	case model.ObjectArticle:
+	case model.ObjectNote, model.ObjectQuestion:
+		if pa.Template != solitudes.ArticleTemplateID || pa.IsBook || bookRefer != nil {
+			return newHTTPError(400, "short posts cannot be pages, books or chapters")
+		}
+	default:
+		return newHTTPError(400, "invalid publication type")
+	}
 	// edit article
 	newArticle := &model.Article{
 		AuthorID:       &account.ID,
@@ -397,9 +418,9 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 		IsBook:         pa.IsBook,
 		Visibility:     pa.Visibility,
 		DisableComment: pa.DisableComment,
-		RawTags:        pa.Tags,
-		BookRefer:      bookRefer,
-		Version:        1,
+		RawTags:        pa.Tags, ObjectType: pa.ObjectType,
+		BookRefer: bookRefer,
+		Version:   1,
 	}
 
 	// Reject tags that cannot be stored or opened through the tag archive
@@ -410,7 +431,7 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 			return newHTTPError(http.StatusBadRequest, "invalid tag name")
 		}
 	}
-	if newArticle.IsTopic() {
+	if newArticle.IsShortPost() {
 		if len(newArticle.Slug) == 0 {
 			newArticle.Slug = time.Now().Format("20060102150405")
 			newArticle.GeneratedNoteTitle = newArticle.TemplateID == solitudes.ArticleTemplateID && newArticle.Title == ""
@@ -477,34 +498,37 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 	if quote != nil {
 		newArticle.OutgoingQuote = *quote
 	} else if originalArticle.Quote != "" && federatesAsArticle(newArticle) {
-		if !newArticle.IsTopic() {
-			return newHTTPError(400, "a quote must keep its Topic tag")
+		if newArticle.ObjectType != model.ObjectNote {
+			return newHTTPError(400, "a quote must remain a Note")
 		}
 		newArticle.OutgoingQuote = originalArticle.OutgoingQuote
 	}
 	// Vote names are the protocol identifiers. Editing or reordering the
 	// choices would reassign votes and late replies to different answers.
-	newArticle.TopicPoll = originalArticle.TopicPoll
-	if newArticle.TopicPoll != nil && (!newArticle.IsTopic() || newArticle.TemplateID != solitudes.ArticleTemplateID || newArticle.IsBook || newArticle.BookRefer != nil) {
-		return newHTTPError(400, "a poll must keep its Topic tag and article template")
+	newArticle.NotePoll = originalArticle.NotePoll
+	if newArticle.NotePoll != nil && newArticle.ObjectType != model.ObjectQuestion {
+		return newHTTPError(400, "a poll must remain a Question")
 	}
 	if choices := strings.TrimSpace(pa.PollChoices); choices != "" || pa.PollMultiple || pa.PollDuration != "" || pa.PollUnit != "" {
-		if originalArticle.ID != "" || !newArticle.IsTopic() || !federatesAsArticle(newArticle) || newArticle.IsBook || newArticle.BookRefer != nil {
+		if originalArticle.ID != "" || newArticle.ObjectType != model.ObjectQuestion || !federatesAsArticle(newArticle) {
 			return newHTTPError(400, "polls can only be added to new public short posts")
 		}
-		newArticle.TopicPoll, err = newPoll(choices, pa.PollDuration, pa.PollUnit, pa.PollMultiple, newArticle.CreatedAt)
+		newArticle.NotePoll, err = newPoll(choices, pa.PollDuration, pa.PollUnit, pa.PollMultiple, newArticle.CreatedAt)
 		if err != nil {
 			return err
 		}
 	}
+	if newArticle.ObjectType == model.ObjectQuestion && newArticle.NotePoll == nil {
+		return newHTTPError(400, "a Question requires a poll")
+	}
 	if pa.ClosePoll {
-		if originalArticle.TopicPoll == nil || originalArticle.TopicPoll.EndsAt != nil {
+		if originalArticle.NotePoll == nil || originalArticle.NotePoll.EndsAt != nil {
 			return newHTTPError(400, "only an existing open-ended poll can be closed")
 		}
 		// Leave the previous revision unchanged while preparing its Update.
-		closed := *originalArticle.TopicPoll
+		closed := *originalArticle.NotePoll
 		closed.EndsAt = &newArticle.UpdatedAt
-		newArticle.TopicPoll = &closed
+		newArticle.NotePoll = &closed
 	}
 	planned := *newArticle
 	// Prepared as saving prepares it: without its tags, parsed only when
@@ -529,7 +553,8 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 		log.Printf("save article %s: %v", newArticle.ID, err)
 		return errArticleNotAnnounced
 	}
-	if quote != nil {
+	localQuote := quote != nil && strings.HasPrefix(quote.Quote, articleObjectID(""))
+	if quote != nil && !localQuote {
 		req, err := prepareQuoteRequest(httpRequest, account, *quote, articleObject(&planned))
 		if err != nil {
 			return err
@@ -556,7 +581,11 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 			if err := reserveOutgoing(tx, account, 1); err != nil {
 				return err
 			}
-			if _, err := checkQuote(tx, account, formValue(httpRequest, "quote"), quote); err != nil {
+			if localQuote {
+				if err := createLocalGrant(tx, account, newArticle); err != nil {
+					return err
+				}
+			} else if _, err := checkQuote(tx, account, formValue(httpRequest, "quote"), quote); err != nil {
 				return err
 			}
 		}
@@ -574,16 +603,16 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 			if pa.ClosePoll {
 				// Votes do not advance the article's updated_at. Never send a
 				// final tally prepared before a concurrent ballot committed.
-				if originalArticle.TopicPoll == nil || !originalArticle.TopicPoll.LastVote.Equal(newArticle.TopicPoll.LastVote) {
+				if originalArticle.NotePoll == nil || !originalArticle.NotePoll.LastVote.Equal(newArticle.NotePoll.LastVote) {
 					return errArticleChangedMeanwhile
 				}
 			} else {
-				newArticle.TopicPoll = originalArticle.TopicPoll
+				newArticle.NotePoll = originalArticle.NotePoll
 			}
 			// The editor sends the stored timestamp back with ordinary edits.
 			// Changing the URL alone does not replace the title.
 			if originalArticle.GeneratedNoteTitle && newArticle.Title == originalArticle.Title &&
-				newArticle.TemplateID == solitudes.ArticleTemplateID && newArticle.IsTopic() {
+				newArticle.TemplateID == solitudes.ArticleTemplateID && newArticle.IsShortPost() {
 				newArticle.GeneratedNoteTitle = true
 			}
 			newArticle.Version = originalArticle.Version
@@ -601,6 +630,9 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 			// failed count left the old generation, and a save in between
 			// published the article again under the ids just deleted.
 			if federatesAsArticle(&originalArticle) && !federatesAsArticle(newArticle) {
+				if err := withdrawArticleShares(tx, work, &originalArticle); err != nil {
+					return err
+				}
 				newArticle.FederationGeneration++
 			}
 		}
@@ -652,7 +684,7 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 	if err != nil {
 		return err
 	}
-	// indexing serch engine
+	// Index the committed tags and publication fields after the transaction.
 	requestValue(httpRequest, "audit_target", newArticle.ID)
 	numBefore, _ := solitudes.System.Search.DocCount()
 	errIndex := solitudes.IndexArticle(newArticle)
@@ -671,6 +703,9 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 // the article's comment count is recounted the way comments count toward it
 // (root comments that are not spam).
 func reopenArticleComments(db *gorm.DB, articleID string) error {
+	if err := db.Exec("UPDATE comment_reactions SET held_while_closed=false WHERE held_while_closed AND comment_id IN (SELECT id FROM comments WHERE article_id=?)", articleID).Error; err != nil {
+		return err
+	}
 	if err := db.Model(&model.Comment{}).Where("article_id = ? AND held_while_closed = ?", articleID, true).
 		Update("held_while_closed", false).Error; err != nil {
 		return err

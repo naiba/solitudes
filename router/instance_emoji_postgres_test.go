@@ -78,7 +78,7 @@ func TestPostgresInstanceEmojiPublication(t *testing.T) {
 			t.Errorf("missing public attribution for %s: %d", pack, notice.Code)
 		}
 	}
-	for _, tags := range []string{"go", "Topic,go"} {
+	for _, tags := range []string{"go", "Note,go"} {
 		post := s.post
 		post.RawTags = tags
 		post.ParseTags()

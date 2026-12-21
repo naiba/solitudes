@@ -54,9 +54,8 @@ func publishingDiscovery(data viewData) {
 	}
 	if tag, ok := data["tag"].(string); ok && data["what"] == "tags" {
 		add(subscription{Scope: "tags", Target: tag}, "#"+tag)
-		if tag == topicTag {
-			add(subscription{Scope: "topics"}, tag)
-		}
+	} else if data["what"] == "notes" {
+		add(subscription{Scope: "notes"}, "Notes")
 	} else if data["what"] == "posts" {
 		add(subscription{Scope: "posts"}, "Posts")
 	}

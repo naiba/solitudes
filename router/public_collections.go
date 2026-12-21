@@ -3,6 +3,8 @@ package router
 import (
 	"errors"
 	"net/http"
+	"net/url"
+	"path"
 	"strings"
 
 	"gorm.io/gorm"
@@ -30,20 +32,25 @@ func featuredPosts(w http.ResponseWriter, r *http.Request, account *model.Accoun
 // collection. Thread counts must not reveal private messages or held replies.
 func publicReplies(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Cache-Control", "no-store")
+	kind := path.Base(r.URL.Path)
 	id, generation := routeParam(r, "id"), routeParam(r, "generation")
 	var article *model.Article
 	var parent *model.Comment
 	var err error
 	var root string
 	status := 200
-	q := publicCommentRows(solitudes.System.DB.WithContext(r.Context()))
+	db := solitudes.System.DB.WithContext(r.Context())
+	q := publicReplyRows(db)
 	if strings.HasPrefix(r.URL.Path, "/ap/articles/") {
 		article, err = publicFederatedArticle(id)
 		if err == nil {
 			status = generationStatus(generation, article)
 			root = articleObjectIDOf(article)
 		}
-		q = q.Where("comments.article_id=? AND comments.reply_to IS NULL", id)
+		q = q.Where("comments.article_id=?", id)
+		if kind != "context" {
+			q = q.Where("comments.reply_to IS NULL")
+		}
 	} else {
 		parent, article, err = federatedComment(id, false)
 		if err == nil {
@@ -64,19 +71,34 @@ func publicReplies(w http.ResponseWriter, r *http.Request) error {
 	if status != 200 {
 		return writeStatus(w, status)
 	}
-	root += "/replies"
-	q = q.Where(`(comments.source='activitypub' AND comments.remote_id IS NOT NULL AND comments.remote_id<>'') OR
- (comments.source='' AND NOT comments.local_only AND comments.direct_to='' AND EXISTS(SELECT 1 FROM accounts a
- WHERE a.id=comments.account_id AND a.disabled_at IS NULL AND coalesce(a.username,'')<>''
- AND (a.role IN ('admin','editor') OR (comments.reader_reply AND comments.article_id IS NOT NULL AND a.role='user'
- AND a.reader_identity AND a.email_verified_at IS NOT NULL AND a.federation_paused_at IS NULL))))`)
+	if kind == "likes" || kind == "shares" {
+		obj := map[string]any{"id": root}
+		if parent == nil {
+			// PostgreSQL normalizes UUIDs, including uppercase request paths.
+			err = addInteractionTotals(db, map[string]map[string]any{article.ID: obj})
+		} else {
+			err = addCommentCollections(db, parent, article, obj)
+		}
+		if err != nil || obj[kind] == nil {
+			return outboxUnavailable(w)
+		}
+		return writeActivityJSON(w, 200, withContext(obj[kind].(map[string]any)))
+	}
+	if kind == "context" && parent != nil {
+		return writeStatus(w, 404)
+	}
+	root += "/" + kind
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(query["before"]) > 1 {
+		return writeStatus(w, 400)
+	}
 	var total int64
 	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return outboxUnavailable(w)
 	}
 	result := map[string]any{"id": root, "type": "OrderedCollection", "totalItems": total}
-	if r.URL.Query().Has("before") {
-		cursor := r.URL.Query().Get("before")
+	if query.Has("before") {
+		cursor := query.Get("before")
 		t, uid, ok := parseOutboxCursor(cursor)
 		if !ok {
 			return writeStatus(w, 400)
@@ -102,6 +124,29 @@ func publicReplies(w http.ResponseWriter, r *http.Request) error {
 			items = append(items, publishedCommentID(c, article))
 		}
 	}
-	result["orderedItems"] = items
+	if kind == "context" {
+		// Include the root once. A direct replies page and the conversation
+		// share moderation checks, but only the latter includes descendants.
+		if !query.Has("before") {
+			page := map[string]any{"type": "CollectionPage", "partOf": root, "items": append([]string{articleObjectIDOf(article)}, items...)}
+			if next := result["next"]; next != nil {
+				page["next"] = next
+			}
+			result = map[string]any{"id": root, "type": "Collection", "attributedTo": actorID(article.Author.ID), "totalItems": total + 1, "first": page}
+		} else {
+			result["type"] = "CollectionPage"
+			result["items"] = items
+		}
+	} else {
+		result["orderedItems"] = items
+	}
 	return writeActivityJSON(w, 200, withContext(result))
+}
+
+func publicReplyRows(db *gorm.DB) *gorm.DB {
+	return publicCommentRows(db).Where("comments.direct_to=''").Where(`(comments.source='activitypub' AND comments.remote_id IS NOT NULL AND comments.remote_id<>'') OR
+ (comments.source='' AND NOT comments.local_only AND comments.direct_to='' AND EXISTS(SELECT 1 FROM accounts a
+ WHERE a.id=comments.account_id AND a.disabled_at IS NULL AND coalesce(a.username,'')<>''
+ AND (a.role IN ('admin','editor') OR (comments.reader_reply AND comments.article_id IS NOT NULL AND a.role='user'
+ AND a.reader_identity AND a.email_verified_at IS NOT NULL AND a.federation_paused_at IS NULL))))`)
 }

@@ -24,7 +24,7 @@
     {{/* One serif face for everything, served by the theme itself. It covers
          Latin text; Chinese falls through to the system serif. */}}
     <link rel="preload" as="font" type="font/woff2" href="/static/site/indie/fonts/newsreader-latin.woff2" crossorigin>
-    <link rel="stylesheet" href="/static/site/indie/css/indie.css?v=public-profile">
+    <link rel="stylesheet" href="/static/site/indie/css/indie.css?v=publication-discovery">
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="preconnect" href="https://unpkg.com">
     <link rel="dns-prefetch" href="https://gravatar.loli.net">
@@ -69,6 +69,7 @@
     {{if .Data.profile}}<link rel="stylesheet" href="/static/site/shared/profile-pin.css">{{end}}
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
     <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
+    <link rel="stylesheet" href="/static/site/shared/reader-interactions.css?v=publication-discovery">
 </head>
 
 <body class="indie">
@@ -95,8 +96,8 @@
         {
           "@type": "ListItem",
           "position": 2,
-          "name": "{{.Tr.T "posts"}}",
-          "item": "https://{{.Conf.Site.Domain}}/posts/"
+           "name": "{{if .Data.article.IsShortPost}}{{.Tr.T "notes"}}{{else}}{{.Tr.T "posts"}}{{end}}",
+          "item": "https://{{.Conf.Site.Domain}}{{if .Data.article.IsShortPost}}/notes/{{else}}/posts/{{end}}"
         }{{end}},
         {
           "@type": "ListItem",
@@ -107,7 +108,7 @@
       ]
     }
     </script>
-    {{else if or .Data.tag $profilePage (eq .Path "/tags/" "/posts/" "/search/" "/books/" "/readers/")}}
+    {{else if or .Data.tag $profilePage (eq .Path "/tags/" "/posts/" "/notes/" "/search/" "/books/" "/readers/")}}
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -136,12 +137,12 @@
           "position": 2,
           "name": "{{.Tr.T "tags"}}",
           "item": "https://{{.Conf.Site.Domain}}/tags/"
-        }{{else if eq .Path "/posts/"}},
+        }{{else if eq .Path "/posts/" "/notes/"}},
         {
           "@type": "ListItem",
           "position": 2,
-          "name": "{{.Tr.T "posts"}}",
-          "item": "https://{{.Conf.Site.Domain}}/posts/"
+           "name": "{{if eq .Path "/notes/"}}{{.Tr.T "notes"}}{{else}}{{.Tr.T "posts"}}{{end}}",
+          "item": "https://{{.Conf.Site.Domain}}{{.Path}}"
         }{{else if eq .Path "/search/"}},
         {
           "@type": "ListItem",

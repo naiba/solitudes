@@ -1279,24 +1279,24 @@ body.mobile-menu-open {
 }
 
 /* ==========================================================================
-   28. Topic Cards (Bibi)
+   28. Note Cards (Bibi)
    ========================================================================== */
-.topic-entry { min-width: 0; margin-bottom: 1rem; }
-/* A topic is a pull quote: serif, hung on an opening mark, with its replies
+.note-entry { min-width: 0; margin-bottom: 1rem; }
+/* A note is a pull quote: serif, hung on an opening mark, with its replies
    set beneath as marginalia. */
-.topic-card { position: relative; padding: 0 0 .2rem 1.6rem; }
-.topic-card::before { content: "\201C"; position: absolute; left: 0; top: -.15rem; color: var(--accent); font: 600 2.4rem/1 var(--font-heading); }
-.topic-content { font: 500 1.3rem/1.5 var(--font-heading); }
-.topic-content p { margin: 0 0 .3em; }
-.topic-content p:last-child { margin-bottom: 0; }
-.topic-content > p:first-of-type::first-letter { float: none; font: inherit; padding: 0; margin: 0; color: inherit; }
-.topic-entry > .topic-byline { margin: .45rem 0 0; padding-left: 1.6rem; }
-.topic-comments-preview { list-style: none; margin: .6rem 0 0; padding: .4rem 0 0; border-top: 1px solid var(--border); font-family: var(--font-body); }
-.topic-comment-item { display: flex; align-items: baseline; gap: .35rem; padding: .15rem 0; min-width: 0; line-height: 1.5; }
-.topic-comment-byline { display: inline-flex; align-items: center; gap: .25rem; flex-shrink: 0; font-size: .75rem; }
-.topic-comment-byline > :first-child { max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.topic-comment-byline .comment-role { padding: 0 .25rem; }
-.topic-comment-text { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; color: var(--text); }
+.note-card { position: relative; padding: 0 0 .2rem 1.6rem; }
+.note-card::before { content: "\201C"; position: absolute; left: 0; top: -.15rem; color: var(--accent); font: 600 2.4rem/1 var(--font-heading); }
+.note-content { font: 500 1.3rem/1.5 var(--font-heading); }
+.note-content p { margin: 0 0 .3em; }
+.note-content p:last-child { margin-bottom: 0; }
+.note-content > p:first-of-type::first-letter { float: none; font: inherit; padding: 0; margin: 0; color: inherit; }
+.note-entry > .note-byline { margin: .45rem 0 0; padding-left: 1.6rem; }
+.note-comments-preview { list-style: none; margin: .6rem 0 0; padding: .4rem 0 0; border-top: 1px solid var(--border); font-family: var(--font-body); }
+.note-comment-item { display: flex; align-items: baseline; gap: .35rem; padding: .15rem 0; min-width: 0; line-height: 1.5; }
+.note-comment-byline { display: inline-flex; align-items: center; gap: .25rem; flex-shrink: 0; font-size: .75rem; }
+.note-comment-byline > :first-child { max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-comment-byline .comment-role { padding: 0 .25rem; }
+.note-comment-text { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; color: var(--text); }
 
 /* Home top content */
 .home-top-content {
@@ -1712,7 +1712,7 @@ body.mobile-menu-open {
 .home-community-heading .home-widget-more { margin-left: auto; color: var(--accent); font-size: .82rem; white-space: nowrap; }
 .home-widget-more span { display: inline-block; margin-left: .25rem; }
 .home-comments-list { list-style: none; padding: 0; }
-.home-comments-list > li, .topic-comments-preview > li { list-style: none; }
+.home-comments-list > li, .note-comments-preview > li { list-style: none; }
 .home-comments-list li { min-width: 0; line-height: 1.4; }
 .home-comment-byline { display: flex; align-items: center; flex-wrap: wrap; gap: .15rem .35rem; font-size: .75rem; }
 .home-comment-byline a { color: var(--accent); font-weight: 700; }
@@ -1720,9 +1720,9 @@ body.mobile-menu-open {
 .home-comment-byline .comment-role { padding: 0 .3rem; }
 .home-comment-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: .15rem 0; overflow-wrap: anywhere; font-size: .82rem; line-height: 1.4; font-weight: 400; color: var(--text); }
 .home-comment-context { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .75rem; }
-.topic-inline-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .2rem .4rem; }
-.topic-inline-actions a { color: var(--accent); font-weight: 600; }
-.topic-byline { display: flex; flex-wrap: wrap; gap: .2rem .4rem; }
+.note-inline-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .2rem .4rem; }
+.note-inline-actions a { color: var(--accent); font-weight: 600; }
+.note-byline { display: flex; flex-wrap: wrap; gap: .2rem .4rem; }
 
 /* Public identities and profiles */
 /* Role labels are small tinted slips mixed from the journal palette, so the

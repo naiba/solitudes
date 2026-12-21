@@ -1,5 +1,5 @@
 {{define "admin/poll_references"}}
-{{if not .Data.article.TopicPoll}}
+{{if not .Data.article.NotePoll}}
 <dialog id="pollReferences" class="access-dialog" aria-labelledby="pollReferenceTitle">
     <form method="dialog">
         <h2 id="pollReferenceTitle">{{.Tr.T "poll_reference_open"}}</h2>
@@ -151,8 +151,8 @@ const pollReferenceTools = (() => {
     dialog.addEventListener('close', stopSearch);
     function openPollReferences() {
         if (document.getElementById('selTemplate').value !== '1' ||
-            topicPollEditor.active() ||
-            document.getElementById('inputTags').value.split(',').some(tag => tag.trim() === 'Topic')) {
+            notePollEditor.active() ||
+            document.getElementById('objectType').value !== 'Article') {
             alert('{{.Tr.T "poll_reference_article"}}');
             return;
         }

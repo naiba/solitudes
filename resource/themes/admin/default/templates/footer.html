@@ -36,9 +36,9 @@
 </div>
 <script src="/static/admin/default/admin.js?v=personal-dashboard" defer></script>
 <script src="/static/admin/default/batch.js?v=workspace" defer></script>
-{{if and .Personal (not (or (eq .Path "/account/publish") (eq .Path "/account/topic")))}}
+{{if and .Personal (not (or (eq .Path "/account/publish") (eq .Path "/account/note")))}}
 <script src="/static/site/shared/submit-once.js"></script>
-<script src="/static/site/shared/emoji-picker.js?v=quote-toolbar" data-picker="{{.Tr.T "emoji_picker"}}" data-close="{{.Tr.T "emoji_close"}}" data-search="{{.Tr.T "emoji_search"}}" data-empty="{{.Tr.T "emoji_empty"}}" data-other="{{.Tr.T "emoji_other"}}" data-length="{{.Tr.T "emoji_length"}}" data-loading="{{.Tr.T "emoji_loading"}}" data-failed="{{.Tr.T "emoji_failed"}}"></script>
+<script src="/static/site/shared/emoji-picker.js?v=shortcode" data-picker="{{.Tr.T "emoji_picker"}}" data-close="{{.Tr.T "emoji_close"}}" data-search="{{.Tr.T "emoji_search"}}" data-empty="{{.Tr.T "emoji_empty"}}" data-other="{{.Tr.T "emoji_other"}}" data-length="{{.Tr.T "emoji_length"}}" data-loading="{{.Tr.T "emoji_loading"}}" data-failed="{{.Tr.T "emoji_failed"}}"></script>
 {{end}}
 </body>
 </html>

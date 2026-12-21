@@ -157,13 +157,13 @@ func editorSite(t *testing.T) (*followingTestSite, func(form url.Values) int) {
 	solitudes.System.Search = index
 	t.Cleanup(func() { solitudes.System.Search = previousSearch })
 	app := newTestRouter()
-	app.Post("/admin/publish", func(writer http.ResponseWriter, httpRequest *http.Request) error {
+	app.Post("/account/publish", func(writer http.ResponseWriter, httpRequest *http.Request) error {
 		requestValue(httpRequest, solitudes.CtxAccount, &site.author)
 		return publishHandler(writer, httpRequest)
 	})
 	save := func(form url.Values) int {
 		t.Helper()
-		request := httptest.NewRequest(http.MethodPost, "/admin/publish", strings.NewReader(form.Encode()))
+		request := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(form.Encode()))
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		response, err := testRequest(app, request)
 		if err != nil {
@@ -176,7 +176,7 @@ func editorSite(t *testing.T) (*followingTestSite, func(form url.Values) int) {
 }
 
 func articleForm(article model.Article, visibility model.ArticleVisibility, tags string) url.Values {
-	return url.Values{"id": {article.ID}, "title": {article.Title}, "content": {article.Content}, "slug": {article.Slug}, "tags": {tags},
+	return url.Values{"object_type": {article.ObjectType}, "id": {article.ID}, "title": {article.Title}, "content": {article.Content}, "slug": {article.Slug}, "tags": {tags},
 		"template": {strconv.Itoa(int(solitudes.ArticleTemplateID))}, "visibility": {string(visibility)}, "new_version": {"0"}}
 }
 
@@ -191,9 +191,9 @@ func updatedOf(t *testing.T, payload map[string]any) time.Time {
 	return updated
 }
 
-func TestPostgresTopicRenameChangesFederatedType(t *testing.T) {
+func TestPostgresTagRenamePreservesFederatedType(t *testing.T) {
 	site, _ := editorSite(t)
-	for _, step := range []struct{ from, to, kind string }{{"go", "Topic", "Note"}, {"Topic", "", "Article"}} {
+	for _, step := range []struct{ from, to, kind string }{{"go", "Topic", "Article"}, {"Topic", "Note", "Article"}, {"Note", "", "Article"}} {
 		if err := retag(step.from, step.to); err != nil {
 			t.Fatal(err)
 		}
@@ -572,8 +572,11 @@ func TestPostgresDisabledProfileByIDAndLookupFailure(t *testing.T) {
 }
 func TestPostgresArticleReplacementFields(t *testing.T) {
 	s, save := editorSite(t)
-	for _, tags := range []string{"Topic", "go", ""} {
+	for _, tags := range []string{"Note", "go", ""} {
 		f := articleForm(s.post, model.VisibilityPublic, tags)
+		if tags == "Note" {
+			f.Set("object_type", "Note")
+		}
 		f.Set("content", "text only")
 		if code := save(f); code != 200 {
 			t.Fatal(code)
@@ -594,7 +597,7 @@ func TestPostgresArticleReplacementFields(t *testing.T) {
 				t.Errorf("missing tag clear: %v", obj["tag"])
 			}
 		}
-		if tags == "Topic" && (obj["name"] != "" || obj["summary"] != "") {
+		if tags == "Note" && (obj["name"] != "" || obj["summary"] != "") {
 			t.Error("missing title/summary clears")
 		}
 	}
@@ -719,8 +722,11 @@ func TestPostgresArticleFetchEditClock(t *testing.T) {
 	s, _ := editorSite(t)
 	p := s.post
 	p.CreatedAt = time.Unix(1700000000, 0).UTC()
-	for _, tags := range []string{"Topic", "go"} {
-		p.RawTags = tags
+	for _, tags := range []string{"Note", "go"} {
+		p.ObjectType = model.ObjectArticle
+		if tags == "Note" {
+			p.ObjectType = model.ObjectNote
+		}
 		p.Tags = nil
 		var previous *time.Time
 		for _, elapsed := range []time.Duration{0, 100 * time.Millisecond, 200 * time.Millisecond, 61*time.Second + time.Millisecond} {
@@ -758,9 +764,12 @@ func assertPublishedEdit(t *testing.T, s *followingTestSite, queued time.Time) {
 }
 
 func TestPostgresArticleEditorRevision(t *testing.T) {
-	for _, tags := range []string{"go", "Topic"} {
+	for _, tags := range []string{"go", "Note"} {
 		t.Run(tags, func(t *testing.T) {
 			s, save := editorSite(t)
+			if tags == "Note" {
+				s.post.ObjectType = "Note"
+			}
 			clock := s.db.Config.NowFunc
 			defer func() { s.db.Config.NowFunc = clock }()
 			s.db.Config.NowFunc = func() time.Time { return time.Now().Add(time.Second) }

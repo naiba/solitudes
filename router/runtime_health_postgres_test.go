@@ -189,8 +189,8 @@ func TestPostgresAdminRuntimeHealth(t *testing.T) {
 	if status != 200 || !strings.Contains(body, "health-history") || !strings.Contains(body, "health-database") || !strings.Contains(body, "/refresh") || !strings.Contains(body, "runtime-health") || !strings.Contains(body, "news.example") || strings.Contains(body, "feed-secret") {
 		t.Fatalf("missing or unsafe operational status: http %d", status)
 	}
-	if !strings.Contains(body, `<section class="wf-card runtime-health"`) || strings.Contains(body, `id="topicContent"`) || strings.Count(body, `href="/admin/topic"`) != 1 || !strings.Contains(body, `data-testid="admin-nav-topic"`) || strings.Contains(body, `data-testid="dashboard-quick-topic"`) {
-		t.Error("dashboard must show service health immediately and link to a separate quick post editor")
+	if !strings.Contains(body, `<section class="wf-card runtime-health"`) || strings.Contains(body, `id="noteContent"`) || strings.Contains(body, `href="/admin/note"`) || strings.Contains(body, `href="/admin/publish"`) || strings.Contains(body, `data-testid="dashboard-quick-note"`) {
+		t.Error("dashboard must show service health without personal publishing actions")
 	}
 	if status, body, _ := s.page(t, "GET", "/admin", "reader-session", nil); status != 403 || strings.Contains(body, "news.example") {
 		t.Fatal("non-admin saw private diagnostics", status)
@@ -266,14 +266,14 @@ func TestPostgresDeferredMentionPublicationState(t *testing.T) {
 			remote := newFollowableServer(t)
 			post := s.post
 			handle := "@bob@" + remote.host()
-			post.Content = "Topic " + handle
+			post.Content = "Note " + handle
 			original := newFediverseClient
 			newFediverseClient = func() *http.Client {
 				return &http.Client{Transport: requestTransport(func(r *http.Request) (*http.Response, error) {
 					return &http.Response{StatusCode: 429, Body: http.NoBody, Request: r}, nil
 				})}
 			}
-			if status := save(articleForm(post, model.VisibilityPublic, "Topic")); status != 200 {
+			if status := save(articleForm(post, model.VisibilityPublic, "Note")); status != 200 {
 				t.Fatal(status)
 			}
 			s.pages.Get("/{slug}", article)
@@ -308,7 +308,7 @@ func TestPostgresDeferredMentionPublicationState(t *testing.T) {
 							if state == "missing" {
 								return &http.Response{StatusCode: 404, Body: http.NoBody, Request: r}, nil
 							}
-							if status := save(articleForm(post, model.VisibilityPrivate, "Topic")); status != 200 {
+							if status := save(articleForm(post, model.VisibilityPrivate, "Note")); status != 200 {
 								t.Errorf("withdraw status %d", status)
 							}
 						}

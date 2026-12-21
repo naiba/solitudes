@@ -15,10 +15,6 @@ import (
 // maxShortPostImages is what Mastodon shows of a post's attachments.
 const maxShortPostImages = 4
 
-// shortPostTag marks a short post (哔哔); it says how the site lists the
-// post and means nothing to other servers.
-const shortPostTag = "Topic"
-
 // shortPostObject describes a short post as a Note or a Question. Mastodon shows a Note
 // whole but turns an Article into its title, summary and a link, and the
 // title of a short post is often only a timestamp. Its pictures become
@@ -28,7 +24,7 @@ func shortPostObject(article *model.Article, content string) map[string]any {
 	body, images := shortPostBody(federatedArticleHTML(article, content))
 	object := map[string]any{
 		"id": articleObjectIDOf(article), "replies": articleObjectIDOf(article) + "/replies",
-		"type":         "Note",
+		"type":         article.ObjectType,
 		"attributedTo": author,
 		"content":      body,
 		"mediaType":    "text/html",
@@ -38,13 +34,13 @@ func shortPostObject(article *model.Article, content string) map[string]any {
 		"cc":           []string{author + "/followers"},
 	}
 	// A fetch must carry the same revision as an Update, even in the first second.
-	if article.TopicPoll != nil {
-		addPollToObject(object, article.TopicPoll)
+	if article.ObjectType == model.ObjectQuestion && article.NotePoll != nil {
+		addPollToObject(object, article.NotePoll)
 	}
 	if edited := articleActivityTime(article); edited.After(article.CreatedAt) {
 		object["updated"] = edited.UTC().Format(activityEditTime)
 	}
-	if tags := articleHashtags(article, shortPostTag); tags != nil {
+	if tags := articleHashtags(article); tags != nil {
 		object["tag"] = tags
 	}
 	if images != nil {

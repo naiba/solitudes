@@ -16,13 +16,13 @@ func TestCanonicalSystemURLRedirect(t *testing.T) {
 		{"/POSTS/001", "/posts/", "/posts/:page?/", ""},
 		{"/POSTS/1/", "/posts/", "/posts/:page?/", ""},
 		{"/Books/002///", "/books/2/", "/books/:page?/", "2"},
-		{"/Tags/Topic/002", "/tags/Topic/2/", "/tags/:tag/:page?/", "Topic|2"},
-		{"/TAGS/Topic/001/", "/tags/Topic/", "/tags/:tag/:page?/", "Topic"},
+		{"/Tags/Note/002", "/tags/Note/2/", "/tags/:tag/:page?/", "Note|2"},
+		{"/TAGS/Note/001/", "/tags/Note/", "/tags/:tag/:page?/", "Note"},
 		{"/Tags/C%23%2FGo%3F/002", "/tags/C%23%2FGo%3F/2/", "/tags/:tag/:page?/", "C%23%2FGo%3F|2"},
 		{"/Tags/001", "/tags/001/", "/tags/:tag/:page?/", "001"},
 		{"/TAGS", "/tags/", "/tags/", ""},
 		{"/Readers", "/readers/", "/readers/", ""},
-		{"/Search///?q=Mixed+Case&next=%2FPosts&tag=Topic&tag=Other", "/search/?q=Mixed+Case&next=%2FPosts&tag=Topic&tag=Other", "/search/", ""},
+		{"/Search///?q=Mixed+Case&next=%2FPosts&tag=Note&tag=Other", "/search/?q=Mixed+Case&next=%2FPosts&tag=Note&tag=Other", "/search/", ""},
 		{"/ROBOTS.TXT/", "/robots.txt", "/robots.txt", ""},
 		{"/SITEMAP.XML", "/sitemap.xml", "/sitemap.xml", ""},
 		{"/LLMS.TXT", "/llms.txt", "/llms.txt", ""},
@@ -111,7 +111,7 @@ func TestCanonicalSystemURLRedirect(t *testing.T) {
 func TestCanonicalSystemURLPreservesDynamicCase(t *testing.T) {
 	for _, path := range []string{
 		"/MixedCaseArticle", "/MixedCaseArticle/AbCd", "/MixedCaseArticle/compare/AbCd",
-		"/tags/Topic/", "/tags/001/", "/users/AbCd", "/r/AbCd_Token",
+		"/tags/Note/", "/tags/001/", "/users/AbCd", "/r/AbCd_Token",
 		"/static/site/cactus/Images/Logo.PNG", "/upload/Photos/Portrait.JPG",
 		"/read/AbCd/article.md", "/auth/GitHub/callback", "/feed/RSS",
 		"/PostsArticle", "/Unrelated/LOGIN", "/static/Site/MyTheme/Logo.PNG",
@@ -168,7 +168,7 @@ func TestCanonicalSystemPathPreservesNonASCIISlugs(t *testing.T) {
 }
 
 func TestCanonicalSystemPathIsIdempotentAndLocal(t *testing.T) {
-	for _, path := range []string{"/Posts", "/POSTS/001", "/Tags/Topic/002", "/ADMIN/USERS/AbCd/", "/READ/AbCd/ARTICLE.MD", "/MixedCaseArticle/", "/", "", "//", "///", "//EXAMPLE.test/Posts"} {
+	for _, path := range []string{"/Posts", "/POSTS/001", "/Tags/Note/002", "/ADMIN/USERS/AbCd/", "/READ/AbCd/ARTICLE.MD", "/MixedCaseArticle/", "/", "", "//", "///", "//EXAMPLE.test/Posts"} {
 		target := canonicalPath(path)
 		if again := canonicalPath(target); again != target {
 			t.Errorf("not idempotent: %q -> %q -> %q", path, target, again)

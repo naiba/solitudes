@@ -48,7 +48,7 @@ func TestPostgresShortPostImageExchange(t *testing.T) {
 			})}
 		}
 		object = articleObjectIDOf(&s.post)
-		s.post.RawTags = "Topic"
+		s.post.ObjectType = "Note"
 		start := s.post.CreatedAt.Add(time.Second)
 		for i, kind := range []string{"Create", "Update", "Update"} {
 			s.post.Content = []string{"![sea](" + image + ")", "Coast\n\n![waves](" + image + ")", "![sunset](" + image + ")"}[i]

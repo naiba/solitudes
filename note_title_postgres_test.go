@@ -20,11 +20,11 @@ func TestPostgresNoteTitleUpgrade(t *testing.T) {
 	start()
 	created := time.Date(2000, 2, 29, 12, 34, 56, 0, time.Local)
 	articles := []model.Article{
-		{Slug: "20000229123456", Title: "20000229123456", RawTags: "Topic,Diary"},
-		{Slug: "200002291234", Title: "200002291234", RawTags: "Topic"},
-		{Slug: "20000229123455", Title: "20000229123455", RawTags: "Topic"},
-		{Slug: "diary", Title: "20000229123456", RawTags: "Topic"},
-		{Slug: "20000229123556", Title: "20000229123556", TemplateID: PageTemplateID, RawTags: "Topic"},
+		{Slug: "20000229123456", Title: "20000229123456", ObjectType: "Note", RawTags: "Diary"},
+		{Slug: "200002291234", Title: "200002291234", ObjectType: "Note"},
+		{Slug: "20000229123455", Title: "20000229123455", ObjectType: "Note"},
+		{Slug: "diary", Title: "20000229123456", ObjectType: "Note"},
+		{Slug: "20000229123556", Title: "20000229123556", TemplateID: PageTemplateID, ObjectType: "Note"},
 		{Slug: "20000229123656", Title: "20000229123656"},
 	}
 	for i := range articles {

@@ -81,8 +81,8 @@
    and the full column; a local video keeps its own shape once metadata loads.
    Never cap players at a percentage of the column or size them once from JS:
    the frame then keeps a stale height when the window or column changes. */
-:is([data-reading-content], .sl-topic) :is(video, iframe.iframe__video) { display: block; box-sizing: border-box; width: 100%; max-width: 100% !important; height: auto; max-height: 80dvh; aspect-ratio: 16 / 9; margin: 1.75rem auto; border: 0; background: #000; }
-:is([data-reading-content], .sl-topic) video { aspect-ratio: auto 16 / 9; object-fit: contain; }
-:is([data-reading-content], .sl-topic) audio { display: block; box-sizing: border-box; width: 100%; margin: 1.5rem 0; }
-:is([data-reading-content], .sl-topic) p:has(> :is(video, audio, iframe.iframe__video):only-child) { margin-block: 0; }
+:is([data-reading-content], .sl-note) :is(video, iframe.iframe__video) { display: block; box-sizing: border-box; width: 100%; max-width: 100% !important; height: auto; max-height: 80dvh; aspect-ratio: 16 / 9; margin: 1.75rem auto; border: 0; background: #000; }
+:is([data-reading-content], .sl-note) video { aspect-ratio: auto 16 / 9; object-fit: contain; }
+:is([data-reading-content], .sl-note) audio { display: block; box-sizing: border-box; width: 100%; margin: 1.5rem 0; }
+:is([data-reading-content], .sl-note) p:has(> :is(video, audio, iframe.iframe__video):only-child) { margin-block: 0; }
 @media print { .reader-image-dialog { display: none !important; } }

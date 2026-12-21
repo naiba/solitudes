@@ -1,12 +1,12 @@
 {{define "site/index"}}
 {{/* Article slugs are single URL path segments, not query strings or fragments. */}}
 {{template "site/header" .}}
-{{$articles := .Queries.Articles "newest" 7 "without_tag" "Topic"}}
+{{$articles := .Queries.Articles "newest" 7 "archive" "posts"}}
 {{/* The community band is a stack of departments, each a grid of its own, so
-     these counts fill whole rows: two topics across, three letters across. */}}
+     these counts fill whole rows: two notes across, three letters across. */}}
 {{$readers := .Queries.Users "newest" 6}}
 {{$comments := .Queries.RecentComments 6}}
-{{$topics := .Queries.Articles "newest" 4 "tag" "Topic"}}
+{{$notes := .Queries.Articles "newest" 4 "archive" "notes"}}
 {{/* html/template escapes JSON strings; manual escaping would double-encode names. */}}
 <script type="application/ld+json">
 {
@@ -62,7 +62,7 @@
 
     {{if $articles}}
     {{$featured := index $articles 0}}
-{{$pool := .Queries.Articles "reads" 10 "without_tag" "Topic" "template" "1" "exclude" $featured.ID}}
+{{$pool := .Queries.Articles "reads" 10 "archive" "posts" "template" "1" "exclude" $featured.ID}}
 {{/* A lead that runs with its picture stands taller, so the column beside it
      carries four stories instead of two and ends near the same line. */}}
 {{$cover := firstImage $featured.Content ""}}
@@ -108,13 +108,13 @@
     <section class="journal-community" aria-labelledby="journal-community-title" data-testid="folio-community">
         <div class="journal-section-heading"><h2 id="journal-community-title">{{.Tr.T "folio_conversations"}}</h2><a href="/readers/">{{.Tr.T "reader_circle"}} <span aria-hidden="true">→</span></a></div>
         {{/* Departments span the page, one below another, each named in the
-             left margin like the years of the archive. Topics beside a column
+             left margin like the years of the archive. Notes beside a column
              of comments and members never ended on the same line. */}}
-        {{if $topics}}
-        <section class="journal-department home-topics-section" aria-labelledby="journal-topics-title">
-            <div class="journal-department-label"><h3 id="journal-topics-title" class="section-label"><a href="/tags/Topic/">{{.Tr.T "topics"}}</a></h3><a class="home-widget-more" href="/tags/Topic/">{{.Tr.T "view_more"}} <span aria-hidden="true">→</span></a></div>
-            <ul class="article-list compact-list journal-topic-grid">
-                {{range $topics}}<li class="article-list-item">{{template "site/article_list_entry" (dict "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}</li>{{end}}
+        {{if $notes}}
+        <section class="journal-department home-notes-section" aria-labelledby="journal-notes-title">
+            <div class="journal-department-label"><h3 id="journal-notes-title" class="section-label"><a href="/notes/">{{.Tr.T "notes"}}</a></h3><a class="home-widget-more" href="/notes/">{{.Tr.T "view_more"}} <span aria-hidden="true">→</span></a></div>
+            <ul class="article-list compact-list journal-note-grid">
+                {{range $notes}}<li class="article-list-item">{{template "site/article_list_entry" (dict "article" . "tr" $.Tr "Conf" $.Conf "Queries" $.Queries)}}</li>{{end}}
             </ul>
         </section>
         {{end}}

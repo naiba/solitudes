@@ -51,6 +51,8 @@ func TestPostgresHomeCommentsOnlyShowPublicConversations(t *testing.T) {
 	invalid := []model.Comment{
 		{ArticleID: &private.ID, AccountID: &accounts[0].ID, Content: "Private reply"},
 		{ArticleID: &public.ID, ReplyTo: &spam.ID, Content: "Reply under spam"},
+		{ArticleID: &public.ID, Private: true, Content: "Private thread"},
+		{ArticleID: &public.ID, HeldWhileClosed: true, Content: "Held thread"},
 	}
 	for i := 1; i < len(accounts); i++ {
 		invalid = append(invalid, model.Comment{ArticleID: &public.ID, AccountID: &accounts[i].ID, Content: "Hidden member reply"})

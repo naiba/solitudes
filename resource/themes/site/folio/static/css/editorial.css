@@ -50,11 +50,11 @@
 .journal-department-label h3.section-label { margin: 0; line-height: 1.6; }
 .journal-department-label h3.section-label, .journal-department-label h3.section-label a { color: var(--text); }
 .journal-department-label .home-widget-more { font-size: .78rem; white-space: nowrap; }
-/* Topics are notes of uneven length, so they are poured into two columns the
+/* Notes are notes of uneven length, so they are poured into two columns the
    browser keeps level rather than set in rows that leave the shorter one hanging. */
-.journal-topic-grid { display: block; columns: 2; column-gap: 2.5rem; margin: 0; padding: 0; list-style: none; }
-.journal-topic-grid > li { min-width: 0; break-inside: avoid; padding: 0 0 1.25rem; }
-.journal-topic-grid .topic-entry { margin-bottom: 0; }
+.journal-note-grid { display: block; columns: 2; column-gap: 2.5rem; margin: 0; padding: 0; list-style: none; }
+.journal-note-grid > li { min-width: 0; break-inside: avoid; padding: 0 0 1.25rem; }
+.journal-note-grid .note-entry { margin-bottom: 0; }
 /* Letters: what was said leads, who said it and where follows. */
 .journal-community .home-comments-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem 2.5rem; margin: 0; }
 .journal-community .home-comments-list li { display: flex; flex-direction: column; gap: .45rem; padding: 0; border: 0; }
@@ -135,7 +135,7 @@
   .journal-front-secondary { padding-top: 1rem; border-top: 1px solid var(--border); }
   .journal-story-grid { gap: 0; }
   .journal-community { margin-top: 1.5rem; }
-  .journal-topic-grid { columns: 1; }
+  .journal-note-grid { columns: 1; }
   .journal-community .home-comments-list { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
   .article-header { padding-top: 1.5rem; }
   .article-title { font-size: 1.75rem; }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html"
 	"maps"
+	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -92,6 +93,7 @@ func readRemotePost(object activitypub.Object, author *model.RemoteActor) (*mode
 		Content:   usercontent.RemoteHTML(content, keepImageAddress),
 		InReplyTo: activitypub.ID(object["inReplyTo"]), Visibility: audienceOf(object, author), PublishedAt: time.Now()}
 	post.Emojis, post.AuthorEmojis = emojiTags(object), author.Emojis
+	observeCounts(post, object, time.Now().UTC())
 	post.Poll = encodePoll(object)
 	post.QuotePolicy = remoteQuotePolicy(object, author)
 	if !object.IsPublic() {
@@ -428,7 +430,7 @@ func storeRemotePostIn(db *gorm.DB, post *model.RemotePost, feedURL string, refr
 				return "", err
 			}
 			if taken == 0 {
-				updates := map[string]any{"remote_updated_at": post.RemoteUpdatedAt, "object_id": post.ObjectID, "kind": post.Kind, "author_id": post.AuthorID,
+				updates := map[string]any{"like_count": post.LikeCount, "share_count": post.ShareCount, "reply_count": post.ReplyCount, "quote_count": post.QuoteCount, "like_count_at": post.LikeCountAt, "share_count_at": post.ShareCountAt, "reply_count_at": post.ReplyCountAt, "quote_count_at": post.QuoteCountAt, "remote_updated_at": post.RemoteUpdatedAt, "object_id": post.ObjectID, "kind": post.Kind, "author_id": post.AuthorID,
 					"author_name": post.AuthorName, "author_handle": post.AuthorHandle, "author_url": post.AuthorURL,
 					"poll": post.Poll, "emojis": post.Emojis, "author_emojis": post.AuthorEmojis, "author_icon": post.AuthorIcon, "url": post.URL, "title": post.Title, "summary": post.Summary,
 					"content": post.Content, "attachments": post.Attachments, "sensitive": post.Sensitive, "in_reply_to": post.InReplyTo}
@@ -789,6 +791,23 @@ func staleRevision(saved, incoming *time.Time) bool {
 	return saved != nil && (incoming == nil || !incoming.After(*saved))
 }
 
+// Only trust inline totals. Fetching an arbitrary collection URL here would
+// turn a timeline refresh into an unbounded set of outbound requests.
+func collectionCount(object activitypub.Object, key string) *int64 {
+	coll := object.Embedded(key)
+	// Embedded collection IDs and audiences have the same trust boundary
+	// as a fetched collection. A foreign or restricted total is unknown.
+	if !publicCollection(object.String("id"), coll) {
+		return nil
+	}
+	n, ok := coll["totalItems"].(float64)
+	if !ok || n < 0 || n > 9007199254740991 || n != math.Trunc(n) {
+		return nil
+	}
+	count := int64(n)
+	return &count
+}
+
 // A partial Update can omit the body, attachments or permalink. Only
 // apply fields actually supplied, also when refreshing discussion copies.
 func remotePostChanges(object activitypub.Object, stored, post *model.RemotePost) map[string]any {
@@ -796,16 +815,21 @@ func remotePostChanges(object activitypub.Object, stored, post *model.RemotePost
 	// the old baseline on first edit, including an explicitly undated baseline.
 	// An expired body rejects the accompanying snapshot too. Private
 	// messages have one moderated display and no public comment copy.
-	_, body := object["content"]
-	if (body || stored.IsPrivate()) && staleRevision(stored.RemoteUpdatedAt, post.RemoteUpdatedAt) {
-		return map[string]any{}
-	}
+	// Counts may increase or decrease without editing the post. A snapshot
+	// from before the saved revision cannot roll them back.
+	changes := map[string]any{}
 	clocks := maps.Clone(stored.DisplayRevisions)
 	if clocks == nil {
 		clocks = map[string]*time.Time{"initial": stored.RemoteUpdatedAt}
 	}
+	// Partial collection refreshes can be newer than the body. Track their
+	// clocks separately, allowing a different tally for an unchanged post.
+	applyCounts(stored, post, changes, clocks)
+	_, body := object["content"]
+	if (body || stored.IsPrivate()) && staleRevision(stored.RemoteUpdatedAt, post.RemoteUpdatedAt) {
+		return changes
+	}
 
-	changes := map[string]any{}
 	// A closing Update may omit all options. Preserve the original choices and
 	// apply only newer poll metadata, independently of partial body edits.
 	if next, changed := updatedPoll(stored.Poll, object); changed {

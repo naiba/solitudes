@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/PuerkitoBio/goquery"
 	"gorm.io/gorm"
 
 	"github.com/naiba/solitudes"
@@ -408,7 +409,30 @@ func TestPostgresWorkspaceAccess(t *testing.T) {
 	for _, path := range []string{"/admin", "/admin/publish", "/account/publish"} {
 		request("", "GET", path, 302)
 	}
-	request("author-session", "GET", "/admin/topic", 200)
+	for _, path := range []string{"/admin/note", "/admin/publish"} {
+		request("author-session", "GET", path, 404)
+	}
+	for _, path := range []string{"/admin/publish", "/admin/publish/check"} {
+		request("author-session", "POST", path, 404)
+	}
+	// Even for the same administrator, the page title must identify which
+	// collection is being managed when the mobile sidebar is collapsed.
+	for _, path := range []string{"/admin/articles", "/admin/comments", "/account/articles"} {
+		doc, err := goquery.NewDocumentFromReader(strings.NewReader(request("author-session", "GET", path, 200)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		nav := doc.Find("#admin-navigation")
+		label := strings.TrimSpace(nav.Find(`a[aria-current="page"][href="` + path + `"]`).Text())
+		for _, selector := range []string{"#admin-current-page", "h1.page-title", "title"} {
+			if got := strings.TrimSpace(strings.TrimSuffix(doc.Find(selector).Text(), " - "+solitudes.System.Config().Site.SpaceName)); label == "" || got != label {
+				t.Errorf("%s %s says %q, selected menu says %q", path, selector, got, label)
+			}
+		}
+		if strings.HasPrefix(path, "/admin/") && nav.Find(`a[href^="/account"], a[href^="/following"], .sidebar-compose`).Length() != 0 {
+			t.Errorf("site management includes personal tools on %s", path)
+		}
+	}
 	// The same administrator has a personal list and a site-wide list.
 	// An author filter from the administrative view cannot change whose
 	// articles appear in either user's personal workspace.
@@ -428,12 +452,15 @@ func TestPostgresWorkspaceAccess(t *testing.T) {
 		{"reader-session", "/account/articles?author=" + site.author.ID, false, true},
 	} {
 		body := request(tc.token, "GET", tc.path, 200)
+		if strings.HasPrefix(tc.path, "/admin/") && (strings.Contains(body, "/admin/publish") || strings.Contains(body, "/admin/note") || !strings.Contains(body, `href="/account/publish?id=`)) {
+			t.Errorf("management should link existing content to the personal editor: %s", tc.path)
+		}
 		if strings.Contains(body, site.post.ID) != tc.adminPostVisible || strings.Contains(body, editorPost.ID) != tc.editorPostVisible {
 			t.Errorf("wrong article ownership for %s on %s", tc.token, tc.path)
 		}
 	}
 	tools := map[string][]string{
-		"GET":    {"/publish", "/topic", "/articles", "/api/search-tags", "/api/search-books", "/api/polls"},
+		"GET":    {"/publish", "/note", "/articles", "/api/search-tags", "/api/search-books", "/api/polls"},
 		"POST":   {"/publish", "/publish/check", "/upload", "/batch/articles"},
 		"DELETE": {"/articles"},
 	}
@@ -486,7 +513,7 @@ func TestPostgresWorkspaceAccess(t *testing.T) {
 			if err := site.db.Take(&model.Article{}, "id = ?", site.post.ID).Error; err != nil {
 				t.Fatal(err)
 			}
-			for _, path := range []string{"/account", "/account/publish", "/account/topic", "/account/articles"} {
+			for _, path := range []string{"/account", "/account/publish", "/account/note", "/account/articles"} {
 				body := request("reader-session", "GET", path, 200)
 				if !strings.Contains(body, "personal-navigation") || strings.Contains(body, `href="/admin`) || strings.Contains(body, "/admin/fetch") || !strings.Contains(body, `href="/account/publish"`) {
 					t.Errorf("editor navigation or requests cross workspaces on %s", path)
@@ -520,8 +547,8 @@ func TestPostgresPersonalWorkspace(t *testing.T) {
 			if code != 200 || !strings.Contains(body, `data-testid="personal-navigation"`) || strings.Contains(body, `href="/admin`) || !strings.Contains(body, `href="/account/oidc/clients"`) {
 				t.Errorf("reader must see own settings without management access (%d)", code)
 			}
-			code, body, _ = s.page(t, "GET", "/admin/topic", "author-session", nil)
-			if code != 200 || !strings.Contains(body, `data-testid="admin-account-nav"`) || strings.Contains(body, `data-testid="personal-navigation"`) {
+			code, body, _ = s.page(t, "GET", "/account/note", "author-session", nil)
+			if code != 200 || strings.Contains(body, `data-testid="admin-account-nav"`) || !strings.Contains(body, `data-testid="personal-navigation"`) {
 				t.Errorf("publishing should stay in its own workspace (%d)", code)
 			}
 			code, body, _ = s.page(t, "GET", profilePath(&s.author), "author-session", nil)
@@ -536,7 +563,7 @@ func TestPostgresAccountDestinations(t *testing.T) {
 	for _, theme := range []string{"indie", "cactus", "folio"} {
 		t.Run(theme, func(t *testing.T) {
 			s := readerInteractionSite(t, theme)
-			paths := []string{"/account/topic", "/account/statuses", "/account/interactions", "/following", "/following/saved", libraryPath, "/following/private"}
+			paths := []string{"/account/note", "/account/interactions", "/following", "/following/saved", libraryPath, "/following/private"}
 			for _, token := range []string{"author-session", "reader-session"} {
 				code, body, _ := s.page(t, "GET", "/account", token, nil)
 				if code != 200 {
@@ -545,10 +572,25 @@ func TestPostgresAccountDestinations(t *testing.T) {
 				if strings.Contains(body, `class="account-shortcuts"`) != (token == "author-session") {
 					t.Error("incorrect author shortcuts for account role")
 				}
+				if strings.Contains(body, `href="/account/statuses"`) {
+					t.Error("dashboard offers a second short-post composer instead of one entry with audience choices")
+				}
 				for _, path := range paths {
-					if strings.Contains(body, `href="`+path+`"`) != (token == "author-session") {
+					if strings.Contains(body, `href="`+path+`"`) != (token == "author-session" || path == savedPostsPath) {
 						t.Errorf("%s wrong access link %s", token, path)
 					}
+				}
+			}
+			for _, active := range []string{"/account/note", accountStatusesPath} {
+				code, body, _ := s.page(t, "GET", active, "author-session", nil)
+				_, nav, found := strings.Cut(body, `data-testid="note-audiences"`)
+				nav, _, _ = strings.Cut(nav, "</nav>")
+				if code != 200 || !found || !strings.Contains(nav, `href="/account/note"`) ||
+					!strings.Contains(nav, `href="/account/statuses"`) || !strings.Contains(nav, `href="`+active+`" aria-current="page"`) {
+					t.Errorf("%s does not distinguish public and off-list posting", active)
+				}
+				if active == accountStatusesPath && (!strings.Contains(body, `id="statuses"`) || strings.Contains(body, `value="public"`)) {
+					t.Error("off-list composer must keep history accessible and cannot publish publicly")
 				}
 			}
 			for _, tc := range []struct {
@@ -560,7 +602,7 @@ func TestPostgresAccountDestinations(t *testing.T) {
 				{"/account/interactions", `value="quote_policy"`, []string{`value="publish_status"`, `class="following-tabs"`}},
 				{"/following/saved", `id="saved"`, []string{`value="approval"`, `value="publish_status"`}},
 				{"/following/tags", `value="tag"`, []string{`value="approval"`, `value="publish_status"`}},
-				{"/account/topic", `id="topicContent"`, []string{`data-testid="health-database"`}},
+				{"/account/note", `id="noteContent"`, []string{`data-testid="health-database"`}},
 			} {
 				code, body, _ := s.page(t, "GET", tc.path, "author-session", nil)
 				if code != 200 || !strings.Contains(body, tc.want) {
@@ -571,7 +613,11 @@ func TestPostgresAccountDestinations(t *testing.T) {
 						t.Errorf("%s contains %s", tc.path, forbidden)
 					}
 				}
-				if code, _, _ := s.page(t, "GET", tc.path, "reader-session", nil); code != 403 {
+				want := 403
+				if tc.path == savedPostsPath {
+					want = 200
+				}
+				if code, _, _ := s.page(t, "GET", tc.path, "reader-session", nil); code != want {
 					t.Errorf("reader GET %s returned %d", tc.path, code)
 				}
 			}
@@ -597,16 +643,16 @@ func TestPostgresAccountDestinations(t *testing.T) {
 				t.Fatal(err)
 			}
 			code, account, _ := s.page(t, "GET", "/account", "author-session", nil)
-			if code != 200 || !strings.Contains(account, `href="/account/topic"`) || !strings.Contains(account, `href="/following"`) || strings.Contains(account, `href="/admin/"`) {
+			if code != 200 || !strings.Contains(account, `href="/account/note"`) || !strings.Contains(account, `href="/following"`) || strings.Contains(account, `href="/admin/"`) {
 				t.Errorf("editor account has incorrect navigation, status %d", code)
 			}
-			for _, path := range []string{accountStatusesPath, interactionSettingsPath, followedTagsPath, savedPostsPath, libraryPath} {
+			for _, path := range []string{accountStatusesPath, interactionSettingsPath, followedTagsPath, libraryPath} {
 				code, _, _ := s.page(t, "GET", path, "author-session", nil)
 				if strings.Contains(account, `href="`+path+`"`) || code != 403 {
 					t.Errorf("editor without a handle has access to %s, status %d", path, code)
 				}
 			}
-			if code, _, _ := s.page(t, "GET", "/account/topic", "author-session", nil); code != 200 {
+			if code, body, _ := s.page(t, "GET", "/account/note", "author-session", nil); code != 200 || strings.Contains(body, `href="/account/statuses"`) || !strings.Contains(body, `id="noteContent"`) {
 				t.Errorf("editor quick post status %d", code)
 			}
 		})

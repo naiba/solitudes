@@ -25,7 +25,7 @@ func statusObjectID(id string) string { return publicBaseURL() + "/ap/statuses/"
 func newStatus(r *http.Request, owner *model.Account) (*model.FederatedStatus, error) {
 	p := &model.FederatedStatus{ID: uuid.NewString(), AccountID: owner.ID, Audience: formValue(r, "audience"), Body: strings.TrimSpace(formValue(r, "body")), Warning: strings.TrimSpace(formValue(r, "cw")), CreatedAt: time.Now().UTC().Truncate(time.Microsecond)}
 	p.UpdatedAt = p.CreatedAt
-	// The public composer creates a Topic, which has no separate warning field.
+	// The public composer creates a Note, which has no separate warning field.
 	publicQuote := p.Audience == model.AudiencePublic && formValue(r, "quote") != "" && p.Warning == ""
 	if !publicQuote && p.Audience != model.AudienceFollowers && p.Audience != model.AudienceUnlisted {
 		return nil, newHTTPError(400)
@@ -363,9 +363,9 @@ func publishPublicQuote(w http.ResponseWriter, r *http.Request, owner *model.Acc
 	if !owner.Role.CanPublish() || p.Quote == "" {
 		return newHTTPError(403)
 	}
-	// The public post has one canonical Topic identity, including feeds,
+	// The public post has one canonical Note identity, including feeds,
 	// the outbox, moderation, editor and withdrawal.
-	return saveArticle(w, r, owner, publishArticle{Content: p.Body, Tags: shortPostTag, Template: solitudes.ArticleTemplateID, Visibility: model.VisibilityPublic}, &p.OutgoingQuote)
+	return saveArticle(w, r, owner, publishArticle{Content: p.Body, ObjectType: model.ObjectNote, Template: solitudes.ArticleTemplateID, Visibility: model.VisibilityPublic}, &p.OutgoingQuote)
 }
 
 func publishStatus(r *http.Request, owner *model.Account) error {

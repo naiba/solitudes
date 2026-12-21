@@ -826,6 +826,15 @@ func (m articleWebmentions) Count() int {
 	return m.ResponseCount + m.LikeCount + m.RepostCount + m.BookmarkCount
 }
 
+// Keep every signed activity for Undo, but count one like and one repost per
+// federated actor. Webmentions without a verified actor keep their own IDs.
+const visibleArticleReaction = `status='verified' AND NOT is_spam AND NOT held_while_closed AND
+ (type NOT IN ('like','repost') OR coalesce(remote_actor_id,'')='' OR NOT EXISTS (
+ SELECT 1 FROM webmentions earlier WHERE earlier.article_id=webmentions.article_id
+ AND earlier.remote_actor_id=webmentions.remote_actor_id AND earlier.type=webmentions.type
+ AND earlier.status='verified' AND NOT earlier.is_spam AND NOT earlier.held_while_closed
+ AND (earlier.created_at,earlier.id)<(webmentions.created_at,webmentions.id)))`
+
 func loadArticleWebmentions(db *gorm.DB, articleID string) (articleWebmentions, error) {
 	var rows []struct {
 		model.Webmention
@@ -838,8 +847,8 @@ func loadArticleWebmentions(db *gorm.DB, articleID string) (articleWebmentions, 
  SELECT w.*, count(*) OVER (PARTITION BY category) AS total,
  row_number() OVER (PARTITION BY category ORDER BY coalesce(published_at,created_at) DESC,id DESC) AS position
  FROM (SELECT *, CASE WHEN type IN ('like','repost','bookmark') THEN type ELSE 'responses' END AS category
- FROM webmentions WHERE article_id=? AND status=? AND NOT is_spam AND NOT held_while_closed) w
- ) ranked WHERE position<=500 ORDER BY position DESC`, articleID, model.WebmentionVerified).Scan(&rows).Error
+ FROM webmentions WHERE article_id=? AND `+visibleArticleReaction+`) w
+ ) ranked WHERE position<=500 ORDER BY position DESC`, articleID).Scan(&rows).Error
 	if err != nil {
 		return grouped, err
 	}

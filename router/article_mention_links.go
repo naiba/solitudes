@@ -14,10 +14,10 @@ import (
 
 // Feeds include full articles. Home and archive lists only render short
 // post bodies, so the other entries do not need an actor lookup.
-func loadListMentionProfiles(db *gorm.DB, articles []model.Article, topicsOnly bool) {
+func loadListMentionProfiles(db *gorm.DB, articles []model.Article, notesOnly bool) {
 	var posts []*model.Article
 	for i := range articles {
-		if len(articles[i].FederationMentions) != 0 && (!topicsOnly || articles[i].IsTopic()) {
+		if len(articles[i].FederationMentions) != 0 && (!notesOnly || articles[i].IsShortPost()) {
 			posts = append(posts, &articles[i])
 		}
 	}

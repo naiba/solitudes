@@ -159,7 +159,7 @@ if (theme === 'indie') {
     await login(page, 'author');
     await page.setViewportSize({width: 390, height: 844});
     for (const [url, count] of [['/admin/users', 2], ['/admin/audit', 2], ['/admin/oidc/clients', 1],
-      ['/admin/publish', 6], ['/admin/topic', 2], ['/admin/emojis?category=all', 1]] as const) {
+      ['/account/publish', 6], ['/account/note', 2], ['/admin/emojis?category=all', 1]] as const) {
       expect((await page.goto(url))?.status()).toBe(200);
       const selects = page.locator('main select');
       expect(await selects.count(), url).toBeGreaterThanOrEqual(count);
@@ -238,7 +238,7 @@ for (const profile of profiles) for (const color of colors) {
       }
       await page.locator('.emoji-entry:visible').first().scrollIntoViewIfNeeded();
       await capture('management-list');
-      for (const [url, name] of [['/admin/topic', 'topic'], ['/admin/publish', 'publish']] as const) {
+      for (const [url, name] of [['/account/note', 'note'], ['/account/publish', 'publish']] as const) {
         await visit(url);
         await page.waitForFunction(() => typeof vditor !== 'undefined' && !!vditor.vditor?.lute);
         if (name === 'publish') {
@@ -380,10 +380,10 @@ for (const profile of profiles) for (const color of colors) {
     await page.getByTestId('private-conversation').first().locator('a.private-conversation-link').click();
     await checkToolbar('private-conversation', '私信', 'private-conversation-hint');
     await login(page, 'reader');
-    await visit('/tags/Topic/');
-    await expect(page.getByTestId('topic-content').locator('img.custom-emoji')).toHaveCount(2);
-    await expect(page.getByTestId('topic-content').locator('img.custom-emoji').first()).toHaveCSS('display', 'inline-block');
-    await capture('topics');
+    await visit('/notes/');
+    await expect(page.getByTestId('note-content').locator('img.custom-emoji')).toHaveCount(2);
+    await expect(page.getByTestId('note-content').locator('img.custom-emoji').first()).toHaveCSS('display', 'inline-block');
+    await capture('notes');
     for (const slug of ['about-the-site', 'field-notes']) {
       await visit('/' + [slug, theme, profile, color].join('-'));
       await expect(page.locator('[data-author-markdown] img.custom-emoji')).toHaveCount(2);

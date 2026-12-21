@@ -498,8 +498,8 @@ func TestPostgresListedReplyBecomesPrivate(t *testing.T) {
 	site := newFollowingTestSite(t, "indie")
 	remote := newFollowableServer(t)
 	followBob(t, site, remote)
-	root := remote.note("bob", "discussion", "topic", true)
-	site.inbox(t, remote, "bob", map[string]any{"id": remote.actor("bob") + "/topic", "actor": remote.actor("bob"), "type": "Create", "object": root})
+	root := remote.note("bob", "discussion", "note", true)
+	site.inbox(t, remote, "bob", map[string]any{"id": remote.actor("bob") + "/note", "actor": remote.actor("bob"), "type": "Create", "object": root})
 	var post model.RemotePost
 	if err := site.db.Take(&post, "object_id=?", root["id"]).Error; err != nil {
 		t.Fatal(err)

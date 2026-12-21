@@ -51,7 +51,7 @@ func commentText(content string, markdown bool) string {
 
 // commentExcerpt is one line inside a list or a link. Only emoji may add
 // markup. Count each image as one character so clipping never splits a
-// shortcode or its HTML. Topic lists leave the length to CSS (limit 0).
+// shortcode or its HTML. Note lists leave the length to CSS (limit 0).
 func commentExcerpt(content string, markdown bool, source, tags string, limit int) template.HTML {
 	var lookup func(string) string
 	if source == "" {

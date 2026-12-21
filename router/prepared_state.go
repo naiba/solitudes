@@ -168,7 +168,7 @@ func commentState(comment *model.Comment) (*preparedState, error) {
 // its comments' activities depend on. The tags are among them: changed by
 // a rename (retag) or a save meanwhile, an Update went out with the tags
 // as they were before, and an editor's save wrote a renamed tag back.
-var preparedArticleColumns = []string{"id", "visibility", "federation_generation", "slug", "updated_at", "author_id", "template_id", "tags", "disable_comment", "pinned"}
+var preparedArticleColumns = []string{"id", "visibility", "federation_generation", "slug", "updated_at", "author_id", "template_id", "object_type", "tags", "disable_comment", "pinned"}
 
 // readPreparedArticle reads an article's prepared columns, locked when
 // lock; nil when it is gone.
@@ -194,8 +194,8 @@ func articleFingerprint(article *model.Article) string {
 	if article.AuthorID != nil {
 		author = *article.AuthorID
 	}
-	return fmt.Sprintf("%t %t %d %q %d %s %d %q", article.Pinned, article.Public(), article.FederationGeneration, article.Slug, article.UpdatedAt.UnixMicro(), author,
-		article.TemplateID, []string(article.Tags))
+	return fmt.Sprintf("%t %t %d %q %d %s %d %q %q", article.Pinned, article.Public(), article.FederationGeneration, article.Slug, article.UpdatedAt.UnixMicro(), author,
+		article.TemplateID, article.ObjectType, []string(article.Tags))
 }
 
 func commentFingerprint(comment *model.Comment) string {

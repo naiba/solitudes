@@ -20,13 +20,13 @@ import (
 // Fixtures provide actual articles/comments to the real templates, including
 // branches that otherwise disappear when template queries return no rows.
 type articleLinkQueries struct {
-	article, topic *model.Article
-	comment        *model.Comment
+	article, note *model.Article
+	comment       *model.Comment
 }
 
 func (q articleLinkQueries) Articles(_ string, _ int, filters ...string) []*model.Article {
-	if len(filters) > 0 && filters[0] == "tag" {
-		return []*model.Article{q.topic}
+	if len(filters) >= 2 && filters[0] == "archive" && filters[1] == "notes" {
+		return []*model.Article{q.note}
 	}
 	return []*model.Article{q.article}
 }
@@ -69,9 +69,9 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 			story.Chapters = []*model.Article{&neighbor}
 			comment := &model.Comment{ID: "comment", Article: story, Version: 2, ReplyCount: 1, Content: "Comment text"}
 			story.Comments = []*model.Comment{comment}
-			topic := *story
-			topic.RawTags = "Topic"
-			queries := articleLinkQueries{article: story, topic: &topic, comment: comment}
+			note := *story
+			note.ObjectType = "Note"
+			queries := articleLinkQueries{article: story, note: &note, comment: comment}
 			render := func(t *testing.T, name string, data viewData) *goquery.Document {
 				t.Helper()
 				data["navigation"] = pageNavigation{}
@@ -238,12 +238,12 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 				{"article_compare", `[data-testid="compare-form"]`, "/compare", "", "", viewData{"article": story, "before": story, "after": story}},
 				{"article_compare", `.compare-titles a`, "/v3", "", "", viewData{"article": story, "before": story, "after": story}},
 				{"article_list_entry", `[data-testid="article-list-link"]`, "", "", "", viewData{}},
-				{"search", `.search-result-title`, "", "", "", viewData{"results": []*model.Article{story}}},
+				{"search", `.search-result-title`, "", "", "", viewData{"results": []searchResp{{ArticleIndex: model.ArticleIndex{Slug: story.Slug, Title: story.Title}, PublicationType: "article", CreatedAt: story.CreatedAt}}}},
 				{"user_profile", `[data-testid="public-profile-article"]`, "", "", "", viewData{"profile": model.Account{Nickname: "Reader"}, "articles": []*model.Article{story}, "comments": []*model.Comment{comment}, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}}},
 				{"user_profile", `[data-testid="public-profile-comment-article"]`, "", "thread=comment", "comment-comment", viewData{"profile": model.Account{Nickname: "Reader"}, "comments": []*model.Comment{comment}, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}}},
-				{"index", `[data-testid="home-comment-link"], [data-testid="topic-comment-link"]`, "", "thread=comment", "comment-comment", viewData{}},
-				{"index", `[data-testid="topic-reply-link"]`, "", "", "", viewData{}},
-				{"reader_circle", `[data-testid="reader-circle-activity-link"]`, "", "thread=comment", "comment-comment", viewData{"page": 1, "activity": []readerCircleActivity{{AccountID: "member", Kind: "comment", ArticleSlug: slug, ArticleTitle: title, CommentID: "comment"}}}},
+				{"index", `[data-testid="home-comment-link"], [data-testid="note-comment-link"]`, "", "thread=comment", "comment-comment", viewData{}},
+				{"index", `[data-testid="note-reply-link"]`, "", "", "", viewData{}},
+				{"reader_circle", `[data-testid="reader-circle-activity-link"]`, "", "thread=comment", "comment-comment", viewData{"page": 1, "reader_count": 1, "activity": []readerCircleActivity{{AccountID: "member", Kind: "comment", ArticleSlug: slug, ArticleTitle: title, CommentID: "comment"}}}},
 			} {
 				t.Run(tc.name+"/"+tc.selector, func(t *testing.T) {
 					checkLinks(t, render(t, tc.name, tc.data), tc.selector, tc.suffix, tc.query, tc.fragment)
@@ -256,12 +256,12 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 					selector = `.hero-title a, .journal-read-link, .journal-secondary-story h2 a`
 				}
 				checkLinks(t, doc, selector, "", "", "")
-				attrs := doc.Find("[data-topic-slug], [data-story-slug]")
+				attrs := doc.Find("[data-note-slug], [data-story-slug]")
 				if attrs.Length() == 0 {
 					t.Fatal("missing raw slug attributes")
 				}
 				attrs.Each(func(_ int, node *goquery.Selection) {
-					if got := node.AttrOr("data-topic-slug", node.AttrOr("data-story-slug", "")); got != slug {
+					if got := node.AttrOr("data-note-slug", node.AttrOr("data-story-slug", "")); got != slug {
 						t.Errorf("raw slug encoded: %q", got)
 					}
 				})
@@ -286,7 +286,7 @@ func TestAdminArticleSlugLinks(t *testing.T) {
 	story := &model.Article{ID: "story", Slug: slug, Title: "Article", Version: 2}
 	conf := &model.Config{}
 	conf.Site.Domain = "example.test"
-	for _, name := range []string{"articles", "comments", "media", "topic"} {
+	for _, name := range []string{"articles", "comments", "media", "note"} {
 		t.Run(name, func(t *testing.T) {
 			data := viewData{
 				"articles":   []*model.Article{story},
@@ -305,7 +305,7 @@ func TestAdminArticleSlugLinks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if name == "topic" {
+			if name == "note" {
 				if !strings.Contains(doc.Find("script:not([src])").Text(), `window.location.href = "/" + encodeURIComponent(data.Slug)`) {
 					t.Error("quick publish redirect must encode its slug")
 				}
@@ -345,7 +345,7 @@ func TestPublishArticleSlugHint(t *testing.T) {
 			tr := &translator.Translator{Translator: catalog, Trans: catalog}
 			var output bytes.Buffer
 			const slug = "中文 C#? % & +"
-			if err := engine.Render(&output, "admin/publish", viewData{"WorkspaceRoot": "/admin", "Path": "/admin/publish", "Tr": tr, "Conf": &model.Config{}, "Account": &model.Account{Role: model.RoleAdmin}, "Data": viewData{"article": &model.Article{Slug: slug}}}); err != nil {
+			if err := engine.Render(&output, "admin/publish", viewData{"WorkspaceRoot": "/account", "Personal": true, "Path": "/account/publish", "Tr": tr, "Conf": &model.Config{}, "Account": &model.Account{Role: model.RoleAdmin}, "Data": viewData{"article": &model.Article{Slug: slug}}}); err != nil {
 				t.Fatal(err)
 			}
 			doc, err := goquery.NewDocumentFromReader(&output)

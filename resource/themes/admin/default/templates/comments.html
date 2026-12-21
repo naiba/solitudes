@@ -4,10 +4,23 @@
 
 <div class="admin-container">
     <div class="page-header">
-        <h1 class="page-title">{{.Tr.T "manage_comments"}}</h1>
+        <h1 class="page-title">{{.Tr.T "site_comments"}}</h1>
         <p class="page-subtitle">{{.Tr.T "comments_subtitle"}}</p>
     </div>
 
+    {{with .Data.reports}}
+    <section class="admin-card">
+        <h2>{{$.Tr.T "article_reports"}}</h2>
+        {{range .}}
+        <form method="post" action="/admin/comments/reports/resolve">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <a href="/{{pathEscape .Article.Slug}}">{{or .Article.Title .Article.Slug}}</a>
+            <p>{{.Reason}}</p>
+            <button class="admin-button">{{$.Tr.T "resolve_report"}}</button>
+        </form>
+        {{end}}
+    </section>
+    {{end}}
     {{with .Data.filter_account}}<p class="admin-filter-chip" data-testid="comments-account-filter">{{$.Tr.T "filter_by_user" .Nickname}} <a href="/admin/comments?status={{$.Data.status}}">{{$.Tr.T "clear_filter"}}</a> · <a href="/admin/users/{{.ID}}">{{$.Tr.T "user_open_detail"}}</a></p>{{end}}
     <nav class="comment-filter-bar" aria-label="{{.Tr.T "status"}}">
         <a href="?status=all{{if .Data.scope}}&scope=replies{{end}}{{with .Data.filter_account}}&account={{.ID}}{{end}}" class="comment-filter-link{{if eq .Data.status "all"}} active{{end}}">

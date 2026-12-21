@@ -178,9 +178,9 @@ func TestPostgresOperationHistory(t *testing.T) {
 
 func TestPostgresPublishCheckVisibility(t *testing.T) {
 	s := newFollowingTestSite(t, "indie")
-	s.pages.Post("/admin/publish/check", requirePublishRole, checkArticleLinks)
+	s.pages.Post("/account/publish/check", requirePublishRole, checkArticleLinks)
 	closed := time.Now().Add(-time.Hour)
-	poll := model.Article{Title: "closed", Slug: "closed-poll", RawTags: topicTag, Content: "vote", TemplateID: solitudes.ArticleTemplateID, Visibility: model.VisibilityPublic, TopicPoll: &model.Poll{Choices: []string{"A", "B"}, Counts: []int64{2, 1}, EndsAt: &closed}}
+	poll := model.Article{Title: "closed", Slug: "closed-poll", ObjectType: "Question", Content: "vote", TemplateID: solitudes.ArticleTemplateID, Visibility: model.VisibilityPublic, NotePoll: &model.Poll{Choices: []string{"A", "B"}, Counts: []int64{2, 1}, EndsAt: &closed}}
 	if err := s.db.Create(&poll).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestPostgresPublishCheckVisibility(t *testing.T) {
 	}
 	post := func(content, visibility, session string, status int) linkReport {
 		t.Helper()
-		code, body, _ := s.page(t, "POST", "/admin/publish/check", session, url.Values{"content": {content}, "visibility": {visibility}})
+		code, body, _ := s.page(t, "POST", "/account/publish/check", session, url.Values{"content": {content}, "visibility": {visibility}})
 		if code != status || strings.Contains(body, "secret") {
 			t.Fatalf("got %d expected %d", code, status)
 		}

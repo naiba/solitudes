@@ -162,14 +162,14 @@ func TestPostgresAnArticleChangeIsSavedWithItsDelivery(t *testing.T) {
 	solitudes.System.Search = index
 	t.Cleanup(func() { solitudes.System.Search = previousSearch })
 	app := newTestRouter()
-	app.Post("/admin/publish", func(writer http.ResponseWriter, httpRequest *http.Request) error {
+	app.Post("/account/publish", func(writer http.ResponseWriter, httpRequest *http.Request) error {
 		requestValue(httpRequest, solitudes.CtxAccount, &site.author)
 		return publishHandler(writer, httpRequest)
 	})
 	failInserts(t, site.db, "fediverse_deliveries")
 	form := url.Values{"id": {site.post.ID}, "title": {site.post.Title}, "content": {"An edit nobody hears of"}, "slug": {site.post.Slug},
 		"template": {strconv.Itoa(int(solitudes.ArticleTemplateID))}, "visibility": {string(model.VisibilityPublic)}, "new_version": {"0"}}
-	request := httptest.NewRequest(http.MethodPost, "/admin/publish", strings.NewReader(form.Encode()))
+	request := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response, err := testRequest(app, request)
 	if err != nil {

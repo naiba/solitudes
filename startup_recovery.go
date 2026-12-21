@@ -71,7 +71,13 @@ func recoverSearchDocuments() error {
 	if err := System.DB.Raw("SELECT (SELECT count(*) FROM articles)+(SELECT count(*) FROM article_histories)").Row().Scan(&expected); err != nil {
 		return err
 	}
-	if have >= expected {
+	// A complete document count does not guarantee the current fields:
+	// older indexes have no tags, publication types or dates.
+	marker, err := System.Search.GetInternal([]byte(searchSchema))
+	if err != nil {
+		return err
+	}
+	if have >= expected && len(marker) > 0 {
 		return nil
 	}
 	if err := indexAllArticles(System.Search, System.DB); err != nil {

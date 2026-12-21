@@ -33,12 +33,9 @@ type JiebaTokenizer struct {
 	tokenizeMode gojieba.TokenizeMode
 }
 
-// CleanText folds a token for the index: lower case, and Traditional
-// Chinese to Simplified. OpenCC only changes Chinese characters, so ASCII
-// tokens (English words, numbers, spaces, punctuation: most tokens of most
-// posts) skip it. Run on every token, the conversion made searching, which
-// re-indexes its candidate posts to highlight them, take over 200 ms and
-// allocate over 100 MB per request.
+// CleanText lowercases tokens and converts Traditional Chinese to Simplified.
+// Skip OpenCC for ASCII tokens during indexing, query analysis and the
+// reanalysis of stale hits. The conversion cannot change these tokens.
 func CleanText(text string) string {
 	text = strings.ToLower(text)
 	if isASCII(text) {

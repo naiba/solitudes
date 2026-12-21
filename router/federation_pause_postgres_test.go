@@ -182,13 +182,13 @@ func TestPostgresAuthorWhoCannotPublishIsPausedAndResumes(t *testing.T) {
 	}
 }
 
-// A short post (tagged Topic) goes out as a Note, so Mastodon shows it
+// A short post goes out as a Note, so Mastodon shows it
 // whole; its pictures are attachments. Other articles stay Articles.
 func TestPostgresShortPostsGoOutAsNotes(t *testing.T) {
 	site := newFediverseTestSite(t)
 	short := model.Article{ID: "4f9f3a6e-0c56-4e1c-9a33-5c0a8e2f7d11", Title: "20261215093000", Slug: "20261215093000",
 		Content: "Coffee by the **river**.\n\n![a cat on a wall](/upload/cat.png)\n\nSee you soon.", TemplateID: solitudes.ArticleTemplateID,
-		Version: 1, Visibility: model.VisibilityPublic, AuthorID: &site.author.ID, RawTags: "Topic,life"}
+		Version: 1, Visibility: model.VisibilityPublic, AuthorID: &site.author.ID, ObjectType: "Note", RawTags: "life"}
 	if err := site.db.Create(&short).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -38,9 +38,9 @@ func TestPostgresHomeArticlesChronologyAndPopularPool(t *testing.T) {
 		}
 		stories = append(stories, article)
 	}
-	// Topics neither consume the recent-article budget nor enter the pool.
+	// Notes neither consume the recent-article budget nor enter the pool.
 	for i := 0; i < 5; i++ {
-		article := model.Article{Slug: fmt.Sprintf("topic-%d", i), RawTags: "Topic", Title: "Topic", Content: "A note",
+		article := model.Article{Slug: fmt.Sprintf("note-%d", i), ObjectType: "Note", Title: "Note", Content: "A note",
 			TemplateID: solitudes.ArticleTemplateID, ReadNum: 10000, CreatedAt: now.Add(time.Hour)}
 		if err := db.Create(&article).Error; err != nil {
 			t.Fatal(err)
@@ -225,15 +225,15 @@ func queryArticleFixture(db *gorm.DB, account *model.Account) (articleQueryFixtu
 	q := &TemplateQueries{db: db, account: account}
 	var d articleQueryFixture
 	var err error
-	d.Articles, err = q.Articles("newest", 16, "without_tag", "Topic")
+	d.Articles, err = q.Articles("newest", 16, "archive", "posts")
 	if err != nil || len(d.Articles) == 0 {
 		return d, err
 	}
-	d.MostRead, err = q.Articles("reads", 3, "without_tag", "Topic", "template", "1")
+	d.MostRead, err = q.Articles("reads", 3, "archive", "posts", "template", "1")
 	if err != nil {
 		return d, err
 	}
-	pool, err := q.Articles("reads", 10, "without_tag", "Topic", "template", "1", "exclude", d.Articles[0].ID)
+	pool, err := q.Articles("reads", 10, "archive", "posts", "template", "1", "exclude", d.Articles[0].ID)
 	if err != nil {
 		return d, err
 	}

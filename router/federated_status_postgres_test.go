@@ -297,13 +297,13 @@ func TestPostgresPublicQuote(t *testing.T) {
 			t.Fatalf("post public quote: %d", code)
 		}
 		var article model.Article
-		if err := s.db.Take(&article, "content=?", form.Get("body")).Error; err != nil || !article.IsTopic() || !article.Public() || to != articlePathOf(&article) {
-			t.Fatalf("not a public topic %s %+v %v", to, article, err)
+		if err := s.db.Take(&article, "content=?", form.Get("body")).Error; err != nil || !article.IsShortPost() || !article.Public() || to != articlePathOf(&article) {
+			t.Fatalf("not a public note %s %+v %v", to, article, err)
 		}
 		id := articleObjectIDOf(&article)
 		var req model.FediverseDelivery
 		if err := s.db.Take(&req, "activity='QuoteRequest' AND object_id=?", id).Error; err != nil || !strings.Contains(req.Payload, id+"/quote") {
-			t.Fatalf("request for public topic %v %+v", err, req)
+			t.Fatalf("request for public note %v %+v", err, req)
 		}
 		deliverDueActivities()
 		if len(f.received("QuoteRequest")) != 1 {
@@ -794,7 +794,7 @@ func TestPostgresPublicQuoteLifecycle(t *testing.T) {
 	edit := func(visibility model.ArticleVisibility, text string) {
 		t.Helper()
 		article.Content = text
-		if code := save(articleForm(article, visibility, "Topic")); code != 200 {
+		if code := save(articleForm(article, visibility, "Note")); code != 200 {
 			t.Fatalf("edit %s: %d", visibility, code)
 		}
 	}

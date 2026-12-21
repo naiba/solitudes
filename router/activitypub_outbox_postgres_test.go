@@ -60,7 +60,7 @@ func TestPostgresOutboxAnonymousHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	note := s.post
-	note.ID, note.Slug, note.RawTags, note.FederationGeneration = "", "greeting", "Topic", 2
+	note.ID, note.Slug, note.ObjectType, note.FederationGeneration = "", "greeting", "Note", 2
 	note.CreatedAt = s.post.CreatedAt.Add(time.Minute)
 	if err := s.db.Create(&note).Error; err != nil {
 		t.Fatal(err)
@@ -246,7 +246,8 @@ func TestPostgresOutboxPublicationLifecycle(t *testing.T) {
 		t.Helper()
 		post := s.post
 		post.Content = content
-		if status := save(articleForm(post, visibility, "Topic")); status != 200 {
+		post.ObjectType = "Note"
+		if status := save(articleForm(post, visibility, "")); status != 200 {
 			t.Fatalf("save: %d", status)
 		}
 	}

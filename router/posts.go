@@ -54,21 +54,29 @@ func articleArchivePath(a model.Article) string {
 		return "/books/"
 	case a.TemplateID == solitudes.PageTemplateID:
 		return ""
-	case a.IsTopic():
-		return "/tags/Topic/"
+	case a.IsShortPost():
+		return "/notes/"
 	default:
 		return "/posts/"
 	}
 }
 
-func posts(writer http.ResponseWriter, httpRequest *http.Request) error {
+func posts(w http.ResponseWriter, r *http.Request) error { return postArchive(w, r, false) }
+func notes(w http.ResponseWriter, r *http.Request) error { return postArchive(w, r, true) }
+func postArchive(writer http.ResponseWriter, httpRequest *http.Request, short bool) error {
+	tr := requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator)
+	kind, title, description := "posts", tr.T("posts"), tr.T("posts_all_the_posts")
+	if short {
+		kind, title, description = "notes", tr.T("notes"), tr.T("notes_archive")
+	}
+	base := "/" + kind + "/"
 	page, err := listPage(routeParam(httpRequest, "page"))
 	if err != nil {
 		return err
 	}
 	var articles []model.Article
 	pg, err := pagination.Paging(&pagination.Param{
-		DB:      readableArticles(solitudes.System.DB, currentAccount(writer, httpRequest), accessNoticeFor(writer, httpRequest)).Preload("Author").Where("(array_length(tags, 1) is null OR NOT tags @> ARRAY[?]::varchar[])", "Topic"),
+		DB:      readableArticles(solitudes.System.DB, currentAccount(writer, httpRequest), accessNoticeFor(writer, httpRequest)).Preload("Author").Where("(object_type IN ('Note','Question'))=?", short),
 		Page:    int(page),
 		Limit:   20,
 		OrderBy: []string{"created_at DESC, id DESC"},
@@ -83,13 +91,15 @@ func posts(writer http.ResponseWriter, httpRequest *http.Request) error {
 	if err := model.AggregateBookCounts(readableArticles(solitudes.System.DB, currentAccount(writer, httpRequest)), articles); err != nil {
 		return err
 	}
-	tr := requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator)
+	if err := loadNoteInteractions(solitudes.System.DB, articles); err != nil {
+		return err
+	}
 	return renderPage(writer, httpRequest, http.StatusOK, "site/posts", injectSiteData(writer, httpRequest, viewData{
-		"title":        tr.T("posts"),
-		"desc":         tr.T("posts_all_the_posts"),
-		"what":         "posts",
-		"navigation":   archiveNavigation(writer, httpRequest, "/posts/", pg),
-		"archive_base": "/posts/",
+		"title":        title,
+		"desc":         description,
+		"what":         kind,
+		"navigation":   archiveNavigation(writer, httpRequest, base, pg),
+		"archive_base": base,
 		"articles":     listArticleByYear(articles),
 		"page":         pg,
 		"noindex":      page > 1,
@@ -325,6 +335,9 @@ func tags(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return err
 	}
 	tr := requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator)
+	if err := loadNoteInteractions(solitudes.System.DB, articles); err != nil {
+		return err
+	}
 	return renderPage(writer, httpRequest, http.StatusOK, "site/posts", injectSiteData(writer, httpRequest, viewData{
 		"title":        tr.T("articles_in", tag),
 		"desc":         tr.T("posts_with_tag", tag),

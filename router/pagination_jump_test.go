@@ -56,12 +56,14 @@ func TestSearchNavigationJumpIsOpenEnded(t *testing.T) {
 			t.Errorf("a single page of results offers a jump: %+v", nav)
 		}
 		nav := searchNavigation(writer, httpRequest, 2, true)
-		if !nav.OpenEnded || nav.TotalPage != 1000 || nav.JumpAction != "/search#search" || len(nav.JumpKeep) != 1 || nav.JumpKeep[0].Value != "go" {
+		if !nav.OpenEnded || nav.TotalPage != 1000 || nav.JumpAction != "/search#search" || len(nav.JumpKeep) != 3 ||
+			nav.JumpKeep[0] != (queryField{Name: "sort", Value: "newest"}) || nav.JumpKeep[1] != (queryField{Name: "type", Value: "note"}) || nav.JumpKeep[2] != (queryField{Name: "w", Value: "go & web"}) ||
+			nav.Next != "/search?page=3&sort=newest&type=note&w=go+%26+web#search" || nav.Previous != "/search?page=1&sort=newest&type=note&w=go+%26+web#search" {
 			t.Errorf("search navigation: %+v", nav)
 		}
 		return nil
 	})
-	response, err := testRequest(app, httptest.NewRequest("GET", "/search?w=go&page=2", nil))
+	response, err := testRequest(app, httptest.NewRequest("GET", "/search?w=go+%26+web&page=2&type=note&sort=newest", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,10 +1,7 @@
 {{define "admin/account_statuses"}}
 {{template "admin/header" .}}
 <div id="main-content" class="following-page reader-library">
-  <header class="account-subheading">
-    <a href="/account">← {{.Tr.T "my_account"}}</a>
-    <h1 class="page-title">{{.Tr.T "status_compose"}}</h1>
-  </header>
+  {{template "admin/note_heading" .}}
   <section id="compose">
     <form class="status-composer" method="post" action="/following/library" data-submit-once>
       <div class="status-editor">

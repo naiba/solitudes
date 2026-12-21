@@ -22,7 +22,7 @@ func TestPostgresPublicCommentExcerptEmoji(t *testing.T) {
 			initializeTestEmojis(t)
 			s.pages.Get("/", index)
 			s.pages.Get("/readers/", readerCircle)
-			note := model.Article{Slug: "beep", RawTags: "Topic", TemplateID: solitudes.ArticleTemplateID, AuthorID: &s.author.ID, Content: "A note"}
+			note := model.Article{Slug: "beep", ObjectType: "Note", TemplateID: solitudes.ArticleTemplateID, AuthorID: &s.author.ID, Content: "A note"}
 			if err := s.db.Create(&note).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -59,7 +59,7 @@ func TestPostgresPublicCommentExcerptEmoji(t *testing.T) {
 				}
 			}
 			home := load("/")
-			for _, link := range []string{"home-comment-link", "topic-comment-link"} {
+			for _, link := range []string{"home-comment-link", "note-comment-link"} {
 				rows := home.Find(`[data-testid="` + link + `"]`)
 				checkLocal(link, rows.Filter(`[href="/beep?thread=`+local.ID+`#comment-`+local.ID+`"]`))
 				other := rows.Filter(`[href$="#comment-` + remote.ID + `"]`)
@@ -70,7 +70,9 @@ func TestPostgresPublicCommentExcerptEmoji(t *testing.T) {
 				}
 			}
 			checkLocal("profile", load("/@morgan").Find(`[data-testid="public-profile-comment"]`))
-			checkLocal("reader circle", load("/readers/").Find(".circle-feed-excerpt"))
+			// The feed also contains article excerpts. Assert this comment by its permalink.
+			circleComment := load("/readers/").Find(`[href="/beep?thread=` + local.ID + `#comment-` + local.ID + `"]`).Closest(".circle-feed-item")
+			checkLocal("reader circle", circleComment.Find(".circle-feed-excerpt"))
 		})
 	}
 }

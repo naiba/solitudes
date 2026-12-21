@@ -50,12 +50,12 @@ func TestBrowserPollPublishing(t *testing.T) {
 			poll.EndsAt = &closed
 			poll.Counts[1], poll.Voters = 1, 1
 		}
-		archive = append(archive, model.Article{AuthorID: &author.ID, Slug: fmt.Sprintf("survey-%d", i), Content: question, RawTags: "Topic", CreatedAt: created, TopicPoll: poll, Visibility: model.VisibilityPublic, TemplateID: solitudes.ArticleTemplateID, Version: 1})
+		archive = append(archive, model.Article{AuthorID: &author.ID, Slug: fmt.Sprintf("survey-%d", i), Content: question, ObjectType: "Question", CreatedAt: created, NotePoll: poll, Visibility: model.VisibilityPublic, TemplateID: solitudes.ArticleTemplateID, Version: 1})
 	}
 	if err := db.Create(&archive).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&model.TopicVote{ArticleID: archive[105].ID, Voter: "local:" + author.ID, Choice: 1}).Error; err != nil {
+	if err := db.Create(&model.NoteVote{ArticleID: archive[105].ID, Voter: "local:" + author.ID, Choice: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 

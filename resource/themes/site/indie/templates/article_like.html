@@ -1,0 +1,68 @@
+{{define "site/interaction_target"}}
+  <input type="hidden" name="id" value="{{.ID}}">
+  <input type="hidden" name="generation" value="{{.FederationGeneration}}">
+{{end}}
+{{define "site/article_like"}}
+{{with .Data.likes}}
+<div id="article-like" class="article-like">
+  {{if or .Liked (not $.Data.article.DisableComment)}}
+    {{if $.Account}}
+      <form method="post" action="/api/article-like">
+        <input type="hidden" name="id" value="{{$.Data.article.ID}}">
+        <input type="hidden" name="generation" value="{{$.Data.article.FederationGeneration}}">
+        <button type="submit" name="action" value="{{if .Liked}}unlike{{else}}like{{end}}" aria-pressed="{{.Liked}}"><span aria-hidden="true">{{if .Liked}}★{{else}}☆{{end}}</span> {{if .Liked}}{{$.Tr.T "article_unlike"}}{{else}}{{$.Tr.T "article_like"}}{{end}}</button>
+      </form>
+    {{else}}
+      <a href="/login?return_to={{printf "/%s#article-like" (pathEscape $.Data.article.Slug)}}">{{$.Tr.T "article_like_login"}}</a>
+    {{end}}
+  {{end}}
+  <span><strong data-testid="article-like-count">{{.Total}}</strong> {{if eq .Total 1}}{{$.Tr.T "article_like_one"}}{{else}}{{$.Tr.T "article_like_total"}}{{end}}</span>
+  {{if $.Account}}
+  <form method="post" action="/api/article-interaction" class="article-buttons">
+    {{template "site/interaction_target" $.Data.article}}
+    <button name="action" value="{{if .Saved}}unsave{{else}}save{{end}}" aria-pressed="{{.Saved}}">{{if .Saved}}{{$.Tr.T "article_unsave"}}{{else}}{{$.Tr.T "article_save"}}{{end}}</button>
+    {{if .CanAnnounce}}<button name="action" value="{{if .Announced}}unannounce{{else}}announce{{end}}" aria-pressed="{{.Announced}}">{{if .Announced}}{{$.Tr.T "article_unannounce"}}{{else}}{{$.Tr.T "article_announce"}}{{end}}</button>{{end}}
+  </form>
+  {{if .QuoteMode}}
+  <details>
+    <summary>{{$.Tr.T "article_quote"}}</summary>
+    <form method="post" action="/api/article-interaction">
+      {{template "site/interaction_target" $.Data.article}}
+      {{if eq .QuoteMode "manual"}}<p>{{$.Tr.T "article_quote_manual"}}</p>{{end}}
+      <label>{{$.Tr.T "article_quote_body"}}<textarea name="body" rows="3" required maxlength="5000"></textarea></label>
+      <button name="action" value="quote">{{$.Tr.T "article_publish_quote"}}</button>
+    </form>
+  </details>
+  {{end}}
+  <details>
+    <summary>{{$.Tr.T "article_more"}}</summary>
+    <form method="post" action="/api/article-interaction">
+      {{template "site/interaction_target" $.Data.article}}
+      <button name="action" value="{{if .Muted}}unmute{{else}}mute{{end}}" aria-pressed="{{.Muted}}">{{if .Muted}}{{$.Tr.T "article_unmute"}}{{else}}{{$.Tr.T "article_mute"}}{{end}}</button>
+    </form>
+    {{if .Reported}}<p>{{$.Tr.T "article_reported"}}</p>{{else}}
+    <form method="post" action="/api/article-interaction">
+      {{template "site/interaction_target" $.Data.article}}
+      <label>{{$.Tr.T "article_reason"}}<textarea name="reason" rows="2" required maxlength="1000"></textarea></label>
+      <button name="action" value="report">{{$.Tr.T "article_report"}}</button>
+    </form>{{end}}
+  </details>
+  {{end}}
+  <details class="article-interactions" {{if gt .Page 1}}open{{end}}>
+    <summary aria-label="{{$.Tr.T "article_interactions"}}"><strong data-testid="article-share-count">{{.Shares}}</strong> {{$.Tr.T "article_shares"}} · <strong data-testid="article-quote-count">{{.QuoteCount}}</strong> {{$.Tr.T "article_quotes"}}</summary>
+    <p>{{$.Tr.T "liked_by"}} · {{.Total}} {{range .LikedBy}}<a href="{{.Link}}" rel="nofollow ugc">{{.Label}}</a> {{end}}</p>
+    <p>{{$.Tr.T "reposted_by"}} · {{.Shares}} {{range .SharedBy}}<a href="{{.Link}}" rel="nofollow ugc">{{.Label}}</a> {{end}}</p>
+    {{range .Quotes}}<p><a href="{{.Link}}" rel="nofollow ugc">{{.Label}}</a></p>{{end}}
+    {{if .Previous}}<a href="?interactions_page={{.Previous}}#article-like">{{$.Tr.T "previous_page"}}</a>{{end}}
+    {{if .Next}}<a href="?interactions_page={{.Next}}#article-like">{{$.Tr.T "next_page"}}</a>{{end}}
+  </details>
+  {{with .ObjectURL}}
+    <details>
+      <summary>{{$.Tr.T "article_like_remote"}}</summary>
+      <p>{{$.Tr.T "article_like_search"}}</p>
+      <code dir="ltr">{{.}}</code>
+    </details>
+  {{end}}
+</div>
+{{end}}
+{{end}}

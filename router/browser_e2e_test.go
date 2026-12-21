@@ -50,7 +50,7 @@ func newThemeBrowserDB(t *testing.T) *gorm.DB {
 		&model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{},
 		// Viewing and voting use separate tables for the public tally,
 		// individual ballots and grants to read a remote Question.
-		&model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.TopicVote{},
+		&model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.NoteVote{},
 		&model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{},
 		&model.OutgoingCharge{}, &model.FormSubmission{}); err != nil {
 		t.Fatal(err)
@@ -191,30 +191,30 @@ func TestBrowserThemeMatrix(t *testing.T) {
 	if err := db.Create(&spamReply).Error; err != nil {
 		t.Fatal(err)
 	}
-	// Keep both topic states in every CI theme run, not only screenshot fixtures.
-	quietTopic := model.Article{AuthorID: &admin.ID, Slug: "visual-topic", Title: "A quiet thought",
-		Content: "Share your favorite reading experience and how you found this space.", RawTags: "Topic,design",
+	// Keep both note states in every CI theme run, not only screenshot fixtures.
+	quietNote := model.Article{AuthorID: &admin.ID, Slug: "visual-note", Title: "A quiet thought",
+		Content: "Share your favorite reading experience and how you found this space.", ObjectType: "Note", RawTags: "design",
 		TemplateID: solitudes.ArticleTemplateID, Version: 1}
-	busyTopic := model.Article{AuthorID: &editor.ID, Slug: "visual-topic-discussion", Title: "A conversation about reading",
-		Content: "What makes a small community worth returning to?\n\nA short thought, followed by a real conversation.", RawTags: "Topic,design",
+	busyNote := model.Article{AuthorID: &editor.ID, Slug: "visual-note-discussion", Title: "A conversation about reading",
+		Content: "What makes a small community worth returning to?\n\nA short thought, followed by a real conversation.", ObjectType: "Note", RawTags: "design",
 		TemplateID: solitudes.ArticleTemplateID, Version: 1}
-	for _, topic := range []*model.Article{&quietTopic, &busyTopic} {
-		if err := db.Create(topic).Error; err != nil {
+	for _, note := range []*model.Article{&quietNote, &busyNote} {
+		if err := db.Create(note).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, comment := range []model.Comment{
-		{ArticleID: &busyTopic.ID, Nickname: "A visitor with a longer name", Email: "topic-guest@example.test", Content: "Guest topic reply: I enjoy discovering new authors."},
-		{ArticleID: &busyTopic.ID, AccountID: &reader.ID, Content: "Member topic reply: " + strings.Repeat("A thoughtful conversation. ", 18)},
-		{ArticleID: &busyTopic.ID, AccountID: &editor.ID, Content: "Editor topic reply: Thanks for sharing what you read."},
-		{ArticleID: &busyTopic.ID, AccountID: &admin.ID, Content: "Admin topic reply: Everyone is welcome to join in."},
-		{ArticleID: &busyTopic.ID, Nickname: "Hidden spam", Content: "topic-spam-must-not-render", IsSpam: true},
+		{ArticleID: &busyNote.ID, Nickname: "A visitor with a longer name", Email: "note-guest@example.test", Content: "Guest note reply: I enjoy discovering new authors."},
+		{ArticleID: &busyNote.ID, AccountID: &reader.ID, Content: "Member note reply: " + strings.Repeat("A thoughtful conversation. ", 18)},
+		{ArticleID: &busyNote.ID, AccountID: &editor.ID, Content: "Editor note reply: Thanks for sharing what you read."},
+		{ArticleID: &busyNote.ID, AccountID: &admin.ID, Content: "Admin note reply: Everyone is welcome to join in."},
+		{ArticleID: &busyNote.ID, Nickname: "Hidden spam", Content: "note-spam-must-not-render", IsSpam: true},
 	} {
 		if err := db.Create(&comment).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := db.Model(&busyTopic).UpdateColumn("comment_num", 4).Error; err != nil {
+	if err := db.Model(&busyNote).UpdateColumn("comment_num", 4).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, templateID := range []byte{solitudes.ArticleTemplateID, solitudes.PageTemplateID} {

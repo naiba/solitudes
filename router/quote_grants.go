@@ -160,6 +160,9 @@ func receiveQuoteRequest(ctx context.Context, a activitypub.Object, sender *mode
 }
 
 func queueQuoteDecision(tx *gorm.DB, work *outgoingWork, g *model.QuoteGrant) error {
+	if strings.HasPrefix(g.Quote, articleObjectID("")) {
+		return decideLocalQuote(tx, work, g)
+	}
 	stamp := quoteStamp(g.ID)
 	// Delete and Accept share a queue key so a withdrawal can cancel a
 	// failed or pending approval even when its POST has already started.

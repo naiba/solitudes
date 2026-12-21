@@ -36,7 +36,7 @@ func TestIndieNavigationMarksOnePageOrParentSection(t *testing.T) {
 	}
 	menu := meta.Config["indie.headermenus"].([]any)
 	story := &model.Article{TemplateID: solitudes.ArticleTemplateID, Slug: "writing"}
-	note := &model.Article{TemplateID: solitudes.ArticleTemplateID, RawTags: "Topic"}
+	note := &model.Article{TemplateID: solitudes.ArticleTemplateID, ObjectType: "Note"}
 	for _, tc := range []struct {
 		path, extra string
 		data        viewData
@@ -57,10 +57,10 @@ func TestIndieNavigationMarksOnePageOrParentSection(t *testing.T) {
 		{"/unlisted-parent", "", viewData{"article": &model.Article{BookRefer: &story.ID}}, "/posts/", "location"},
 		{"/books/3/", "", viewData{"archive_base": "/books/"}, "/books/", "location"},
 		{"/tags/Go%2FWeb/", "", viewData{"archive_base": "/tags/Go%2FWeb/"}, "/tags/", "location"},
-		{"/tags/Topic/", "/tags/Topic", viewData{"archive_base": "/tags/Topic/"}, "/tags/Topic", "page"},
-		{"/tags/Topic/2/", "/tags/Topic", viewData{"archive_base": "/tags/Topic/"}, "/tags/Topic", "location"},
-		{"/note", "/tags/Topic/", viewData{"article": note}, "/tags/Topic/", "location"},
-		{"/note", "", viewData{"article": note}, "/tags/", "location"},
+		{"/notes/", "/notes", viewData{"archive_base": "/notes/"}, "/notes", "page"},
+		{"/notes/2/", "/notes", viewData{"archive_base": "/notes/"}, "/notes", "location"},
+		{"/note", "/notes/", viewData{"article": note}, "/notes/", "location"},
+		{"/note", "", viewData{"article": note}, "", ""},
 		{"/@author", "", viewData{"profile": model.Account{ID: "author"}}, "/readers/", "location"},
 		{"/account/oidc/clients", "", nil, "/account", "location"},
 		{"/accounting", "", nil, "", ""},

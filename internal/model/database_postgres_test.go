@@ -348,3 +348,37 @@ func TestPostgresAuditCompactionAtomicConcurrentAndBounded(t *testing.T) {
 		t.Fatal("recent event removed")
 	}
 }
+
+func TestPostgresCommentSearchIndex(t *testing.T) {
+	db := databasePolicyTestDB(t)
+	var installed bool
+	// Extensions installed in another test's disposable schema disappear
+	// with that schema. Only the current or shared installation is usable.
+	if err := db.Raw(`SELECT EXISTS(SELECT FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+		WHERE e.extname='pg_trgm' AND n.nspname IN ('public',current_schema()) AND has_schema_privilege(n.oid,'USAGE'))`).Scan(&installed).Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := MigrateDatabasePolicy(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var indexes []string
+	if err := db.Raw("SELECT indexdef FROM pg_indexes WHERE schemaname=current_schema() AND tablename='comments' AND indexdef LIKE '%gin_trgm_ops%'").Scan(&indexes).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !installed {
+		if len(indexes) != 0 {
+			t.Fatalf("unexpected dependency on pg_trgm: %v", indexes)
+		}
+		return
+	}
+	if len(indexes) != 1 {
+		t.Fatalf("expected one partial trigram index for public comment searches, got %v", indexes)
+	}
+	for _, predicate := range []string{"USING gin (content", "NOT private", "NOT is_spam", "NOT held_while_closed", "remote_post_id IS NULL", "direct_to = ''"} {
+		if !strings.Contains(indexes[0], predicate) {
+			t.Errorf("missing %q in %s", predicate, indexes[0])
+		}
+	}
+}

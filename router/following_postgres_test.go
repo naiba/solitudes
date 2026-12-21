@@ -297,8 +297,7 @@ func newFollowingTestSite(t *testing.T, theme string) *followingTestSite {
 	pages.Get(followedTagsPath, requireAccount, followedTagsPage)
 	pages.Get(accountStatusesPath, requireAccount, accountStatusesPage)
 	pages.Get(interactionSettingsPath, requireAccount, interactionSettingsPage)
-	pages.Get("/admin/topic", requireAccount, requireAdmin, quickTopicPage)
-	pages.Get("/account/topic", requireAccount, requirePublishRole, quickTopicPage)
+	pages.Get("/account/note", requireAccount, requirePublishRole, quickNotePage)
 	pages.Get(libraryPath, requireAccount, readerLibrary)
 	pages.Post(libraryPath, requireAccount, updateLibrary)
 	pages.Get("/following/library/export", requireAccount, exportSources)
@@ -513,6 +512,70 @@ func checkFollowingAFediverseAccount(t *testing.T, theme string) {
 		t.Fatalf("reactions left: %d, want the boost only", reactions)
 	}
 
+	// Inbox replies do not need to have been fetched by the thread crawler.
+	detail := "/following/posts/" + post.ID
+	for _, muted := range []bool{false, true} {
+		viewer := site.reader
+		if muted {
+			viewer.MutedActors = []string{followUp.RemoteAuthorURL}
+		}
+		notices, err := readerNotifications(site.db, &viewer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var matching []readerNotice
+		for _, n := range notices {
+			if n.Link == detail+"?focus_post="+post.ID+"&focus="+followUp.ID+"#d-"+followUp.ID && n.Kind == "reply" {
+				matching = append(matching, n)
+			}
+		}
+		if len(matching) != map[bool]int{true: 0, false: 1}[muted] || unreadNotifications(&viewer, matching) != len(matching) {
+			t.Errorf("missing or leaked reply notification (muted=%v): %v", muted, notices)
+		} else if !muted {
+			viewer.SeenNotifications = []string{matching[0].Key}
+			if unreadNotifications(&viewer, matching) != 0 {
+				t.Error("acknowledged reply is still unread")
+			}
+		}
+	}
+	_, page, _ := site.page(t, "GET", detail, "reader-session", nil)
+	_, row, _ := strings.Cut(page, `id="d-`+followUp.ID+`"`)
+	row, _, _ = strings.Cut(row, "</li>")
+	if strings.Count(row, `name="comment_id" value="`+followUp.ID+`"`) != 2 || !strings.Contains(row, "discussion-like") || !strings.Contains(row, "discussion-boost") {
+		t.Fatalf("public reply lacks its own like and boost actions")
+	}
+	for _, id := range []string{reply.ID, "bad-id", site.reader.ID} {
+		if code, _, _ := site.page(t, "POST", detail+"/react", "reader-session", url.Values{"kind": {"like"}, "comment_id": {id}}); code != 404 {
+			t.Fatalf("invalid reaction target %q: %d", id, code)
+		}
+	}
+	for _, kind := range []string{"like", "announce"} {
+		form := url.Values{"kind": {kind}, "comment_id": {followUp.ID}}
+		for range 2 {
+			if code, _, _ := site.page(t, "POST", detail+"/react", "reader-session", form); code != 303 {
+				t.Fatalf("reaction on reply %s: %d", kind, code)
+			}
+		}
+		deliverDueActivities()
+		verb := map[string]string{"like": "Like", "announce": "Announce"}[kind]
+		if got := remote.received(verb); len(got) != 2 || activitypub.ID(got[1]["object"]) != answer["id"] {
+			t.Fatalf("wanted one %s addressed to the reply: %+v", verb, got)
+		}
+		_, page, _ = site.page(t, "GET", detail, "reader-session", nil)
+		if strings.Count(page, "Thanks, morgan!") != 1 || !strings.Contains(page, `aria-pressed="true" data-testid="discussion-`+map[string]string{"like": "like", "announce": "boost"}[kind]+`"`) {
+			t.Errorf("duplicate reply or stale %s", kind)
+		}
+		form.Set("undo", "1")
+		if code, _, _ := site.page(t, "POST", detail+"/react", "reader-session", form); code != 303 {
+			t.Fatalf("undo on answer %d", code)
+		}
+		deliverDueActivities()
+		undo := remote.received("Undo")
+		if len(undo) < 2 || activitypub.ID(undo[len(undo)-1].Embedded("object")["object"]) != answer["id"] {
+			t.Fatalf("wrong undo %+v", undo)
+		}
+	}
+
 	// A boost by bob of carol's post is fetched from carol's server.
 	carols := remote.note("carol", "5", "<p>Carol writes.</p>", true)
 	site.inbox(t, remote, "bob", map[string]any{"id": remote.server.URL + "/activities/5", "type": "Announce", "actor": remote.actor("bob"),
@@ -549,7 +612,7 @@ func checkFollowingAFediverseAccount(t *testing.T, theme string) {
 	}
 	deliverDueActivities()
 	undos = remote.received("Undo")
-	if len(undos) != 2 || undos[1].Embedded("object").Type() != "Follow" || undos[1].Embedded("object").String("id") != source.FollowActivityID {
+	if len(undos) != 4 || undos[3].Embedded("object").Type() != "Follow" || undos[3].Embedded("object").String("id") != source.FollowActivityID {
 		t.Fatalf("Undo Follow delivered as %+v", undos)
 	}
 	if _, _, err := model.PruneFollowedContent(t.Context(), site.db, time.Now()); err != nil {

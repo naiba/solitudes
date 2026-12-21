@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/lib/pq"
 	"gorm.io/gorm"
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/content"
 )
 
 const readerCirclePageSize = 12
@@ -22,7 +24,11 @@ type readerCircleMember struct {
 	Bio           string
 	Role          model.Role
 	CreatedAt     time.Time
-	ActivityCount int64
+	PostCount     int64
+	CommentCount  int64
+	Latest        time.Time
+	TotalPosts    int64
+	TotalComments int64
 	Username      *string
 }
 
@@ -37,6 +43,8 @@ type readerCircleActivity struct {
 	GeneratedNoteTitle bool
 	CommentID          string
 	Excerpt            template.HTML
+	PublicationType    string
+	Tags               pq.StringArray `gorm:"type:text[]"`
 	Markdown           bool
 	HappenedAt         time.Time
 }
@@ -83,24 +91,14 @@ type readerEvent struct {
 	GeneratedNoteTitle bool
 	CommentID          string
 	Excerpt            string
+	ObjectType         string
+	TemplateID         byte
+	Tags               pq.StringArray `gorm:"type:text[]"`
 	Markdown           bool
 	HappenedAt         time.Time
 }
 
 const listedReaderCondition = "a.directory_hidden = false AND a.email_verified_at IS NOT NULL AND a.disabled_at IS NULL"
-
-// cleanCommentCondition keeps comments with no spam above them: a reply
-// under spam is hidden with it even when it is clean itself.
-const cleanCommentCondition = `comments.is_spam = false AND (comments.reply_to IS NULL OR NOT EXISTS (
-	WITH RECURSIVE ancestors AS (
-		SELECT parent.id, parent.reply_to, parent.is_spam
-		FROM comments AS parent WHERE parent.id = comments.reply_to
-		UNION ALL
-		SELECT parent.id, parent.reply_to, parent.is_spam
-		FROM comments AS parent JOIN ancestors ON ancestors.reply_to = parent.id
-	)
-	SELECT 1 FROM ancestors WHERE ancestors.is_spam = true
-))`
 
 func readerEvents(limit int) ([]readerEvent, error) {
 	var events []readerEvent
@@ -108,16 +106,16 @@ func readerEvents(limit int) ([]readerEvent, error) {
 		SELECT * FROM (
 			(SELECT a.id AS account_id, a.username, a.nickname, a.role, articles.id AS event_id,
 			        'article' AS kind, articles.slug AS article_slug, articles.title AS article_title, articles.generated_note_title,
-			        '' AS comment_id, '' AS excerpt, false AS markdown, articles.created_at AS happened_at
+			        '' AS comment_id, articles.content AS excerpt, articles.object_type, articles.template_id, articles.tags[1:3] AS tags, false AS markdown, articles.created_at AS happened_at
 			FROM articles JOIN accounts AS a ON a.id = articles.author_id
 			WHERE articles.visibility = 'public' AND `+listedReaderCondition+`
 			ORDER BY articles.created_at DESC, articles.id DESC LIMIT ?)
 			UNION ALL
 			(SELECT a.id, a.username, a.nickname, a.role, comments.id,
 			        'comment', articles.slug, articles.title, articles.generated_note_title,
-			        comments.id::text, comments.content, comments.markdown, comments.created_at
+			        comments.id::text, comments.content, NULL, NULL, NULL, comments.markdown, comments.created_at
 			FROM comments JOIN articles ON articles.id = comments.article_id JOIN accounts AS a ON a.id = comments.account_id
-			WHERE articles.visibility = 'public' AND `+listedReaderCondition+` AND `+cleanCommentCondition+`
+			WHERE articles.visibility = 'public' AND `+listedReaderCondition+` AND `+publicCommentCondition+`
 			ORDER BY comments.created_at DESC, comments.id DESC LIMIT ?)
 		) AS feed
 		ORDER BY feed.happened_at DESC, feed.event_id DESC
@@ -125,25 +123,41 @@ func readerEvents(limit int) ([]readerEvent, error) {
 	return events, err
 }
 
-// activeReaders are the 8 members who took part most recently, with how
-// much they contributed over all time (an article counts 3, a comment 1).
+// Show the eight most recent contributors. Window totals count everyone
+// eligible before LIMIT, so the header and the roster use the same rules.
 // Sorted by latest participation, without an age cutoff: quiet communities
 // must not lose all their members merely because the last conversation
 // was long ago.
 func activeReaders() ([]readerCircleMember, error) {
-	// Paging through excerpts never stops early with fewer than eight
-	// contributors or a large tie. Aggregate only IDs, weights and times.
 	var members []readerCircleMember
+	// Totals cover every contribution. Walk down from hidden comments once,
+	// instead of walking up from every reply. Keep guest parents and use
+	// UNION so an imported cycle can never recurse forever. Limited lists
+	// still check only the ancestors of their newest candidates.
 	err := solitudes.System.DB.Raw(`
- SELECT a.id,a.nickname,a.bio,a.role,a.created_at,a.username,activity.activity_count
- FROM accounts a JOIN (
- SELECT account_id,sum(weight) AS activity_count,max(happened_at) AS latest FROM (
- SELECT author_id AS account_id,3 AS weight,created_at AS happened_at FROM articles WHERE author_id IS NOT NULL AND visibility='public'
- UNION ALL
- SELECT comments.account_id,1,comments.created_at FROM comments JOIN articles ON articles.id=comments.article_id
- WHERE comments.account_id IS NOT NULL AND articles.visibility='public' AND ` + cleanCommentCondition + `
- ) contributions GROUP BY account_id) activity ON activity.account_id=a.id
- WHERE ` + listedReaderCondition + ` ORDER BY activity.latest DESC,a.id DESC LIMIT 8`).Scan(&members).Error
+		WITH RECURSIVE hidden(id) AS (
+			SELECT parent.id FROM comments parent WHERE ` + hiddenComment + `
+			UNION
+			SELECT child.id FROM comments child JOIN hidden ON child.reply_to = hidden.id
+		), contributions AS (
+			SELECT author_id AS account_id, true AS published, created_at AS happened_at
+			FROM articles WHERE author_id IS NOT NULL AND visibility = 'public'
+			UNION ALL
+			SELECT c.account_id, false, c.created_at
+			FROM comments c JOIN articles ON articles.id = c.article_id
+			WHERE c.account_id IS NOT NULL AND articles.visibility = 'public'
+			  AND NOT EXISTS (SELECT 1 FROM hidden WHERE hidden.id = c.id)
+		), activity AS (
+			SELECT account_id, count(*) FILTER (WHERE published) AS post_count,
+			       count(*) FILTER (WHERE NOT published) AS comment_count, max(happened_at) AS latest
+			FROM contributions GROUP BY account_id
+		)
+		SELECT a.id, a.nickname, a.bio, a.role, a.created_at, a.username,
+		       activity.post_count, activity.comment_count, activity.latest,
+		       sum(activity.post_count) OVER () AS total_posts, sum(activity.comment_count) OVER () AS total_comments
+		FROM accounts a JOIN activity ON activity.account_id = a.id
+		WHERE ` + listedReaderCondition + `
+		ORDER BY activity.latest DESC, a.id DESC LIMIT 8`).Scan(&members).Error
 	return members, err
 }
 
@@ -153,11 +167,20 @@ func recentReaderActivity(limit int) ([]readerCircleActivity, error) {
 	events, err := readerEvents(limit)
 	activity := make([]readerCircleActivity, 0, len(events))
 	for _, event := range events {
-		// Reader activity is joined to a local member account.
+		// The circle is public even for signed-in authors. Excerpt applies
+		// anonymous fragment rules before parsing Markdown into plain text.
+		var excerpt template.HTML
+		var publicationType string
+		if event.Kind == "article" {
+			excerpt = template.HTML(template.HTMLEscapeString(content.Excerpt(event.Excerpt, 120)))
+			publicationType = solitudes.PublicationType(event.ObjectType, event.TemplateID)
+		} else {
+			excerpt = commentExcerpt(event.Excerpt, event.Markdown, "", "", 160)
+		}
 		activity = append(activity, readerCircleActivity{AccountID: event.AccountID, Username: event.Username, Nickname: event.Nickname,
 			Role: event.Role, Kind: event.Kind, ArticleSlug: event.ArticleSlug, ArticleTitle: event.ArticleTitle,
 			GeneratedNoteTitle: event.GeneratedNoteTitle, CommentID: event.CommentID,
-			Excerpt: commentExcerpt(event.Excerpt, event.Markdown, "", "", 160), Markdown: event.Markdown, HappenedAt: event.HappenedAt})
+			Excerpt: excerpt, PublicationType: publicationType, Tags: event.Tags, Markdown: event.Markdown, HappenedAt: event.HappenedAt})
 	}
 	return activity, err
 }
@@ -212,7 +235,7 @@ func readerCircle(writer http.ResponseWriter, httpRequest *http.Request) error {
 	}
 	return renderPage(writer, httpRequest, http.StatusOK, "site/reader_circle", injectSiteData(writer, httpRequest, viewData{
 		"title": "Reader circle", "noindex": noindex,
-		"active": active, "latest": latest, "activity": activity, "page": page,
+		"reader_count": readerTotal, "active": active, "latest": latest, "activity": activity, "page": page,
 		"navigation": countedNavigation(writer, httpRequest, "page", page, readerTotal, readerCirclePageSize, ""),
 	}))
 }

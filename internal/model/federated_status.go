@@ -56,7 +56,7 @@ func (p *Poll) Open() bool {
 
 // A local ballot has no remote object id. A remote Note can count once,
 // even if it is replayed with a different option or parent.
-type TopicVote struct {
+type NoteVote struct {
 	ArticleID string   `gorm:"type:uuid;primaryKey"`
 	Article   *Article `gorm:"constraint:OnDelete:CASCADE"`
 	Voter     string   `gorm:"primaryKey"`
@@ -99,19 +99,21 @@ type RemoteBallot struct {
 // A quote grant binds one remote post to one publication generation. A
 // terminal decision survives replays of either the request or the quote.
 type QuoteGrant struct {
-	ID         string   `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
-	AccountID  string   `gorm:"type:uuid;not null;index"`
-	Account    *Account `gorm:"constraint:OnDelete:CASCADE"`
-	RequestKey string   `gorm:"uniqueIndex;size:64"`
-	QuoteKey   string   `gorm:"uniqueIndex;size:64"`
-	RequestID  string
-	Actor      string `gorm:"index"`
-	Inbox      string
-	Target     string `gorm:"index"`
-	Quote      string
-	Excerpt    string
-	State      string
-	CreatedAt  time.Time
+	Public         bool `gorm:"not null;default:false"`
+	PublicRevision *time.Time
+	ID             string   `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
+	AccountID      string   `gorm:"type:uuid;not null;index"`
+	Account        *Account `gorm:"constraint:OnDelete:CASCADE"`
+	RequestKey     string   `gorm:"uniqueIndex;size:64"`
+	QuoteKey       string   `gorm:"uniqueIndex;size:64"`
+	RequestID      string
+	Actor          string `gorm:"index"`
+	Inbox          string
+	Target         string `gorm:"index"`
+	Quote          string
+	Excerpt        string
+	State          string
+	CreatedAt      time.Time
 }
 
 // ReaderPollAccess authorizes just one public Question. A recipient row

@@ -21,9 +21,9 @@ import (
 
 // Even an editor may only quote the public question. The source post's
 // restricted paragraphs have their own audience, independent of the host.
-func publicTopicPolls(db *gorm.DB) *gorm.DB {
+func publicNotePolls(db *gorm.DB) *gorm.DB {
 	return model.ReadableArticles(db, nil, nil).
-		Where("template_id = ? AND tags @> ARRAY[?]::varchar[] AND topic_poll IS NOT NULL AND topic_poll <> 'null'::jsonb", solitudes.ArticleTemplateID, topicTag)
+		Where("template_id = ? AND object_type = ? AND note_poll IS NOT NULL AND note_poll <> 'null'::jsonb", solitudes.ArticleTemplateID, model.ObjectQuestion)
 }
 
 func pollQuestion(a *model.Article) string {
@@ -47,17 +47,17 @@ func articlePollChoices(w http.ResponseWriter, r *http.Request) error {
 	if !validLibraryText(q, model.PollQuestionLength) {
 		return newHTTPError(http.StatusBadRequest)
 	}
-	db := publicTopicPolls(solitudes.System.DB.WithContext(r.Context())).Model(&model.Article{})
+	db := publicNotePolls(solitudes.System.DB.WithContext(r.Context())).Model(&model.Article{})
 	if q != "" {
 		// Filter before counting or paginating, including on literal % and _.
-		db = db.Where("(strpos(lower(topic_poll->>'PublicQuestion'), lower(?)) > 0 OR strpos(lower(slug), lower(?)) > 0)", q, q)
+		db = db.Where("(strpos(lower(note_poll->>'PublicQuestion'), lower(?)) > 0 OR strpos(lower(slug), lower(?)) > 0 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(note_poll->'Choices') choice WHERE strpos(lower(choice),lower(?)) > 0))", q, q, q)
 	}
 	now := time.Now()
 	switch queryValue(r, "status") {
 	case "open":
-		db = db.Where("(topic_poll->>'EndsAt' IS NULL OR (topic_poll->>'EndsAt')::timestamptz > ?)", now)
+		db = db.Where("(note_poll->>'EndsAt' IS NULL OR (note_poll->>'EndsAt')::timestamptz > ?)", now)
 	case "closed":
-		db = db.Where("(topic_poll->>'EndsAt')::timestamptz <= ?", now)
+		db = db.Where("(note_poll->>'EndsAt')::timestamptz <= ?", now)
 	case "":
 	default:
 		return newHTTPError(http.StatusBadRequest)
@@ -67,7 +67,7 @@ func articlePollChoices(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var polls []model.Article
-	if err := db.Select("id,slug,created_at,topic_poll").
+	if err := db.Select("id,slug,created_at,note_poll").
 		Order("created_at DESC,id DESC").Offset((page - 1) * size).Limit(size).Find(&polls).Error; err != nil {
 		return err
 	}
@@ -81,11 +81,11 @@ func articlePollChoices(w http.ResponseWriter, r *http.Request) error {
 	choices := make([]choice, len(polls))
 	for i := range choices {
 		p := &polls[i]
-		question := p.TopicPoll.PublicQuestion
+		question := p.NotePoll.PublicQuestion
 		if question == "" {
 			question = p.Slug
 		}
-		end := p.TopicPoll.EndsAt
+		end := p.NotePoll.EndsAt
 		choices[i] = choice{ID: p.ID, Question: question, Slug: p.Slug, Date: p.CreatedAt.Format(time.DateOnly), Closed: end != nil && !now.Before(*end)}
 	}
 	pages := min((total+size-1)/size, pagination.MaxPage)
@@ -93,20 +93,20 @@ func articlePollChoices(w http.ResponseWriter, r *http.Request) error {
 }
 
 // Ordinary Markdown consumers can follow the same stable link after a rename.
-func readTopicPoll(w http.ResponseWriter, r *http.Request) error {
+func readNotePoll(w http.ResponseWriter, r *http.Request) error {
 	id := routeParam(r, "id")
 	if !canonicalPollID(id) {
 		return page404(w, r)
 	}
 	var a model.Article
-	err := publicTopicPolls(solitudes.System.DB).Select("id,slug").Take(&a, "id = ?", id).Error
+	err := publicNotePolls(solitudes.System.DB).Select("id,slug").Take(&a, "id = ?", id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return page404(w, r)
 	}
 	if err != nil {
 		return err
 	}
-	return redirectResponse(w, r, articlePathOf(&a)+"#topic-poll-"+a.ID, http.StatusFound)
+	return redirectResponse(w, r, articlePathOf(&a)+"#note-poll-"+a.ID, http.StatusFound)
 }
 
 func canonicalPollID(id string) bool {
@@ -144,7 +144,7 @@ type articlePollBlock struct {
 	HTML     string
 	Poll     *model.Article
 	Question string
-	View     topicPollView
+	View     notePollView
 	Position int
 	Slug     string
 }
@@ -171,7 +171,7 @@ func articlePollBlocks(db *gorm.DB, a *model.Article, account *model.Account) ([
 	}
 
 	var polls []model.Article
-	if err := publicTopicPolls(db).Select("id,slug,content,visibility,tags,topic_poll,federation_generation").
+	if err := publicNotePolls(db).Select("id,slug,content,visibility,object_type,tags,note_poll,federation_generation").
 		Find(&polls, "id = ANY(?::uuid[])", pq.Array(ids)).Error; err != nil {
 		return nil, err
 	}
@@ -185,12 +185,12 @@ func articlePollBlocks(db *gorm.DB, a *model.Article, account *model.Account) ([
 		ids = append(ids, p.ID)
 		byID[p.ID] = articlePollBlock{
 			Poll: p, Question: pollQuestion(p), Slug: a.Slug,
-			View: topicPollView{SignedIn: account != nil, Open: p.TopicPoll.Open()},
+			View: notePollView{SignedIn: account != nil, Open: p.NotePoll.Open()},
 		}
 	}
 	if account != nil {
 		var voted []string
-		if err := db.Model(&model.TopicVote{}).Where("article_id = ANY(?::uuid[]) AND voter = ?", pq.Array(ids), "local:"+account.ID).
+		if err := db.Model(&model.NoteVote{}).Where("article_id = ANY(?::uuid[]) AND voter = ?", pq.Array(ids), "local:"+account.ID).
 			Distinct("article_id").Pluck("article_id", &voted).Error; err != nil {
 			return nil, err
 		}
@@ -224,8 +224,8 @@ func articlePollBlocks(db *gorm.DB, a *model.Article, account *model.Account) ([
 	return blocks, nil
 }
 
-func topicVoteLocation(r *http.Request, p *model.Article) string {
-	anchor := "#topic-poll-" + p.ID
+func noteVoteLocation(r *http.Request, p *model.Article) string {
+	anchor := "#note-poll-" + p.ID
 	// A ballot may only return to one local article segment. Never accept
 	// an arbitrary redirect URL or a client-supplied fragment.
 	slug := formValue(r, "article_slug")

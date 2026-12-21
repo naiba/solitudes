@@ -126,7 +126,7 @@ var contentTypeList = map[string]string{
 }
 
 func isUploadRequest(r *http.Request) bool {
-	return r.Method == http.MethodPost && (r.URL.Path == "/admin/upload" || r.URL.Path == "/account/upload")
+	return r.Method == http.MethodPost && r.URL.Path == "/account/upload"
 }
 
 // errUnsafeFetchURL refuses URLs that are not plain public HTTP(S); the

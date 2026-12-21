@@ -6,7 +6,7 @@
     <a href="/following/sources" title="{{.Tr.T "following_sources_short"}}"{{if eq .Data.tab "sources"}} aria-current="page"{{end}} data-testid="following-tab-sources">{{template "admin/account_icon" "M3 5h2m4 0h12M3 12h2m4 0h12M3 19h2m4 0h12"}}<span class="tab-caption">{{.Tr.T "following_sources_short"}}</span></a>
     <a href="/following/tags" title="{{.Tr.T "tags"}}"{{if eq .Data.tab "tags"}} aria-current="page"{{end}}>{{template "admin/account_icon" "M3 3h9l10 10-9 9L3 12ZM8 8h.1"}}<span class="tab-caption">{{.Tr.T "tags"}}</span></a>
     <a href="/following/saved" title="{{.Tr.T "saved_tab"}}"{{if eq .Data.tab "saved"}} aria-current="page"{{end}}>{{template "admin/account_icon" "M5 5q0-2 2-2h10q2 0 2 2v16l-7-5-7 5Z"}}<span class="tab-caption">{{.Tr.T "saved_tab"}}</span></a>
-    <a href="/following/library" title="{{.Tr.T "reader_library"}}"{{if eq .Data.tab "library"}} aria-current="page"{{end}}>{{template "admin/account_icon" "M5 10a7 7 0 0 1 14 0v3l2 4H3l2-4ZM10 20q2 3 4 0"}}<span class="tab-caption">{{.Tr.T "reader_library"}}</span></a>
+    <a href="/following/library" title="{{.Tr.T "reader_library"}}"{{if eq .Data.tab "library"}} aria-current="page"{{end}}>{{template "admin/account_icon" "M5 10a7 7 0 0 1 14 0v3l2 4H3l2-4ZM10 20q2 3 4 0"}}<span class="tab-caption">{{.Tr.T "reader_library"}}</span>{{with .Data.unread}}<span class="following-unread" data-testid="following-notice-unread" aria-label="{{$.Tr.T "following_unread" (printf "%d" .)}}">{{.}}</span>{{end}}</a>
     <a href="/following/private" title="{{.Tr.T "following_tab_private"}}"{{if eq .Data.tab "private"}} aria-current="page"{{end}} data-testid="following-tab-private">{{template "admin/account_icon" "M3 5h18v14H3ZM3 6l9 7 9-7"}}<span class="tab-caption">{{.Tr.T "following_tab_private"}}</span>{{with .Data.private_unread}} <span class="following-unread" data-testid="following-private-unread" aria-label="{{$.Tr.T "following_unread" (printf "%d" .)}}">{{.}}</span>{{end}}</a>
   </nav>{{end}}
 </header>
@@ -52,11 +52,11 @@
   </div>
   {{if $p.Title}}<h2 class="remote-post-title">{{if or (not .full) $p.URL}}<a href="{{if .full}}{{externalLink $p.URL}}{{else}}/following/posts/{{$p.ID}}{{end}}"{{if .full}} target="_blank" rel="nofollow noopener noreferrer"{{end}}>{{$p.Title}}</a>{{else}}{{$p.Title}}{{end}}</h2>{{end}}
   {{if or $p.Summary $p.Sensitive}}<details class="remote-post-warning"><summary>{{if $p.Summary}}{{$p.Summary}}{{else}}{{.Tr.T "following_sensitive"}}{{end}}</summary>{{template "admin/remote_post_body" .}}</details>{{else}}{{template "admin/remote_post_body" .}}{{end}}
-  <div class="remote-post-actions">
+  <div class="remote-post-actions"{{if .full}} id="actions-{{$p.ID}}"{{end}}>
     {{if not .full}}<a href="/following/posts/{{$p.ID}}{{if $p.ThreadRootID}}?reply_post={{$p.ID}}{{end}}#reply-form" data-testid="remote-post-reply">{{template "admin/account_icon" "M9 5l-7 6 7 6v-4c6 0 10 1 13 6-1-8-6-10-13-10Z"}}<span class="action-label">{{.Tr.T "following_reply"}}{{if $v.Replies}} · {{$v.Replies}}{{end}}</span></a>{{end}}
     {{if eq $p.Kind "fediverse"}}
-    <form method="post" action="/following/posts/{{$p.ID}}/react"><input type="hidden" name="kind" value="like"><input type="hidden" name="return_to" value="{{.return}}">{{if $v.Liked}}<input type="hidden" name="undo" value="1">{{end}}<button type="submit" aria-pressed="{{if $v.Liked}}true{{else}}false{{end}}" data-testid="remote-post-like">{{template "admin/account_icon" "m12 21-8-8C-2 7 6 0 12 6c6-6 14 1 8 7Z"}}<span class="action-label">{{if $v.Liked}}{{.Tr.T "following_liked"}}{{else}}{{.Tr.T "following_like"}}{{end}}</span></button></form>
-    {{if not $p.IsPrivate}}<form method="post" action="/following/posts/{{$p.ID}}/react"><input type="hidden" name="kind" value="announce"><input type="hidden" name="return_to" value="{{.return}}">{{if $v.Boosted}}<input type="hidden" name="undo" value="1">{{end}}<button type="submit" aria-pressed="{{if $v.Boosted}}true{{else}}false{{end}}" data-testid="remote-post-boost-button">{{template "admin/account_icon" "M2 8l4-4 4 4M6 4v12q0 2 2 2h4M22 16l-4 4-4-4m4 4V8q0-2-2-2h-4"}}<span class="action-label">{{if $v.Boosted}}{{.Tr.T "following_boosted_by_you"}}{{else}}{{.Tr.T "following_boost"}}{{end}}</span></button></form>{{end}}
+    <form method="post" action="/following/posts/{{$p.ID}}/react"><input type="hidden" name="kind" value="like"><input type="hidden" name="return_to" value="{{.return}}">{{if $v.Liked}}<input type="hidden" name="undo" value="1">{{end}}<button type="submit" aria-pressed="{{if $v.Liked}}true{{else}}false{{end}}" data-testid="remote-post-like">{{template "admin/account_icon" "m12 21-8-8C-2 7 6 0 12 6c6-6 14 1 8 7Z"}}<span class="action-label">{{if $v.Liked}}{{.Tr.T "following_liked"}}{{else}}{{.Tr.T "following_like"}}{{end}}{{with $p.LikeCount}} · {{.}}{{end}}</span></button></form>
+    {{if not $p.IsPrivate}}<form method="post" action="/following/posts/{{$p.ID}}/react"><input type="hidden" name="kind" value="announce"><input type="hidden" name="return_to" value="{{.return}}">{{if $v.Boosted}}<input type="hidden" name="undo" value="1">{{end}}<button type="submit" aria-pressed="{{if $v.Boosted}}true{{else}}false{{end}}" data-testid="remote-post-boost-button">{{template "admin/account_icon" "M2 8l4-4 4 4M6 4v12q0 2 2 2h4M22 16l-4 4-4-4m4 4V8q0-2-2-2h-4"}}<span class="action-label">{{if $v.Boosted}}{{.Tr.T "following_boosted_by_you"}}{{else}}{{.Tr.T "following_boost"}}{{end}}{{with $p.ShareCount}} · {{.}}{{end}}</span></button></form>{{end}}
     {{end}}
     {{if and (not .remove) (or (eq $v.QuoteMode "automatic") (eq $v.QuoteMode "manual"))}}
     <details class="post-quote"><summary>{{template "admin/account_icon" "M9 5Q3 7 3 13v5h7v-7H6q0-2 3-4ZM20 5q-6 2-6 8v5h7v-7h-4q0-2 3-4Z"}}<span class="action-label">{{if eq $v.QuoteMode "manual"}}{{.Tr.T "status_request"}}{{else}}{{.Tr.T "status_quote"}}{{end}}</span></summary>
@@ -90,6 +90,9 @@
     {{else if $p.URL}}<a href="{{externalLink $p.URL}}" target="_blank" rel="nofollow noopener noreferrer">{{.Tr.T "following_open_original"}}</a>{{end}}
     {{if .remove}}<form class="private-remove" method="post" action="/following/private/{{$p.ID}}/remove" onsubmit="return confirm({{.Tr.T "following_private_remove_confirm"}})"><button type="submit" data-testid="private-remove">{{.Tr.T "following_private_remove"}}</button></form>{{end}}
   </div>
+  {{if and (eq $p.Kind "fediverse") (eq $p.Visibility "public") (not $p.DeletedAt)}}
+  <div class="origin-summary"><a href="/following/posts/{{$p.ID}}/interactions">{{.Tr.T "original_interactions"}}</a>{{if $v.StaleCounts}} · {{.Tr.T "original_outdated"}}{{end}}</div>
+  {{end}}
 </article>
 {{end}}
 
@@ -159,6 +162,7 @@
           <a class="following-source-name" href="/following?source={{.ID}}" title="{{$.Tr.T "following_view_posts"}}">{{emojiText .Name .Emojis}}</a>
           {{if and .GroupName (eq $.Data.selected "all")}}<span class="source-group-link">{{.GroupName}}</span>{{end}}
         </div>
+        {{if and (eq .Kind "fediverse") (eq .State "active")}}<a class="following-source-meta" href="/following/sources/{{.ID}}/history">{{$.Tr.T "source_history"}}</a>{{end}}
         <span class="following-source-meta">{{if .Handle}}{{.Handle}}{{else}}{{.Target}}{{end}}</span>
         <span class="following-source-meta">{{if eq .Kind "feed"}}{{$.Tr.T "following_kind_feed"}}{{else}}{{$.Tr.T "following_kind_fediverse"}}{{end}} · {{$.Tr.T "following_post_count" (int2str .Posts)}}{{if eq .State "pending"}} · <span class="following-state" data-testid="following-state-pending">{{$.Tr.T "following_state_pending"}}</span>{{else if eq .State "refused"}} · <span class="following-state following-state-problem" data-testid="following-state-refused">{{$.Tr.T "following_state_refused"}}</span>{{else if eq .State "failing"}} · <span class="following-state following-state-problem" data-testid="following-state-failing">{{$.Tr.T "following_state_failing"}}</span>{{end}}</span>
       </div>
@@ -190,7 +194,7 @@
 <div id="main-content" class="following-page following-post-page" data-testid="following-post-page">
   {{template "admin/following_heading" .}}
   {{if and .Data.post .Data.post.Post.DeletedAt}}<p class="discussion-deleted">{{.Tr.T "following_discussion_deleted"}}</p>
-  {{else if .Data.post}}{{template "admin/remote_post" (dict "view" .Data.post "Tr" .Tr "full" true "return" .Data.return_to)}}{{end}}
+  {{else if .Data.post}}{{template "admin/remote_post" (dict "view" .Data.post "Tr" .Tr "full" true "return" (print .Data.return_to "#actions-" .Data.post.Post.ID))}}{{end}}
   {{if or .Data.target_missing (and .Data.post .Data.post.Post.DeletedAt)}}
   {{with .Data.draft}}<section class="following-reply following-reply-form"><textarea readonly rows="5" aria-label="{{$.Tr.T "following_reply"}}">{{.}}</textarea></section>{{end}}
   {{else}}
@@ -218,7 +222,7 @@
      members' replies and the answers they got, each after what it answers. */}}
 {{define "admin/following_discussion"}}{{$root := .Data.post.Post}}
 <section id="discussion" class="following-discussion" aria-labelledby="following-discussion-title" data-testid="following-discussion">
-  <h2 id="following-discussion-title">{{.Tr.T "following_discussion"}}{{if .Data.discussion}} <span class="following-count">{{len .Data.discussion}}</span>{{end}}</h2>
+  <h2 id="following-discussion-title">{{.Tr.T "following_discussion"}}{{if .Data.post.Replies}} <span class="following-count">{{.Data.post.Replies}}</span>{{end}}</h2>
   {{if .Data.discussion_pending}}<p class="following-hint discussion-pending" role="status" data-testid="following-discussion-pending">{{.Tr.T "following_discussion_pending"}}</p>{{end}}
   {{if .Data.discussion}}<ol class="discussion-list">{{range .Data.discussion}}
     <li id="{{.Anchor}}" class="discussion-entry" data-depth="{{.Depth}}" data-testid="discussion-entry">
@@ -233,8 +237,8 @@
         {{if .ReplyPost}}<a href="/following/posts/{{if $root.DeletedAt}}{{.ReplyPost}}{{else}}{{$root.ID}}{{end}}?reply_post={{.ReplyPost}}{{if .ReplyTo}}&amp;reply_to={{.ReplyTo}}{{end}}#reply-form" data-testid="discussion-reply">{{$.Tr.T "following_reply"}}</a>{{end}}
         {{if .MessageTo}}<a href="/following/private?to={{urlquery .MessageTo}}#private-compose" data-testid="discussion-message">{{$.Tr.T "following_message"}}</a>{{end}}
         {{if .ReactPost}}
-        <form method="post" action="/following/posts/{{.ReactPost}}/react"><input type="hidden" name="kind" value="like"><input type="hidden" name="return_to" value="/following/posts/{{$root.ID}}?focus_post={{.ReplyPost}}{{if .ReplyTo}}&amp;focus={{.ReplyTo}}{{end}}#{{.Anchor}}">{{if .Liked}}<input type="hidden" name="undo" value="1">{{end}}<button type="submit" aria-pressed="{{if .Liked}}true{{else}}false{{end}}" data-testid="discussion-like">{{if .Liked}}{{$.Tr.T "following_liked"}}{{else}}{{$.Tr.T "following_like"}}{{end}}</button></form>
-        {{if not .NoBoost}}<form method="post" action="/following/posts/{{.ReactPost}}/react"><input type="hidden" name="kind" value="announce"><input type="hidden" name="return_to" value="/following/posts/{{$root.ID}}?focus_post={{.ReplyPost}}{{if .ReplyTo}}&amp;focus={{.ReplyTo}}{{end}}#{{.Anchor}}">{{if .Boosted}}<input type="hidden" name="undo" value="1">{{end}}<button type="submit" aria-pressed="{{if .Boosted}}true{{else}}false{{end}}" data-testid="discussion-boost">{{if .Boosted}}{{$.Tr.T "following_boosted_by_you"}}{{else}}{{$.Tr.T "following_boost"}}{{end}}</button></form>{{end}}
+        <form method="post" action="/following/posts/{{.ReactPost}}/react">{{if .ReactComment}}<input type="hidden" name="comment_id" value="{{.ReactComment}}">{{end}}<input type="hidden" name="kind" value="like"><input type="hidden" name="return_to" value="/following/posts/{{$root.ID}}?focus_post={{.ReplyPost}}{{if .ReplyTo}}&amp;focus={{.ReplyTo}}{{end}}#{{.Anchor}}">{{if .Liked}}<input type="hidden" name="undo" value="1">{{end}}<button type="submit" aria-pressed="{{if .Liked}}true{{else}}false{{end}}" data-testid="discussion-like">{{if .Liked}}{{$.Tr.T "following_liked"}}{{else}}{{$.Tr.T "following_like"}}{{end}}</button></form>
+        {{if not .NoBoost}}<form method="post" action="/following/posts/{{.ReactPost}}/react">{{if .ReactComment}}<input type="hidden" name="comment_id" value="{{.ReactComment}}">{{end}}<input type="hidden" name="kind" value="announce"><input type="hidden" name="return_to" value="/following/posts/{{$root.ID}}?focus_post={{.ReplyPost}}{{if .ReplyTo}}&amp;focus={{.ReplyTo}}{{end}}#{{.Anchor}}">{{if .Boosted}}<input type="hidden" name="undo" value="1">{{end}}<button type="submit" aria-pressed="{{if .Boosted}}true{{else}}false{{end}}" data-testid="discussion-boost">{{if .Boosted}}{{$.Tr.T "following_boosted_by_you"}}{{else}}{{$.Tr.T "following_boost"}}{{end}}</button></form>{{end}}
         {{end}}
       </div>{{end}}
     </li>{{end}}</ol>

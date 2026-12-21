@@ -368,6 +368,12 @@ func replyNotificationRecipient(replyTo *model.Comment) *model.Comment {
 	if replyTo == nil || replyTo.AccountID == nil {
 		return nil
 	}
+	if replyTo.ArticleID != nil {
+		var n int64
+		if err := solitudes.System.DB.Model(&model.ArticleAction{}).Where("account_id=? AND article_id=? AND kind='mute'", *replyTo.AccountID, *replyTo.ArticleID).Count(&n).Error; err != nil || n != 0 {
+			return nil
+		}
+	}
 	var author model.Account
 	if err := solitudes.System.DB.Select("email").
 		Where("id = ? AND email_verified_at IS NOT NULL AND disabled_at IS NULL", *replyTo.AccountID).

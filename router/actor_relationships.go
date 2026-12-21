@@ -116,6 +116,11 @@ func changeActorSettings(r *http.Request, a *model.Account, action, target strin
 	switch action {
 	case "approval":
 		proposed.ApproveFollowers = formValue(r, "manual") == "1"
+		proposed.PublicFollows = formValue(r, "public_follows") == "1"
+		proposed.AllowFeaturing = formValue(r, "feature_approval") == "1"
+		if err := configureRecommendations(r, &proposed); err != nil {
+			return err
+		}
 	case "alias", "move":
 		if target == "" && action == "alias" {
 			proposed.Aliases = nil
@@ -166,7 +171,11 @@ func changeActorSettings(r *http.Request, a *model.Account, action, target strin
 		if profileMovedMeanwhile(a, &current) {
 			return errChangedMeanwhile
 		}
-		return tx.Model(&current).Updates(map[string]any{"approve_followers": proposed.ApproveFollowers, "aliases": proposed.Aliases, "moved_to": proposed.MovedTo}).Error
+		return tx.Model(&current).Updates(map[string]any{
+			"public_follows": proposed.PublicFollows, "allow_featuring": proposed.AllowFeaturing,
+			"featured_tags": proposed.FeaturedTags, "featured_accounts": proposed.FeaturedAccounts,
+			"approve_followers": proposed.ApproveFollowers, "aliases": proposed.Aliases, "moved_to": proposed.MovedTo,
+		}).Error
 	})
 }
 

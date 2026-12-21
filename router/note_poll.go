@@ -19,21 +19,21 @@ import (
 // A new tally is an ActivityPub revision, but must not move the article in
 // the blog's list of recent edits or invalidate an author's open editor.
 func articleActivityTime(a *model.Article) time.Time {
-	if p := a.TopicPoll; p != nil && p.LastVote.After(a.UpdatedAt) {
+	if p := a.NotePoll; p != nil && p.LastVote.After(a.UpdatedAt) {
 		return p.LastVote
 	}
 	return a.UpdatedAt
 }
 
-type topicPollView struct {
+type notePollView struct {
 	SignedIn, Voted, Open bool
 }
 
-func (q *TemplateQueries) TopicPoll(a model.Article) (topicPollView, error) {
-	v := topicPollView{SignedIn: q.account != nil, Open: a.TopicPoll.Open()}
+func (q *TemplateQueries) NotePoll(a model.Article) (notePollView, error) {
+	v := notePollView{SignedIn: q.account != nil, Open: a.NotePoll.Open()}
 	if v.SignedIn && v.Open {
 		var n int64
-		if err := q.db.Model(&model.TopicVote{}).Where("article_id=? AND voter=?", a.ID, "local:"+q.account.ID).Count(&n).Error; err != nil {
+		if err := q.db.Model(&model.NoteVote{}).Where("article_id=? AND voter=?", a.ID, "local:"+q.account.ID).Count(&n).Error; err != nil {
 			return v, err
 		}
 		v.Voted = n > 0
@@ -41,7 +41,7 @@ func (q *TemplateQueries) TopicPoll(a model.Article) (topicPollView, error) {
 	return v, nil
 }
 
-type topicBallot struct {
+type noteBallot struct {
 	id               string
 	generation       int
 	choices          []string
@@ -49,18 +49,18 @@ type topicBallot struct {
 	sender, objectID string
 }
 
-func voteOnTopic(w http.ResponseWriter, r *http.Request) error {
+func voteOnNote(w http.ResponseWriter, r *http.Request) error {
 	id := formValue(r, "id")
 	generation, err := strconv.Atoi(formValue(r, "generation"))
 	if uuid.Validate(id) != nil || err != nil || generation < 0 {
 		return newHTTPError(400)
 	}
-	b := topicBallot{id: id, generation: generation, choices: r.PostForm["choice"], accountID: currentAccount(w, r).ID}
+	b := noteBallot{id: id, generation: generation, choices: r.PostForm["choice"], accountID: currentAccount(w, r).ID}
 	a, err := b.submit()
 	if err != nil {
 		return err
 	}
-	return redirectResponse(w, r, topicVoteLocation(r, a), http.StatusSeeOther)
+	return redirectResponse(w, r, noteVoteLocation(r, a), http.StatusSeeOther)
 }
 
 // Both kinds of Question accept only a private reply to the author.
@@ -81,7 +81,7 @@ func ballotOwner(activity, note activitypub.Object, sender *model.RemoteActor, r
 	return owner, true
 }
 
-func receiveTopicVote(activity, note activitypub.Object, sender *model.RemoteActor, recipient *model.Account) error {
+func receiveNoteVote(activity, note activitypub.Object, sender *model.RemoteActor, recipient *model.Account) error {
 	target := activitypub.ID(note["inReplyTo"])
 	id, generation, ok := splitObjectGeneration(strings.TrimPrefix(target, articleObjectID("")))
 	if !ok || uuid.Validate(id) != nil || target != withFederationGeneration(articleObjectID(id), generation) {
@@ -91,7 +91,7 @@ func receiveTopicVote(activity, note activitypub.Object, sender *model.RemoteAct
 	if !ok {
 		return nil
 	}
-	b := topicBallot{id: id, generation: generation, accountID: owner, choices: []string{note.String("name")}, sender: sender.ID, objectID: note.String("id")}
+	b := noteBallot{id: id, generation: generation, accountID: owner, choices: []string{note.String("name")}, sender: sender.ID, objectID: note.String("id")}
 	_, err := b.submit()
 	// A stale, invalid or misdirected ballot never becomes a comment or DM.
 	var invalid *httpError
@@ -113,7 +113,7 @@ func acceptBallotNote(tx *gorm.DB, sender, objectID string) (bool, error) {
 	return !blocked, err
 }
 
-func (b topicBallot) submit() (*model.Article, error) {
+func (b noteBallot) submit() (*model.Article, error) {
 	var a model.Article
 	work := &outgoingWork{}
 	err := saveAndSend(work, func(tx *gorm.DB) error {
@@ -138,8 +138,8 @@ func (b topicBallot) submit() (*model.Article, error) {
 			}
 			return err
 		}
-		p := a.TopicPoll
-		if !federatesAsArticle(&a) || !a.IsTopic() || p == nil {
+		p := a.NotePoll
+		if !federatesAsArticle(&a) || a.ObjectType != model.ObjectQuestion || p == nil {
 			return newHTTPError(404)
 		}
 		federated := isFederated(&a.Author) && a.Author.FederationPausedAt == nil
@@ -160,7 +160,7 @@ func (b topicBallot) submit() (*model.Article, error) {
 			return newHTTPError(400)
 		}
 		var previous int64
-		if err := tx.Model(&model.TopicVote{}).Where("article_id=? AND voter=?", a.ID, voter).Count(&previous).Error; err != nil {
+		if err := tx.Model(&model.NoteVote{}).Where("article_id=? AND voter=?", a.ID, voter).Count(&previous).Error; err != nil {
 			return err
 		}
 		// Members submit one complete ballot. Mastodon sends a separate Note
@@ -168,13 +168,13 @@ func (b topicBallot) submit() (*model.Article, error) {
 		if previous > 0 && (object == nil || !p.Multiple) {
 			return nil
 		}
-		var votes []model.TopicVote
+		var votes []model.NoteVote
 		for _, name := range b.choices {
 			index := slices.Index(p.Choices, name)
-			if index < 0 || slices.ContainsFunc(votes, func(v model.TopicVote) bool { return v.Choice == index }) {
+			if index < 0 || slices.ContainsFunc(votes, func(v model.NoteVote) bool { return v.Choice == index }) {
 				return newHTTPError(400)
 			}
-			votes = append(votes, model.TopicVote{ArticleID: a.ID, Voter: voter, Choice: index, ObjectID: object})
+			votes = append(votes, model.NoteVote{ArticleID: a.ID, Voter: voter, Choice: index, ObjectID: object})
 		}
 		q := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&votes)
 		if q.Error != nil || q.RowsAffected == 0 {
@@ -192,24 +192,24 @@ func (b topicBallot) submit() (*model.Article, error) {
 			p.Voters++
 		}
 		p.LastVote = time.Now().UTC()
-		if err := tx.Model(&a).Select("TopicPoll").UpdateColumns(&a).Error; err != nil {
+		if err := tx.Model(&a).Select("NotePoll").UpdateColumns(&a).Error; err != nil {
 			return err
 		}
 		if !federated {
 			return nil
 		}
-		return queueTopicTally(tx, work, &a)
+		return queueNoteTally(tx, work, &a)
 	})
 	return &a, err
 }
 
 // Reuse confirmed mentions. Voting must never rediscover an actor, perform
 // network I/O, or wait for a second DB connection while holding the poll.
-func queueTopicTally(tx *gorm.DB, work *outgoingWork, a *model.Article) error {
-	return queueTopicUpdate(tx, work, a, true)
+func queueNoteTally(tx *gorm.DB, work *outgoingWork, a *model.Article) error {
+	return queueNoteUpdate(tx, work, a, true)
 }
 
-func queueTopicUpdate(tx *gorm.DB, work *outgoingWork, a *model.Article, tally bool) error {
+func queueNoteUpdate(tx *gorm.DB, work *outgoingWork, a *model.Article, tally bool) error {
 	owner := a.Author.ID
 	inboxes, err := readFollowerInboxes(tx, owner, false)
 	quoted := quotedRecipient(a)

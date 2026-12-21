@@ -38,7 +38,7 @@ func TestPostgresAnArticlePublicAgainIsPublishedUnderNewIDs(t *testing.T) {
 	solitudes.System.Search = index
 	t.Cleanup(func() { solitudes.System.Search = previousSearch })
 	app := newTestRouter()
-	app.Post("/admin/publish", func(writer http.ResponseWriter, httpRequest *http.Request) error {
+	app.Post("/account/publish", func(writer http.ResponseWriter, httpRequest *http.Request) error {
 		requestValue(httpRequest, solitudes.CtxAccount, &site.author)
 		return publishHandler(writer, httpRequest)
 	})
@@ -47,7 +47,7 @@ func TestPostgresAnArticlePublicAgainIsPublishedUnderNewIDs(t *testing.T) {
 		t.Helper()
 		form := url.Values{"id": {site.post.ID}, "title": {site.post.Title}, "content": {content}, "slug": {site.post.Slug},
 			"template": {strconv.Itoa(int(solitudes.ArticleTemplateID))}, "visibility": {string(visibility)}, "new_version": {"0"}}
-		request := httptest.NewRequest(http.MethodPost, "/admin/publish", strings.NewReader(form.Encode()))
+		request := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(form.Encode()))
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		response, err := testRequest(app, request)
 		if err != nil {
@@ -178,14 +178,14 @@ func TestPostgresAGenerationChangesOnlyWithTheVisibility(t *testing.T) {
 	solitudes.System.Search = index
 	t.Cleanup(func() { solitudes.System.Search = previousSearch })
 	app := newTestRouter()
-	app.Post("/admin/publish", func(writer http.ResponseWriter, httpRequest *http.Request) error {
+	app.Post("/account/publish", func(writer http.ResponseWriter, httpRequest *http.Request) error {
 		requestValue(httpRequest, solitudes.CtxAccount, &site.author)
 		return publishHandler(writer, httpRequest)
 	})
 	for _, visibility := range []model.ArticleVisibility{model.VisibilityPrivate, model.VisibilityPublic} {
 		form := url.Values{"id": {site.post.ID}, "title": {site.post.Title}, "content": {site.post.Content}, "slug": {site.post.Slug},
 			"template": {strconv.Itoa(int(solitudes.ArticleTemplateID))}, "visibility": {string(visibility)}, "new_version": {"0"}}
-		request := httptest.NewRequest(http.MethodPost, "/admin/publish", strings.NewReader(form.Encode()))
+		request := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(form.Encode()))
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		response, err := testRequest(app, request)
 		if err != nil {

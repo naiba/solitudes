@@ -1,12 +1,17 @@
 package router
 
 import (
+	"errors"
 	"html/template"
+	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/naiba/solitudes/internal/model"
 )
@@ -50,7 +55,8 @@ type discussionEntry struct {
 	ReplyPost string
 	ReplyTo   string
 	// ReactPost is set for fediverse posts, which can be liked and boosted.
-	ReactPost string
+	ReactPost    string
+	ReactComment string
 	// NoBoost hides the boost of a private post.
 	NoBoost bool
 	Liked   bool
@@ -72,20 +78,26 @@ func loadDiscussion(db *gorm.DB, root *model.RemotePost, viewerID string) ([]dis
 	return discussionWindow(db, root, viewerID, "", "")
 }
 
-// Take two bounded windows, then fetch the other half of each selected
-// public pair. Neither a presentation limit nor a focus link can authorize
-// a hidden branch. Matching only the object would merge different authors.
-func discussionRows(db *gorm.DB, rootID, viewerID, postID, commentID string) ([]model.RemotePost, []*model.Comment, error) {
-	selection := `WITH RECURSIVE allowed AS (
+// The timeline and the detail view share the same grants and moderation
+// checks. root is either a bound UUID or a column of the requested roots.
+func visibleDiscussionRows(root string) string {
+	return `WITH RECURSIVE allowed AS (
  SELECT p.id,p.object_id,p.author_id,p.visibility,p.published_at FROM remote_posts p
- WHERE p.thread_root_id=? AND p.id NOT IN (` + hiddenDiscussionPosts("?") + `) AND ` + privatePostCondition("p") + `
- ), recent_posts AS (
- SELECT id FROM allowed ORDER BY (id::text=?) DESC,published_at DESC,id DESC LIMIT ?
- ), parents AS (SELECT id FROM allowed UNION ALL SELECT ?::uuid), visible AS (
+ WHERE p.thread_root_id=` + root + ` AND p.id NOT IN (` + hiddenDiscussionPosts(root) + `) AND ` + privatePostCondition("p") + `
+ ), parents AS (SELECT id FROM allowed UNION ALL SELECT ` + root + `), visible AS (
  SELECT id FROM comments WHERE remote_post_id IN (SELECT id FROM parents) AND reply_to IS NULL
  AND NOT (is_spam OR held_while_closed) AND ` + privateCommentCondition("") + `
  UNION SELECT c.id FROM comments c JOIN visible v ON c.reply_to=v.id
  WHERE c.remote_post_id IN (SELECT id FROM parents) AND NOT (c.is_spam OR c.held_while_closed) AND ` + privateCommentCondition("c") + `
+ )`
+}
+
+// Take two bounded windows, then fetch the other half of each selected
+// public pair. Neither a presentation limit nor a focus link can authorize
+// a hidden branch. Matching only the object would merge different authors.
+func discussionRows(db *gorm.DB, rootID, viewerID, postID, commentID string) ([]model.RemotePost, []*model.Comment, error) {
+	selection := visibleDiscussionRows("?::uuid") + `, recent_posts AS (
+ SELECT id FROM allowed ORDER BY (id::text=?) DESC,published_at DESC,id DESC LIMIT ?
  ), recent_comments AS (
  SELECT id FROM comments WHERE id IN (SELECT id FROM visible) AND (account_id IS NOT NULL OR remote_id IS NOT NULL)
  AND (remote_post_id=? OR remote_post_id IN (SELECT id FROM recent_posts))
@@ -100,7 +112,7 @@ func discussionRows(db *gorm.DB, rootID, viewerID, postID, commentID string) ([]
 		ID   string
 		Post bool
 	}
-	if err := db.Raw(selection, rootID, rootID, viewerID, postID, maxDiscussionEntries, rootID, viewerID, viewerID, rootID, commentID, maxDiscussionEntries).Scan(&selected).Error; err != nil {
+	if err := db.Raw(selection, rootID, rootID, viewerID, rootID, viewerID, viewerID, postID, maxDiscussionEntries, rootID, commentID, maxDiscussionEntries).Scan(&selected).Error; err != nil {
 		return nil, nil, err
 	}
 	var postIDs, commentIDs []string
@@ -155,10 +167,14 @@ func discussionWindow(db *gorm.DB, root *model.RemotePost, viewerID, postID, com
 	// Answers to members name their authors by fediverse handle, as the
 	// fetched replies do.
 	actors := map[string]*model.RemoteActor{}
-	var actorIDs []string
+	var actorIDs, answerObjects, revocationKeys []string
 	for _, comment := range comments {
 		if comment.RemoteID != nil && comment.RemoteAuthorURL != "" {
 			actorIDs = append(actorIDs, comment.RemoteAuthorURL)
+			if publicReactionAnswer(comment) {
+				answerObjects = append(answerObjects, *comment.RemoteID)
+				revocationKeys = append(revocationKeys, remoteObjectKey(comment.RemoteAuthorURL, "post:"+*comment.RemoteID))
+			}
 		}
 	}
 	if len(actorIDs) > 0 {
@@ -168,6 +184,18 @@ func discussionWindow(db *gorm.DB, root *model.RemotePost, viewerID, postID, com
 		}
 		for i := range known {
 			actors[known[i].ID] = &known[i]
+		}
+	}
+	// A separately removed or inaccessible copy must not become actionable
+	// just because the comment is still visible. Check the whole window at once.
+	unavailable := map[string]bool{}
+	if len(answerObjects) > 0 {
+		var keys []string
+		if err := db.Raw("SELECT key FROM remote_object_revocations WHERE key IN ? UNION ALL SELECT object_id FROM remote_posts WHERE object_id IN ?", revocationKeys, answerObjects).Scan(&keys).Error; err != nil {
+			return nil, err
+		}
+		for _, key := range keys {
+			unavailable[key] = true
 		}
 	}
 	keyByComment := map[string]string{}
@@ -249,6 +277,9 @@ func discussionWindow(db *gorm.DB, root *model.RemotePost, viewerID, postID, com
 				entry.Title = post.Title
 				entry.ReactPost, entry.Liked, entry.Boosted = post.ReactPost, post.Liked, post.Boosted
 				entry.Attachments, entry.Sensitive, entry.Summary = post.Attachments, post.Sensitive, post.Summary
+			} else if entry.ReplyPost != "" && root.Kind == model.FollowKindFediverse && !root.IsPrivate() && publicReactionAnswer(comment) &&
+				!unavailable[*comment.RemoteID] && !unavailable[remoteObjectKey(comment.RemoteAuthorURL, "post:"+*comment.RemoteID)] {
+				entry.ReactPost, entry.ReactComment = entry.ReplyPost, comment.ID
 			}
 			if actor := actors[comment.RemoteAuthorURL]; actor != nil {
 				entry.Handle = remoteHandle(actor)
@@ -358,4 +389,103 @@ func postBranchVisible(db *gorm.DB, id string) (bool, error) {
 	var hidden bool
 	err := db.Raw("SELECT "+hiddenPostBranch("?"), id).Row().Scan(&hidden)
 	return !hidden, err
+}
+
+// Inbox-only answers have a moderated comment but no crawler post. Never
+// substitute the parent post's object or a URI supplied by the browser.
+func publicReactionAnswer(c *model.Comment) bool {
+	return c.Source == "activitypub" && c.RemotePostID != nil && c.AccountID == nil &&
+		c.RemoteID != nil && !c.Private && !c.IsSpam && !c.HeldWhileClosed &&
+		validateFetchURL(*c.RemoteID) == nil && validateFetchURL(c.RemoteAuthorURL) == nil &&
+		sameHost(*c.RemoteID, c.RemoteAuthorURL)
+}
+
+// Resolve the comment twice: before discovery and under the object lock when
+// committing the reaction. Only a reaction needs a post ID. Never copy the
+// moderated text or create a subscription origin for an inbox answer.
+func answerReactionTarget(db *gorm.DB, account *model.Account, parent *model.RemotePost, id string, commit bool) (*model.RemotePost, error) {
+	missing := newHTTPError(http.StatusNotFound)
+	if _, err := uuid.Parse(id); err != nil || parent.Kind != model.FollowKindFediverse || parent.IsPrivate() || parent.DeletedAt != nil {
+		return nil, missing
+	}
+	var answer model.Comment
+	err := db.Take(&answer, "id=? AND remote_post_id=?", id, parent.ID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, missing
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !publicReactionAnswer(&answer) || slices.Contains(account.BlockedActors, answer.RemoteAuthorURL) {
+		return nil, missing
+	}
+	root := parent.ID
+	if parent.ThreadRootID != nil {
+		root = *parent.ThreadRootID
+	}
+	target := model.RemotePost{Kind: model.FollowKindFediverse, ObjectID: *answer.RemoteID, AuthorID: answer.RemoteAuthorURL,
+		AuthorName: answer.Nickname, URL: answer.RemoteURL, ThreadRootID: &root, PublishedAt: answer.CreatedAt}
+	if commit {
+		if blocked, err := remoteCommentBlocked(db, target.AuthorID, target.ObjectID); err != nil {
+			return nil, err
+		} else if blocked {
+			return nil, missing
+		}
+		locked, err := lockReplyPost(db, account, parent.ID, false)
+		if err != nil {
+			return nil, err
+		}
+		if locked.IsPrivate() || derefOrEmpty(locked.ThreadRootID) != derefOrEmpty(parent.ThreadRootID) {
+			return nil, missing
+		}
+		if err := db.Clauses(clause.Locking{Strength: "SHARE"}).Take(&answer, "remote_id=? AND remote_author_url=? AND remote_post_id=?", target.ObjectID, target.AuthorID, parent.ID).Error; err != nil {
+			return nil, err
+		}
+		if !publicReactionAnswer(&answer) {
+			return nil, missing
+		}
+	}
+	if visible, err := visibleCommentAncestors(db, &answer); err != nil {
+		return nil, err
+	} else if !visible {
+		return nil, missing
+	}
+	if revoked, err := postCopyRevoked(db, &target); err != nil {
+		return nil, err
+	} else if revoked {
+		return nil, missing
+	}
+	if commit {
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&target).Error; err != nil {
+			return nil, err
+		}
+	}
+	var copy model.RemotePost
+	err = db.Take(&copy, "object_id=?", target.ObjectID).Error
+	if !commit && errors.Is(err, gorm.ErrRecordNotFound) {
+		return &target, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if copy.Kind != model.FollowKindFediverse || copy.AuthorID != target.AuthorID || copy.DeletedAt != nil || copy.IsPrivate() || derefOrEmpty(copy.ThreadRootID) != root {
+		return nil, missing
+	}
+	return &copy, nil
+}
+
+// An inbox reaction only needs an object identity. A fetched body, a grant
+// or an independent origin turns it into a regular post that must survive.
+func lockAnswerIdentity(tx *gorm.DB, actor, object string) (*model.RemotePost, error) {
+	var post model.RemotePost
+	err := tx.Clauses(lockForUpdate).Where(`author_id=? AND object_id=? AND kind='fediverse'
+		AND thread_root_id IS NOT NULL AND deleted_at IS NULL AND visibility IN ('public','unlisted')
+		AND content='' AND title='' AND attachments='' AND poll='' AND summary=''
+		AND NOT EXISTS (SELECT 1 FROM remote_post_origins WHERE post_id=remote_posts.id)
+		AND NOT EXISTS (SELECT 1 FROM remote_post_recipients WHERE post_id=remote_posts.id)
+		AND NOT EXISTS (SELECT 1 FROM comments WHERE remote_post_id=remote_posts.id)`, actor, object).Take(&post).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &post, err
 }

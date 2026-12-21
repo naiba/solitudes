@@ -20,10 +20,10 @@
 /* A masthead closes with the rule of the section below it, not with one of its own. */
 /* No opening rule: the site header already ends in one, and a double rule
    right beneath it read as a stray bar. Inner pages close their title block. */
-.reader-circle-intro { padding: 2.5rem 0; text-align: center; }
+.reader-circle-intro { padding: 1.5rem 0; text-align: center; }
 .reader-circle-intro h1 { margin: 0 0 .5rem; font: 500 clamp(2.5rem, 5vw, 4rem)/1.12 var(--font-heading); }
 .reader-circle-intro p { max-width: 60ch; margin: 0 auto; color: var(--community-muted); line-height: 1.7; }
-.circle-join { display: inline-flex; align-items: center; gap: .75rem; min-height: 44px; margin-top: 1.25rem; padding: .45rem .9rem; border-radius: 2px; background: var(--accent); color: var(--accent-contrast); font-size: .85rem; font-weight: 700; text-decoration: none; }
+.circle-join { display: inline-flex; align-items: center; gap: .75rem; min-height: 44px; margin-top: .7rem; padding: .45rem .9rem; border-radius: 2px; background: var(--accent); color: var(--accent-contrast); font-size: .85rem; font-weight: 700; text-decoration: none; }
 .reader-circle section { min-width: 0; margin-top: 2.25rem; }
 .reader-circle-intro + .reader-circle-layout > :first-child, .reader-circle-layout > .reader-circle-members:first-child > :first-child { margin-top: 0; }
 .circle-section-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1.5rem; padding: 1rem 0; border-top: 1px solid var(--text); }
@@ -32,17 +32,17 @@
 
 /* The feed is a grid of dispatches, set like the front page's recent posts. */
 .circle-feed-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2.5rem; margin: 0; padding: 0; list-style: none; }
-.circle-feed-item { min-width: 0; padding: 1.1rem 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.circle-feed-item { min-width: 0; padding: .75rem 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .circle-feed-byline { display: flex; align-items: center; flex-wrap: wrap; gap: .2rem .5rem; color: var(--community-muted); font-size: .78rem; }
 .circle-feed-byline > a { color: var(--text); font-weight: 600; }
 .circle-feed-byline time { margin-left: auto; white-space: nowrap; }
-.circle-feed-title { display: block; margin-top: .45rem; color: var(--text); font: 600 1.4rem/1.4 var(--font-heading); }
+.circle-feed-title { display: block; margin-top: .2rem; color: var(--text); font: 600 1.4rem/1.4 var(--font-heading); }
 .circle-feed-title:hover { color: var(--accent); }
 .circle-feed-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: .35rem 0 0; color: var(--community-muted); font-size: .88rem; line-height: 1.7; }
 
 /* Members: one card each, three across. */
 .reader-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 2.5rem; margin: 0; padding: 0; list-style: none; }
-.reader-card { display: flex; align-items: flex-start; gap: .85rem; min-width: 0; padding: 1rem 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.reader-card { display: flex; align-items: flex-start; gap: .85rem; min-width: 0; padding: .75rem 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .reader-avatar { flex: none; width: 2.5rem; height: 2.5rem; object-fit: contain; }
 .reader-card-body { min-width: 0; }
 .reader-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: .1rem .6rem; }
@@ -209,9 +209,9 @@
    Single-line ellipsis links grow through line-height, because a flex box
    would drop their ellipsis. */
 @media (pointer: coarse), (max-width: 500px) {
-  .topic-comment-text { line-height: 24px; }
+  .note-comment-text { line-height: 24px; }
   .home-comment-excerpt { padding-block: 3px; }
-  :is(.topic-comment-byline, .home-comment-byline, .circle-feed-byline, .article-card-meta, .hero-meta, .topic-inline-actions, .page-eyebrow, .article-meta) a,
+  :is(.note-comment-byline, .home-comment-byline, .circle-feed-byline, .article-card-meta, .hero-meta, .note-inline-actions, .page-eyebrow, .article-meta) a,
   .home-widget-more, .journal-section-heading > a, .book-chapter-list .chapter-title { display: inline-flex; align-items: center; min-height: 24px; }
   .article-meta .edit-link { min-width: 24px; justify-content: center; }
 }
@@ -371,18 +371,18 @@
    other rule covered a lone text field of a reply form, and it had no border. */
 
 /* Short posts share one ballot on lists and article pages. */
-.topic-poll { --poll-accent: var(--accent); margin: 1rem 0; font-size: .95rem; line-height: 1.5; text-align: left; scroll-margin-top: 5rem; }
-.topic-poll form, .topic-poll fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-.topic-poll legend { padding: 0; font-weight: 600; }
-.topic-poll label, .topic-poll-option { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .65rem; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: .4rem; margin-top: .5rem; padding: .65rem .8rem; }
-.topic-poll label { cursor: pointer; }
-.topic-poll label:hover, .topic-poll label:has(:checked) { border-color: var(--poll-accent); background: color-mix(in srgb, var(--poll-accent) 7%, transparent); }
-.topic-poll label span, .topic-poll-option span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.topic-poll label input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--poll-accent); }
-.topic-poll progress { width: 100%; height: .45rem; accent-color: var(--poll-accent); }
-.topic-poll-status { display: flex; gap: .5rem 1rem; align-items: center; flex-wrap: wrap; margin-top: .8rem; font-size: .86rem; }
-.topic-poll-status button { font: inherit; color: var(--poll-accent); border: 1px solid; border-radius: .4rem; background: transparent; padding: .45rem 1.2rem; cursor: pointer; }
-.topic-poll-status button:hover { background: color-mix(in srgb, var(--poll-accent) 10%, transparent); }
+.note-poll { --poll-accent: var(--accent); margin: 1rem 0; font-size: .95rem; line-height: 1.5; text-align: left; scroll-margin-top: 5rem; }
+.note-poll form, .note-poll fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.note-poll legend { padding: 0; font-weight: 600; }
+.note-poll label, .note-poll-option { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .65rem; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: .4rem; margin-top: .5rem; padding: .65rem .8rem; }
+.note-poll label { cursor: pointer; }
+.note-poll label:hover, .note-poll label:has(:checked) { border-color: var(--poll-accent); background: color-mix(in srgb, var(--poll-accent) 7%, transparent); }
+.note-poll label span, .note-poll-option span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.note-poll label input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--poll-accent); }
+.note-poll progress { width: 100%; height: .45rem; accent-color: var(--poll-accent); }
+.note-poll-status { display: flex; gap: .5rem 1rem; align-items: center; flex-wrap: wrap; margin-top: .8rem; font-size: .86rem; }
+.note-poll-status button { font: inherit; color: var(--poll-accent); border: 1px solid; border-radius: .4rem; background: transparent; padding: .45rem 1.2rem; cursor: pointer; }
+.note-poll-status button:hover { background: color-mix(in srgb, var(--poll-accent) 10%, transparent); }
 
 [data-author-markdown] a.mention { overflow-wrap: anywhere; }
 .quoted-post {
@@ -395,3 +395,10 @@
 .quoted-post strong, .quoted-post summary { display: block; margin-top: .3em; }
 .quoted-post summary { display: list-item; cursor: pointer; }
 .quoted-post p { margin: .3em 0 0; }
+
+.search-section .search-form-row .search-input { min-width:0; min-height:46px; }
+.search-section .search-form-row { flex-direction:row; align-items:stretch; }
+.search-section .search-form-row .folio-btn { width:auto; }
+.search-result-meta, .search-guidance { color:var(--muted); }
+.reader-circle .reader-contributions { font-size:inherit; }
+.reader-circle .circle-topics { margin-top:.2rem; }

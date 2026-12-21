@@ -22,6 +22,12 @@
         "black": false
       },
       {
+        "name": "Notes",
+        "link": "/notes/",
+        "icon": "💬",
+        "black": false
+      },
+      {
         "name": "Books",
         "link": "/books/",
         "icon": "📚",

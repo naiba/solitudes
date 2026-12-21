@@ -4,7 +4,7 @@
 <head>
     {{template "admin/css"}}
     {{if .Personal}}
-    <link rel="stylesheet" href="/static/admin/default/account.css?v=personal-dashboard">
+    <link rel="stylesheet" href="/static/admin/default/account.css?v=reading-layout">
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
     <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
     {{end}}
@@ -24,15 +24,11 @@
             {{if .Personal}}
             {{template "admin/personal_navigation" .}}
             {{else if .Account.Role.IsAdmin}}
-            <div class="sidebar-compose">
-                <a href="/admin/publish" class="admin-button primary" data-testid="admin-nav-publish" {{if hasPrefix .Path "/admin/publish"}}aria-current="page"{{end}}><i class="fa-solid fa-plus" aria-hidden="true"></i>{{.Tr.T "compose"}}</a>
-                <a href="/admin/topic" class="admin-button" data-testid="admin-nav-topic" {{if eq .Path "/admin/topic"}}aria-current="page"{{end}}><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>{{.Tr.T "quick_topic_publish"}}</a>
-            </div>
             <a href="/admin" class="sidebar-link {{if eq .Path "/admin"}}active{{end}}" {{if eq .Path "/admin"}}aria-current="page"{{end}}><i class="fa-solid fa-gauge" aria-hidden="true"></i>{{.Tr.T "dashboard"}}</a>
             <section class="sidebar-group" data-testid="admin-nav-content-menu">
                 <h2>{{.Tr.T "content_management"}}</h2>
-                <a href="/admin/articles" class="sidebar-link {{if hasPrefix .Path "/admin/articles"}}active{{end}}" {{if hasPrefix .Path "/admin/articles"}}aria-current="page"{{end}}><i class="fa-regular fa-file-lines" aria-hidden="true"></i>{{.Tr.T "articles"}}</a>
-                <a href="/admin/comments" class="sidebar-link {{if hasPrefix .Path "/admin/comments"}}active{{end}}" {{if hasPrefix .Path "/admin/comments"}}aria-current="page"{{end}}><i class="fa-regular fa-comments" aria-hidden="true"></i>{{.Tr.T "comments"}}</a>
+                <a href="/admin/articles" class="sidebar-link {{if hasPrefix .Path "/admin/articles"}}active{{end}}" {{if hasPrefix .Path "/admin/articles"}}aria-current="page"{{end}}><i class="fa-regular fa-file-lines" aria-hidden="true"></i>{{.Tr.T "site_articles"}}</a>
+                <a href="/admin/comments" class="sidebar-link {{if hasPrefix .Path "/admin/comments"}}active{{end}}" {{if hasPrefix .Path "/admin/comments"}}aria-current="page"{{end}}><i class="fa-regular fa-comments" aria-hidden="true"></i>{{.Tr.T "site_comments"}}</a>
                 <a href="/admin/webmentions" class="sidebar-link {{if hasPrefix .Path "/admin/webmentions"}}active{{end}}" {{if hasPrefix .Path "/admin/webmentions"}}aria-current="page"{{end}}><i class="fa-solid fa-at" aria-hidden="true"></i>{{.Tr.T "manage_webmentions"}}</a>
                 <a href="/admin/fediverse/followers" data-testid="admin-nav-fediverse" class="sidebar-link {{if hasPrefix .Path "/admin/fediverse"}}active{{end}}" {{if hasPrefix .Path "/admin/fediverse"}}aria-current="page"{{end}}><i class="fa-solid fa-globe" aria-hidden="true"></i>{{.Tr.T "manage_fediverse"}}</a>
                 <a href="/admin/media" class="sidebar-link {{if hasPrefix .Path "/admin/media"}}active{{end}}" {{if hasPrefix .Path "/admin/media"}}aria-current="page"{{end}}><i class="fa-regular fa-image" aria-hidden="true"></i>{{.Tr.T "media"}}</a>
@@ -52,7 +48,7 @@
             {{end}}
         </nav>
         <div class="sidebar-account">
-            <a href="/account" {{if not .Personal}}data-testid="admin-account-nav"{{end}} aria-label="{{.Tr.T "my_account"}}">
+            <a href="/account" {{if not .Personal}}data-testid="admin-account-nav"{{end}} aria-label="{{.Tr.T "personal_workspace"}}">
                 <span class="admin-user-avatar">{{substr .Account.Nickname 0 1}}</span>
                 <span class="sidebar-account-name">{{.Account.Nickname}}<small>{{if .Account.Role.IsAdmin}}{{.Tr.T "role_admin"}}{{else if .Account.Role.CanPublish}}{{.Tr.T "role_editor"}}{{else}}{{.Tr.T "role_user"}}{{end}}</small></span>
             </a>

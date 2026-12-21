@@ -182,7 +182,7 @@ func checkLocalDestination(db *gorm.DB, u *url.URL, out *linkWarning) {
 			return
 		}
 		// Closed polls remain readable. Never apply voting eligibility here.
-		query = publicTopicPolls(db).Where("id=?", id)
+		query = publicNotePolls(db).Where("id=?", id)
 	case strings.HasPrefix(path, "/upload/"):
 		file, err := os.OpenInRoot("data/upload", strings.TrimPrefix(u.Path, "/upload/"))
 		if err != nil {

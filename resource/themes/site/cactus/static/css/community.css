@@ -18,10 +18,10 @@
 .circle-section-heading h2, .circle-section-heading p { margin:0; }
 .circle-hint { opacity:1; color:var(--community-muted); font-size:.75rem; line-height:1.5; }
 .circle-feed-list { display:block; }
-.circle-feed-list .circle-feed-item { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.5rem 1rem; padding:.65rem 0; border:0; border-bottom:1px dotted var(--community-border); border-radius:0; background:none; }
+.circle-feed-list .circle-feed-item { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.25rem .75rem; padding:.45rem 0; border:0; border-bottom:1px dotted var(--community-border); border-radius:0; background:none; }
 .circle-log-date { color:var(--community-muted); font-size:.8rem; line-height:1.8; font-variant-numeric:tabular-nums; letter-spacing:0; white-space:nowrap; }
 .circle-log-entry { display:flex; flex-wrap:wrap; align-items:baseline; gap:.15rem .5rem; min-width:0; }
-.circle-feed-byline { display:inline-flex; gap:.3rem; font-size:.85rem; }
+.circle-feed-byline { display:inline-flex; min-width:0; flex-wrap:wrap; overflow-wrap:anywhere; align-items:center; gap:.3rem; font-size:.85rem; }
 .circle-feed-action { display:inline; margin:0; line-height:1.5; }
 .circle-feed-action a { font-size:.9rem; font-weight:500; }
 .circle-feed-action > span { font-size:.8rem; opacity:1; color:var(--community-muted); }
@@ -103,7 +103,7 @@
 .auth-shell .auth-providers, .auth-shell .auth-resend { margin-top:1rem; padding-top:.75rem; }
 .auth-shell .auth-providers p { font-size:.8rem; line-height:1.5; }
 .auth-shell .auth-providers p + p { order:1; color:color-mix(in srgb, var(--color-text) 75%, var(--color-bg)); }
-/* Notices and the requesting application carry an accent rule on the left, like topics. */
+/* Notices and the requesting application carry an accent rule on the left, like notes. */
 .auth-shell .auth-notice, .auth-shell .auth-application { padding:.35rem 0 .35rem .85rem; border:0; border-left:2px solid var(--color-accent); border-radius:0; }
 .auth-shell :is(a,button,input,summary):focus-visible { outline:2px solid var(--color-accent); outline-offset:3px; }
 #posts .post-list .post-item { margin-bottom:.5rem; }
@@ -127,8 +127,12 @@
   .public-profile-reply-source { white-space:normal; }
 }
 @media (max-width:540px) {
-  .circle-feed-list .circle-feed-item { grid-template-columns:minmax(0,1fr); gap:.1rem; }
-  .circle-log-date { font-size:.75rem; }
+  .circle-feed-list .circle-feed-item { display:block; }
+  .circle-log-date { float:right; font-size:.75rem; margin-top:.2rem; }
+  .circle-log-entry { display:block; }
+  .circle-feed-byline { display:flex; align-items:center; }
+  .circle-topics { margin-left:.35rem; }
+  .circle-feed-excerpt { margin-top:.15rem; }
 }
 
 /* Search is ranked output and archives are chronological lists: keep a single
@@ -188,9 +192,9 @@
    without loosening the desktop lists. Single-line ellipsis links grow
    through line-height, because a flex box would drop their ellipsis. */
 @media (pointer: coarse), (max-width: 500px) {
-  .topic-comment-text { line-height: 24px; }
+  .note-comment-text { line-height: 24px; }
   .home-comment-excerpt { padding-block: 3px; }
-  :is(.topic-comment-byline, .home-comment-byline, .circle-feed-byline, .topic-entry .post-byline, .topic-inline-actions) a,
+  :is(.note-comment-byline, .home-comment-byline, .circle-feed-byline, .note-entry .post-byline, .note-inline-actions) a,
   .home-widget-more, .sl-menu > a:last-of-type, .circle-feed-action a { display: inline-flex; align-items: center; min-height: 24px; }
   /* A block, and only the title itself: an inline-block takes the baseline of
      its last line, which hung the date beside the end of a wrapped title, and
@@ -250,7 +254,7 @@
 .public-profile-handle button { min-height:32px; padding:.1rem .7rem; border:1px solid var(--community-border); border-radius:2px; background:none; color:var(--color-text); font-size:.8rem; cursor:pointer; }
 /* The follow panel is the site's, not part of what the person wrote. Set in
    plain text under the bio it read as more of the bio; a left accent rule (as
-   on topics and notices) and the handle in a field mark it as a site control. */
+   on notes and notices) and the handle in a field mark it as a site control. */
 .public-profile-follow { width:fit-content; max-width:min(70ch, 100%); padding:.45rem 0 .5rem .9rem; border-left:2px solid var(--color-accent); }
 .public-profile-follow h2 i { margin-right:.2rem; color:var(--color-accent-text); }
 .public-profile-follow .public-profile-handle { flex-wrap:nowrap; align-items:stretch; gap:0; margin-top:.5rem; }
@@ -337,18 +341,18 @@
 .following-unread { display:inline-flex; align-items:center; justify-content:center; min-width:1.3em; height:1.3em; margin-left:.3rem; padding:0 .3em; border-radius:999px; background:var(--color-accent); color:var(--color-bg); font-size:.7rem; font-weight:700; line-height:1; }
 
 /* Short posts share one ballot on lists and article pages. */
-.topic-poll { --poll-accent: var(--color-accent-text); margin: 1rem 0; font-size: .95rem; line-height: 1.5; text-align: left; scroll-margin-top: 5rem; }
-.topic-poll form, .topic-poll fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-.topic-poll legend { padding: 0; font-weight: 600; }
-.topic-poll label, .topic-poll-option { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .65rem; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: .4rem; margin-top: .5rem; padding: .65rem .8rem; }
-.topic-poll label { cursor: pointer; }
-.topic-poll label:hover, .topic-poll label:has(:checked) { border-color: var(--poll-accent); background: color-mix(in srgb, var(--poll-accent) 7%, transparent); }
-.topic-poll label span, .topic-poll-option span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.topic-poll label input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--poll-accent); }
-.topic-poll progress { width: 100%; height: .45rem; accent-color: var(--poll-accent); }
-.topic-poll-status { display: flex; gap: .5rem 1rem; align-items: center; flex-wrap: wrap; margin-top: .8rem; font-size: .86rem; }
-.topic-poll-status button { font: inherit; color: var(--poll-accent); border: 1px solid; border-radius: .4rem; background: transparent; padding: .45rem 1.2rem; cursor: pointer; }
-.topic-poll-status button:hover { background: color-mix(in srgb, var(--poll-accent) 10%, transparent); }
+.note-poll { --poll-accent: var(--color-accent-text); margin: 1rem 0; font-size: .95rem; line-height: 1.5; text-align: left; scroll-margin-top: 5rem; }
+.note-poll form, .note-poll fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.note-poll legend { padding: 0; font-weight: 600; }
+.note-poll label, .note-poll-option { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .65rem; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: .4rem; margin-top: .5rem; padding: .65rem .8rem; }
+.note-poll label { cursor: pointer; }
+.note-poll label:hover, .note-poll label:has(:checked) { border-color: var(--poll-accent); background: color-mix(in srgb, var(--poll-accent) 7%, transparent); }
+.note-poll label span, .note-poll-option span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.note-poll label input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--poll-accent); }
+.note-poll progress { width: 100%; height: .45rem; accent-color: var(--poll-accent); }
+.note-poll-status { display: flex; gap: .5rem 1rem; align-items: center; flex-wrap: wrap; margin-top: .8rem; font-size: .86rem; }
+.note-poll-status button { font: inherit; color: var(--poll-accent); border: 1px solid; border-radius: .4rem; background: transparent; padding: .45rem 1.2rem; cursor: pointer; }
+.note-poll-status button:hover { background: color-mix(in srgb, var(--poll-accent) 10%, transparent); }
 
 [data-author-markdown] a.mention { overflow-wrap: anywhere; }
 .quoted-post {
@@ -364,3 +368,20 @@
 .quoted-post strong, .quoted-post summary { display: block; margin-top: .3em; }
 .quoted-post summary { display: list-item; cursor: pointer; }
 .quoted-post p { margin: .3em 0 0; }
+
+/* Leave a dedicated column for contribution counts on the active roster. */
+@media (min-width:761px) {
+  [aria-labelledby="circle-active-title"] .reader-cards {
+    grid-template-columns:minmax(8rem,13rem) minmax(0,max-content) minmax(0,1fr) max-content max-content;
+    column-gap:.6rem;
+  }
+  .reader-card .reader-contributions { grid-column:4; grid-row:1; }
+  .reader-contributions + .reader-card-since { grid-column:5; }
+}
+@media (max-width:760px) {
+  .reader-card .reader-contributions { grid-column:1; }
+  .reader-contributions + .reader-card-since { grid-column:2; }
+}
+.search-page #search-result a.search-result-title { text-transform:none; }
+.search-page .search-result-excerpt .search-poll-options { font-size:.85rem; }
+.search-page .search-result-meta, .reader-contributions { color:var(--community-muted); }

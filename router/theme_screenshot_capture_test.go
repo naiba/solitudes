@@ -160,15 +160,15 @@ func seedThemeShowcase(db *gorm.DB) error {
 			Content:   "Solitudes is a fast, simple and self-hosted blog engine with themes, series, members and a reader circle. This first post explains how the site is organised.",
 			CreatedAt: day(time.January, 20), ReadNum: 96, CommentNum: 4},
 	}
-	topics := []model.Article{
-		{AuthorID: &owner.ID, Slug: "note-reading-on-paper", Title: "Reading on paper again", RawTags: "Topic",
+	notes := []model.Article{
+		{AuthorID: &owner.ID, Slug: "note-reading-on-paper", Title: "Reading on paper again", ObjectType: "Note",
 			Content: "Switched back to paper for long reads this month. I remember far more of what I read.", CreatedAt: day(time.February, 28), ReadNum: 41, CommentNum: 2},
-		{AuthorID: &editor.ID, Slug: "note-small-tools", Title: "Small tools", RawTags: "Topic",
+		{AuthorID: &editor.ID, Slug: "note-small-tools", Title: "Small tools", ObjectType: "Note",
 			Content: "What is the smallest tool you could not work without?", CreatedAt: day(time.February, 24), ReadNum: 37, CommentNum: 1},
 	}
 	series := model.Article{AuthorID: &owner.ID, Slug: "a-field-guide-to-thoughtful-writing", Title: "A field guide to thoughtful writing", IsBook: true,
 		Content: "A short series on drafting, revising and publishing in public.", CreatedAt: day(time.January, 15), ReadNum: 64}
-	for _, group := range [][]model.Article{posts, topics, {series}} {
+	for _, group := range [][]model.Article{posts, notes, {series}} {
 		for i := range group {
 			group[i].TemplateID = solitudes.ArticleTemplateID
 			group[i].Version = 1
@@ -179,9 +179,9 @@ func seedThemeShowcase(db *gorm.DB) error {
 		}
 	}
 	replies := []model.Comment{
-		{ArticleID: &topics[0].ID, AccountID: &reader.ID, Content: "Same here. A pencil in the margin beats any highlight colour.", CreatedAt: day(time.February, 28).Add(2 * time.Hour)},
-		{ArticleID: &topics[0].ID, AccountID: &editor.ID, Content: "Paper for books, a screen for references works well for me.", CreatedAt: day(time.February, 28).Add(3 * time.Hour)},
-		{ArticleID: &topics[1].ID, AccountID: &owner.ID, Content: "A plain text file named todo.", CreatedAt: day(time.February, 24).Add(time.Hour)},
+		{ArticleID: &notes[0].ID, AccountID: &reader.ID, Content: "Same here. A pencil in the margin beats any highlight colour.", CreatedAt: day(time.February, 28).Add(2 * time.Hour)},
+		{ArticleID: &notes[0].ID, AccountID: &editor.ID, Content: "Paper for books, a screen for references works well for me.", CreatedAt: day(time.February, 28).Add(3 * time.Hour)},
+		{ArticleID: &notes[1].ID, AccountID: &owner.ID, Content: "A plain text file named todo.", CreatedAt: day(time.February, 24).Add(time.Hour)},
 		{ArticleID: &posts[0].ID, AccountID: &reader.ID, Content: "Keeping every old URL alive is the part most redesigns forget.", CreatedAt: day(time.March, 1).Add(4 * time.Hour)},
 		{ArticleID: &posts[2].ID, Nickname: "A visitor", Email: "visitor@example.com", Content: "The covering index tip saved our archive page. Thank you.", CreatedAt: day(time.February, 23)},
 	}

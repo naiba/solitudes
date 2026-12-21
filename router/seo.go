@@ -28,7 +28,7 @@ func canonicalURLRedirect(writer http.ResponseWriter, httpRequest *http.Request)
 // wildcards deliberately remain opaque, including their original escaping.
 var canonicalSystemRoutePatterns = [][]string{
 	{"favicon.ico"}, {"logo.png"}, {"feed", ":format?"}, {"feed", ":scope", ":format"}, {"feed", ":scope", ":target", ":format"}, {"api", "oembed"}, {"api", "v1", "custom_emojis"}, {"api", "emoji", ":id"}, {"following", "library"}, {"following", "library", "export"},
-	{"posts", ":page?"}, {"books", ":page?"}, {"search"}, {"readers"},
+	{"notes", ":page?"}, {"posts", ":page?"}, {"books", ":page?"}, {"search"}, {"readers"},
 	{"authorize_interaction"}, {"following"}, {"following", "sources"}, {"following", "posts", ":id"}, {"replies", ":id"},
 	{"users", ":id"}, {"tags", ":tag", ":page?"}, {"tags"},
 	{"r", "go"}, {"robots.txt"}, {"sitemap.xml"}, {"llms.txt"},
@@ -104,10 +104,10 @@ func canonicalPath(path string) string {
 		target = "/" + target
 	}
 	list := target == "/search" || target == "/readers" || target == "/tags" ||
-		parts[0] == "posts" || parts[0] == "books" || strings.HasPrefix(target, "/tags/")
+		parts[0] == "notes" || parts[0] == "posts" || parts[0] == "books" || strings.HasPrefix(target, "/tags/")
 	// Archive page one and zero-padded page numbers represent the same content.
 	// Match route shapes, not numeric tags, and keep escaped tags intact.
-	archivePage := (len(parts) == 2 && (parts[0] == "posts" || parts[0] == "books")) ||
+	archivePage := (len(parts) == 2 && (parts[0] == "notes" || parts[0] == "posts" || parts[0] == "books")) ||
 		(len(parts) == 3 && parts[0] == "tags")
 	if archivePage {
 		if page, err := listPage(parts[len(parts)-1]); err == nil {

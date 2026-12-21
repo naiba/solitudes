@@ -83,7 +83,7 @@ func BenchmarkPostgresReading(b *testing.B) {
 		b.Fatal(err)
 	}
 	for _, article := range all {
-		if err := searchIndex.Index(article.GetIndexID(), map[string]interface{}{"Title": article.Title, "Content": article.Content, "IsPrivate": false}); err != nil {
+		if err := searchIndex.Index(article.GetIndexID(), solitudes.CurrentSearchDocument(&article)); err != nil {
 			b.Fatal(err)
 		}
 	}

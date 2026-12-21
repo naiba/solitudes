@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,6 +16,7 @@ import (
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/activitypub"
+	"github.com/naiba/solitudes/pkg/siteurl"
 )
 
 func isMissingLibraryPost(err error) bool {
@@ -48,78 +48,114 @@ func hiddenNotificationActors(a *model.Account) any {
 // with a parent, muted, withdrawn or attached to a non-public article.
 func notificationReactions(db *gorm.DB, a *model.Account) *gorm.DB {
 	hidden := hiddenNotificationActors(a)
-	return db.Model(&model.Webmention{}).Joins("JOIN articles a ON a.id=webmentions.article_id").Where("a.author_id=? AND a.visibility='public' AND status='verified' AND NOT is_spam AND NOT held_while_closed AND NOT (coalesce(remote_actor_id,'')=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden)
+	return db.Model(&model.Webmention{}).Joins("JOIN articles a ON a.id=webmentions.article_id").Where("a.author_id=? AND a.visibility='public' AND "+visibleArticleReaction+" AND NOT (coalesce(remote_actor_id,'')=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden)
+}
+
+func localArticleLikes(db *gorm.DB, a *model.Account) *gorm.DB {
+	return db.Model(&model.ArticleLike{}).Joins("JOIN articles a ON a.id=article_likes.article_id").
+		Where("a.author_id=? AND a.visibility='public' AND a.template_id=?", a.ID, solitudes.ArticleTemplateID)
 }
 
 func notificationReplies(db *gorm.DB, a *model.Account) *gorm.DB {
 	hidden := hiddenNotificationActors(a)
-	return publicCommentRows(db).Joins("JOIN articles a ON a.id=comments.article_id LEFT JOIN comments parent ON parent.id=comments.reply_to").Where("a.visibility='public' AND (a.author_id=? OR parent.account_id=?) AND comments.account_id IS DISTINCT FROM ? AND NOT (coalesce(comments.remote_author_url,'')=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, a.ID, a.ID, hidden)
+	return publicCommentRows(db).Joins("JOIN articles a ON a.id=comments.article_id LEFT JOIN comments parent ON parent.id=comments.reply_to").Where("NOT EXISTS (SELECT 1 FROM article_actions m WHERE m.kind='mute' AND m.account_id=? AND m.article_id=a.id)", a.ID).Where("a.visibility='public' AND (a.author_id=? OR parent.account_id=?) AND comments.account_id IS DISTINCT FROM ? AND NOT (coalesce(comments.remote_author_url,'')=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, a.ID, a.ID, hidden)
 }
 
-func articleNotifications(db *gorm.DB, a *model.Account, limit int) ([]readerNotice, error) {
-	var notices []readerNotice
-	if a.Role.CanPublish() {
-		var reactions []model.Webmention
-		if err := notificationReactions(db, a).Select("webmentions.id, webmentions.article_id, webmentions.created_at, webmentions.type, webmentions.author_name").Preload("Article", selectNoticeArticle).Order("webmentions.created_at DESC, webmentions.id DESC").Limit(limit).Find(&reactions).Error; err != nil {
-			return nil, err
-		}
-		for _, m := range reactions {
-			if m.Article != nil && m.Article.Public() {
-				notices = append(notices, readerNotice{m.CreatedAt, "reaction:" + m.ID, m.Type, m.AuthorName, articlePathOf(m.Article)})
-			}
-		}
-	}
-	var answers []model.Comment
-	q := notificationReplies(db, a)
-	if !a.Role.CanPublish() {
-		q = q.Where("parent.account_id=?", a.ID)
-	}
-	if err := q.Select("comments.id, comments.account_id, comments.article_id, comments.created_at, comments.nickname").Preload("Article", selectNoticeArticle).Preload("Account", func(db *gorm.DB) *gorm.DB { return db.Select("id", "nickname") }).Order("comments.created_at DESC, comments.id DESC").Limit(limit).Find(&answers).Error; err != nil {
-		return nil, err
-	}
-	for _, c := range answers {
-		if c.Article != nil && c.Article.Public() {
-			notices = append(notices, readerNotice{c.CreatedAt, "reply:" + c.ID, "reply", c.PublicName(), articlePathOf(c.Article) + "?thread=" + c.ID + "#comment-" + c.ID})
-		}
-	}
-	return notices, nil
-}
-
-func selectNoticeArticle(db *gorm.DB) *gorm.DB { return db.Select("id", "slug", "visibility") }
-
-// Derive notifications from current grants, never from a saved snapshot of
-// names, article titles or private messages.
+// Derive the badge and list from the same bounded snapshot. Only the fields
+// needed for a notice cross the union, never bodies or private messages.
 func readerNotifications(db *gorm.DB, a *model.Account) ([]readerNotice, error) {
-	limit := notificationLimit
 	federated := isFederated(a)
-	if !federated {
-		limit = dashboardPreviewLimit
+	limit := dashboardPreviewLimit
+	if federated {
+		limit = notificationLimit
 	}
-	notices, err := articleNotifications(db, a, limit)
-	if err != nil {
-		return nil, err
+	var sources []any
+	add := func(q *gorm.DB) {
+		sources = append(sources, q.Order("happened_at DESC,event_id DESC").Limit(limit))
 	}
+	if a.Role.CanPublish() {
+		add(localArticleLikes(db, a).Joins("JOIN accounts liker ON liker.id=article_likes.account_id").
+			Where("article_likes.account_id<>?", a.ID).
+			Select("article_likes.created_at AS happened_at, article_likes.id::text AS event_id, 'local' AS origin, 'like' AS kind, liker.nickname AS name, a.slug AS target"))
+		add(db.Model(&model.ArticleAction{}).Joins("JOIN articles a ON a.id=article_actions.article_id JOIN accounts sharer ON sharer.id=article_actions.account_id").
+			Where("a.author_id=? AND a.visibility='public' AND article_actions.kind='announce' AND sharer.id<>? AND sharer.disabled_at IS NULL", a.ID, a.ID).
+			Select("article_actions.created_at AS happened_at, article_actions.id::text AS event_id, 'boost' AS origin, 'repost' AS kind, sharer.nickname AS name, a.slug AS target"))
+		add(notificationReactions(db, a).
+			Select("webmentions.created_at AS happened_at, webmentions.id::text AS event_id, 'reaction' AS origin, webmentions.type AS kind, webmentions.author_name AS name, a.slug AS target"))
+	}
+	// A public reaction is a notification for the comment writer, including a
+	// reader without publishing privileges. Duplicate activity IDs must not
+	// create extra badges, and a hidden ancestor hides its whole discussion.
+	add(publicCommentRows(db).Joins("JOIN articles a ON a.id=comments.article_id JOIN comment_reactions cl ON cl.comment_id=comments.id LEFT JOIN accounts liker ON liker.id=cl.account_id").
+		Where("comments.account_id=? AND cl.account_id IS DISTINCT FROM ? AND NOT cl.held_while_closed AND a.visibility='public'", a.ID, a.ID).
+		Where("NOT EXISTS (SELECT 1 FROM article_actions m WHERE m.kind='mute' AND m.account_id=? AND m.article_id=a.id)", a.ID).
+		Where("NOT (coalesce(cl.remote_actor_id,'')=ANY(coalesce(?::text[],ARRAY[]::text[])))", hiddenNotificationActors(a)).
+		Where("cl.account_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM comment_reactions prev WHERE prev.comment_id=cl.comment_id AND prev.kind=cl.kind AND prev.remote_actor_id=cl.remote_actor_id AND NOT prev.held_while_closed AND (prev.created_at,prev.id)<(cl.created_at,cl.id))").
+		Select("cl.created_at AS happened_at, cl.id::text AS event_id, 'comment_like' AS origin, CASE WHEN cl.kind='announce' THEN 'repost' ELSE 'comment_like' END AS kind, coalesce(liker.nickname,nullif(cl.author_name,''),cl.remote_actor_id) AS name, a.slug||'/'||comments.id::text AS target"))
+	replies := notificationReplies(db, a)
+	if !a.Role.CanPublish() {
+		replies = replies.Where("parent.account_id=?", a.ID)
+	}
+	const replyAuthor = "LEFT JOIN accounts writer ON writer.id=comments.account_id"
+	add(replies.Joins(replyAuthor).Select(
+		"comments.created_at AS happened_at, comments.id::text AS event_id, 'article' AS origin, 'reply' AS kind, coalesce(nullif(writer.nickname,''),comments.nickname) AS name, a.slug AS target"))
 	if federated {
 		hidden := hiddenNotificationActors(a)
-		var following []model.FediverseFollower
-		if err := db.Where("account_id=? AND NOT pending AND NOT (actor_id=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden).Order("created_at DESC, actor_id").Limit(limit).Find(&following).Error; err != nil {
-			return nil, err
-		}
-		for _, f := range following {
-			notices = append(notices, readerNotice{f.CreatedAt, secretHash(f.ActorID + "\x00" + f.FollowID + "\x00" + f.CreatedAt.UTC().Format(time.RFC3339Nano)), "follow", f.ActorID, externalLink(f.ActorID)})
-		}
-		var mentions []model.RemotePostRecipient
-		if err := db.Joins("JOIN remote_posts p ON p.id=remote_post_recipients.post_id").Where("remote_post_recipients.account_id=? AND (mentioned OR (public_mention AND p.visibility IN ('public','unlisted'))) AND NOT held_as_spam AND p.deleted_at IS NULL AND NOT (p.author_id=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden).Preload("Post", func(db *gorm.DB) *gorm.DB { return db.Select("id", "author_name", "deleted_at") }).Order("received_at DESC, remote_post_recipients.post_id DESC").Limit(limit).Find(&mentions).Error; err != nil {
-			return nil, err
-		}
-		for _, x := range mentions {
-			if x.Post != nil && x.Post.DeletedAt == nil {
-				notices = append(notices, readerNotice{x.ReceivedAt, "mention:" + x.PostID, "mention", x.Post.AuthorName, "/following/posts/" + x.PostID})
-			}
-		}
+		add(db.Model(&model.QuoteGrant{}).Joins("JOIN articles a ON quote_grants.target=?||a.id::text||CASE WHEN a.federation_generation>0 THEN '/g'||a.federation_generation::text ELSE '' END", articleObjectID("")).
+			Where("quote_grants.account_id=? AND a.author_id=? AND a.visibility='public' AND quote_grants.state='approved' AND quote_grants.public AND quote_grants.actor<>?", a.ID, a.ID, actorID(a.ID)).
+			Where("NOT (quote_grants.actor=ANY(coalesce(?::text[],ARRAY[]::text[])))", hidden).
+			Select("quote_grants.created_at AS happened_at,quote_grants.id::text AS event_id,'quote' AS origin,'quote' AS kind,quote_grants.actor AS name,a.slug AS target"))
+		add(db.Model(&model.FediverseFollower{}).
+			Where("account_id=? AND NOT pending AND NOT (actor_id=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden).
+			Select("created_at AS happened_at, follow_id AS event_id, 'follow' AS origin, 'follow' AS kind, actor_id AS name, actor_id AS target"))
+		// Inbox replies have a remote post instead of an article. Match the
+		// member's comment on the same post. A crawler copy may also carry
+		// a mention, which should not produce a second notification.
+		add(publicCommentRows(db).Joins(replyAuthor).
+			Joins("JOIN comments parent ON parent.id=comments.reply_to AND parent.remote_post_id=comments.remote_post_id JOIN remote_posts p ON p.id=comments.remote_post_id").
+			Where("parent.account_id=? AND comments.account_id IS DISTINCT FROM ? AND p.kind='fediverse' AND p.visibility IN ('public','unlisted') AND NOT "+hiddenPostBranch("p.id"), a.ID, a.ID).
+			Where("NOT (coalesce(comments.remote_author_url,'')=ANY(coalesce(?::text[],ARRAY[]::text[]))) AND NOT (p.author_id=ANY(coalesce(?::text[],ARRAY[]::text[])))", hidden, pq.Array(a.BlockedActors)).
+			Select("comments.created_at AS happened_at, comments.id::text AS event_id, 'discussion' AS origin, 'reply' AS kind, coalesce(nullif(writer.nickname,''),comments.nickname) AS name, p.id::text AS target"))
+		add(db.Model(&model.RemotePostRecipient{}).Joins("JOIN remote_posts p ON p.id=remote_post_recipients.post_id").
+			Where("NOT "+hiddenPostBranch("p.id")+" AND NOT EXISTS (SELECT 1 FROM comments c JOIN comments parent ON parent.id=c.reply_to AND parent.remote_post_id=c.remote_post_id WHERE parent.account_id=? AND c.remote_id=p.object_id AND c.remote_author_url=p.author_id AND NOT c.private)", a.ID).
+			Where("remote_post_recipients.account_id=? AND (mentioned OR (public_mention AND p.visibility IN ('public','unlisted'))) AND NOT held_as_spam AND p.deleted_at IS NULL AND NOT (p.author_id=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden).
+			Select("received_at AS happened_at, p.id::text AS event_id, 'mention' AS origin, 'mention' AS kind, p.author_name AS name, p.id::text AS target"))
 	}
-	sort.SliceStable(notices, func(i, j int) bool { return notices[i].At.After(notices[j].At) })
-	return notices[:min(limit, len(notices))], nil
+	var rows []struct {
+		HappenedAt                          time.Time
+		EventID, Origin, Kind, Name, Target string
+	}
+	query := "SELECT * FROM ((?)" + strings.Repeat(" UNION ALL (?)", len(sources)-1) + ") AS events ORDER BY happened_at DESC,origin,event_id DESC LIMIT ?"
+	if err := db.Raw(query, append(sources, limit)...).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	notices := make([]readerNotice, 0, len(rows))
+	for _, row := range rows {
+		id := row.EventID
+		n := readerNotice{At: row.HappenedAt, Kind: row.Kind, Name: row.Name}
+		switch row.Origin {
+		case "local":
+			n.Key, n.Link = "like:"+id, siteurl.ArticlePath(row.Target)+"#article-like"
+		case "boost", "quote":
+			n.Key, n.Link = row.Origin+":"+id, siteurl.ArticlePath(row.Target)+"#article-like"
+		case "comment_like":
+			slug, comment, _ := strings.Cut(row.Target, "/")
+			n.Key, n.Link = "comment-like:"+id, siteurl.ArticlePath(slug)+"?thread="+comment+"#comment-"+comment
+		case "reaction":
+			n.Key, n.Link = "reaction:"+id, siteurl.ArticlePath(row.Target)
+		case "article":
+			n.Key, n.Link = "reply:"+id, siteurl.ArticlePath(row.Target)+"?thread="+id+"#comment-"+id
+		case "follow":
+			n.Key = secretHash(row.Name + "\x00" + id + "\x00" + row.HappenedAt.UTC().Format(time.RFC3339Nano))
+			n.Link = externalLink(row.Target)
+		case "discussion":
+			n.Key, n.Link = "reply:"+id, "/following/posts/"+row.Target+"?focus_post="+row.Target+"&focus="+id+"#d-"+id
+		case "mention":
+			n.Key, n.Link = "mention:"+id, "/following/posts/"+row.Target
+		}
+		notices = append(notices, n)
+	}
+	return notices, nil
 }
 
 func unreadNotifications(a *model.Account, notices []readerNotice) int {
@@ -192,10 +228,7 @@ func readerLibrary(w http.ResponseWriter, r *http.Request) error {
 // Bookmarks require a fresh access check per post. Keep those reads off
 // the notifications, settings and publishing pages.
 func savedPostsPage(w http.ResponseWriter, r *http.Request) error {
-	a, err := requireFederatedMember(w, r)
-	if err != nil {
-		return err
-	}
+	a := currentAccount(w, r)
 	db := solitudes.System.DB.WithContext(r.Context())
 	var saved []remotePostView
 	// IDs, never copies. A bookmark cannot restore a revoked subscription.
@@ -203,8 +236,25 @@ func savedPostsPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	offset := min((page-1)*followingPageSize, len(a.SavedPosts))
-	for _, id := range a.SavedPosts[offset:min(offset+followingPageSize, len(a.SavedPosts))] {
+	localPage, err := listPage(queryValue(r, "local_page"))
+	if err != nil {
+		return err
+	}
+	var local []model.Article
+	var localCount int64
+	q := db.Model(&model.Article{}).Joins("JOIN article_actions s ON s.article_id=articles.id").Where("s.account_id=? AND s.kind='save' AND articles.visibility='public' AND articles.template_id=?", a.ID, solitudes.ArticleTemplateID)
+	if err := q.Count(&localCount).Error; err != nil {
+		return err
+	}
+	if err := q.Select("articles.id,articles.title,articles.slug,articles.federation_generation,articles.generated_note_title").Order("s.created_at DESC,articles.id").Limit(followingPageSize).Offset((localPage - 1) * followingPageSize).Find(&local).Error; err != nil {
+		return err
+	}
+	remoteIDs := a.SavedPosts
+	if !isFederated(a) {
+		remoteIDs = nil
+	}
+	offset := min((page-1)*followingPageSize, len(remoteIDs))
+	for _, id := range remoteIDs[offset:min(offset+followingPageSize, len(remoteIDs))] {
 		p, err := remotePostFor(db, a, id)
 		if err == nil && p.DeletedAt == nil {
 			saved = append(saved, newRemotePostView(*p))
@@ -215,8 +265,8 @@ func savedPostsPage(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	return followingRender(w, r, "admin/saved_posts", followingTr(r).T("saved_reading"), viewData{
-		"tab": "saved", "federated": true, "saved": saved,
-		"navigation": countedNavigation(w, r, "page", page, int64(len(a.SavedPosts)), followingPageSize, "saved"),
+		"tab": "saved", "federated": isFederated(a), "saved": saved, "local_saved": local, "local_navigation": countedNavigation(w, r, "local_page", localPage, localCount, followingPageSize, "saved"),
+		"navigation": countedNavigation(w, r, "page", page, int64(len(remoteIDs)), followingPageSize, "saved"),
 	})
 }
 
@@ -227,8 +277,8 @@ func followedTagsPage(w http.ResponseWriter, r *http.Request) error {
 	}
 	db := solitudes.System.DB.WithContext(r.Context())
 	var posts []model.Article
-	if len(a.FollowedTags) > 0 {
-		if err := db.Select("id,slug,title,generated_note_title").Where("visibility='public' AND tags && ?::varchar[]", pq.Array(a.FollowedTags)).Order("created_at DESC,id DESC").Limit(30).Find(&posts).Error; err != nil {
+	if a.FollowNotes || len(a.FollowedTags) > 0 {
+		if err := db.Select("id,slug,title,generated_note_title").Where("visibility='public' AND (tags && ?::varchar[] OR (? AND object_type IN ('Note','Question')))", pq.Array(a.FollowedTags), a.FollowNotes).Order("created_at DESC,id DESC").Limit(30).Find(&posts).Error; err != nil {
 			return err
 		}
 	}
@@ -241,7 +291,14 @@ func interactionSettingsPage(w http.ResponseWriter, r *http.Request) error {
 	if _, err := requireFederatedMember(w, r); err != nil {
 		return err
 	}
-	return followingRender(w, r, "admin/interaction_settings", followingTr(r).T("interaction_settings"), viewData{"federated": true})
+	account := currentAccount(w, r)
+	var names []string
+	if len(account.FeaturedAccounts) > 0 {
+		if err := solitudes.System.DB.Model(&model.Account{}).Where("id IN ?", []string(account.FeaturedAccounts)).Order("username").Pluck("username", &names).Error; err != nil {
+			return err
+		}
+	}
+	return followingRender(w, r, "admin/interaction_settings", followingTr(r).T("interaction_settings"), viewData{"federated": true, "featured_tags": strings.Join(account.FeaturedTags, ", "), "featured_accounts": strings.Join(names, ", ")})
 }
 
 func accountStatusesPage(w http.ResponseWriter, r *http.Request) error {
@@ -265,7 +322,7 @@ func accountStatusesPage(w http.ResponseWriter, r *http.Request) error {
 	if err := history.Order("created_at DESC,id DESC").Offset((statusPage - 1) * statusPageSize).Limit(statusPageSize).Find(&statuses).Error; err != nil {
 		return err
 	}
-	return followingRender(w, r, "admin/account_statuses", followingTr(r).T("status_recent"), viewData{
+	return followingRender(w, r, "admin/account_statuses", followingTr(r).T("quick_note_publish"), viewData{
 		"federated": true, "statuses": statuses,
 		"status_navigation": countedNavigation(w, r, "statuses_page", statusPage, total, statusPageSize, "statuses"),
 	})
@@ -342,6 +399,9 @@ func updateLibrary(w http.ResponseWriter, r *http.Request) error {
 		}
 	case "group", "group_create", "group_rename", "group_up", "group_down", "group_delete":
 		destination, err = changeSourceGroups(db, r, a.ID, action, id)
+	case "follow_notes", "unfollow_notes":
+		destination = followedTagsPath
+		err = db.Model(&model.Account{}).Where("id=?", a.ID).UpdateColumn("follow_notes", action == "follow_notes").Error
 	case "save", "unsave", "mute", "unmute", "block", "unblock", "tag", "untag":
 		err = updateReaderList(db, a, action, id)
 		switch action {

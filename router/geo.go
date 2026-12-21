@@ -187,7 +187,7 @@ func llmsDirectory(writer http.ResponseWriter, httpRequest *http.Request) error 
 	var out strings.Builder
 	fmt.Fprintf(&out, "# %s\n\n> %s\n\n", markdownText(solitudes.System.Config().Site.SpaceName), markdownText(solitudes.System.Config().Site.SpaceDesc))
 	out.WriteString("This directory contains current public content only. Markdown omits restricted sections and comments. Cite the original article URL. Outbound links use this site's safety interstitial. This file does not grant additional usage or training rights.\n\n")
-	fmt.Fprintf(&out, "## Navigation\n\n- [Articles](%s/posts/)\n- [Series](%s/books/)\n- [Topics](%s/tags/)\n- [Sitemap](%s/sitemap.xml)\n\n## Public content — page %d\n\n", base, base, base, base, page)
+	fmt.Fprintf(&out, "## Navigation\n\n- [Articles](%s/posts/)\n- [Series](%s/books/)\n- [Notes](%s/notes/)\n- [Tags](%s/tags/)\n- [Sitemap](%s/sitemap.xml)\n\n## Public content — page %d\n\n", base, base, base, base, base, page)
 	for _, a := range articles {
 		kind := ""
 		if a.IsBook {

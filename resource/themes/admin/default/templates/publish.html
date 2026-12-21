@@ -61,6 +61,12 @@
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
+                    <label for="objectType" class="block text-sm font-medium text-gray-700 mb-1">{{.Tr.T "publication_type"}}</label>
+                    <select id="objectType" class="w-full px-3 py-2 border border-gray-300 rounded mb-3" {{if or .Data.article.NotePoll .Data.article.Quote}}disabled{{end}}>
+                      <option value="Article">{{.Tr.T "publication_article"}}</option>
+                      <option value="Note" {{if eq .Data.article.ObjectType "Note"}}selected{{end}}>{{.Tr.T "personal_notes"}}</option>
+                      <option value="Question" disabled {{if .Data.article.NotePoll}}selected{{end}}>{{.Tr.T "publication_question"}}</option>
+                    </select>
                     <label for="selTemplate" class="block text-sm font-medium text-gray-700 mb-1">{{.Tr.T "template"}}</label>
                     <select id="selTemplate" data-testid="publish-template" class="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500">
                         {{range $k,$v := .Data.templates}}
@@ -114,7 +120,7 @@
         <!-- Editor -->
         <div id="editSection" data-testid="publish-content" style="min-height: 400px;"></div>
         <p class="text-sm text-gray-500 mt-2">{{.Tr.T "access_help"}}</p>
-        {{template "admin/topic_poll" .}}
+        {{template "admin/note_poll" .}}
         {{template "admin/poll_references" .}}
         {{template "admin/emoji_picker" .}}
         {{template "admin/access_editor" .}}
@@ -145,7 +151,7 @@
         // beside a 134px preview. Below the sidebar breakpoint the editor has
         // the whole width and the toolbar's preview button shows the result.
         preview: { mode: window.matchMedia('(max-width: 1023px)').matches ? 'editor' : 'both' },
-        toolbar: [...pollReferenceTools, ...topicPollEditor.tools, instanceEmojiTool(() => vditor, 'editSection'), 'emoji', 'headings', 'bold', 'italic', 'strike', '|', 'list', 'ordered-list', 'check', 'quote', 'line', 'code', 'inline-code', 'insert-before', 'insert-after', '|', 'upload', 'link', 'table', SolitudesAccessEditor.tool(() => vditor, 'editSection', '{{.Tr.T "access_insert"}}'), '|', 'undo', 'redo', '|', 'edit-mode', 'content-theme', 'export', 'outline', 'preview', 'fullscreen'],
+        toolbar: [...pollReferenceTools, ...notePollEditor.tools, instanceEmojiTool(() => vditor, 'editSection'), 'emoji', 'headings', 'bold', 'italic', 'strike', '|', 'list', 'ordered-list', 'check', 'quote', 'line', 'code', 'inline-code', 'insert-before', 'insert-after', '|', 'upload', 'link', 'table', SolitudesAccessEditor.tool(() => vditor, 'editSection', '{{.Tr.T "access_insert"}}'), '|', 'undo', 'redo', '|', 'edit-mode', 'content-theme', 'export', 'outline', 'preview', 'fullscreen'],
         after() {
             vditor.setValue('{{.Data.article.Content}}')
             SolitudesPublishGuard.attach(vditor);
@@ -153,7 +159,7 @@
         upload: {
             accept: 'image/*,.mp4,.rar,.zip,.wav,.mp3',
             url: '{{$.WorkspaceRoot}}/upload',
-            {{if not .Personal}}linkToImgUrl: '/admin/fetch',{{end}}
+            {{if and .Account .Account.Role.IsAdmin}}linkToImgUrl: '/admin/fetch',{{end}}
             // Vditor refuses uploads above 10 MB unless told otherwise; follow
             // the upload limit set in Settings.
             max: {{.Conf.UploadLimitBytes}},
@@ -215,6 +221,7 @@
             title: $("#inputTitle").val(),
             slug: $("#inputSlug").val(),
             content: vditor.getValue(),
+            object_type: document.getElementById("objectType").value,
             template: parseInt($("#selTemplate").val()),
             tags: $("#inputTags").val(),
             is_book: document.getElementById('cbBook').checked,
@@ -223,8 +230,8 @@
             new_version: document.getElementById('cbNewVersion').checked ? 1 : 0,
         }
         $("#inputCID").val() && (article.book_refer = $("#inputCID").val())
-        if (!topicPollEditor.attach(article)) return;
-        topicPollEditor.lock(true);
+        if (!notePollEditor.attach(article)) return;
+        notePollEditor.lock(true);
         $(btn).addClass("disabled");
         const submitted = SolitudesPublishGuard.snapshot();
         document.getElementById('publishStatus').textContent = '';
@@ -232,23 +239,19 @@
             document.getElementById('inputID').value = data.ID;
             SolitudesPublishGuard.saved(submitted);
             const changed = SolitudesPublishGuard.changed();
-            if (changed && article.poll_choices) {
-                // Failed saves must not leave the automatic Topic tag behind.
-                // Preserve any separate tag edits made during the request.
-                const tags = document.getElementById('inputTags');
-                if (!tags.value.split(',').some(tag => tag.trim() === 'Topic')) {
-                    tags.value = tags.value.trim() ? tags.value + ',Topic' : 'Topic';
-                }
+            if (article.object_type === 'Question') {
+                document.getElementById('objectType').value = 'Question';
+                document.getElementById('objectType').disabled = true;
             }
             if (changed) {
-                topicPollEditor.saved();
+                notePollEditor.saved();
                 document.getElementById('publishStatus').textContent = '{{.Tr.T "publish_saved_new_changes"}}';
                 return;
             }
             // Keep reserved URL characters inside the article's single path segment.
             window.location.href = "/" + encodeURIComponent(data.Slug)
         }).fail((err) => {
-            topicPollEditor.lock(false);
+            notePollEditor.lock(false);
             alert('{{.Tr.T "publish_failed"}} ' + err.responseText)
         }).always(() => {
             $(btn).removeClass("disabled")

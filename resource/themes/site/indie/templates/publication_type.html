@@ -1,0 +1,1 @@
+{{define "site/publication_type"}}{{if eq .type "comment"}}{{.Tr.T "search_comment"}}{{else if eq .type "note"}}{{.Tr.T "publication_note"}}{{else if eq .type "question"}}{{.Tr.T "publication_question"}}{{else if eq .type "page"}}{{.Tr.T "publication_page"}}{{else}}{{.Tr.T "publication_article"}}{{end}}{{end}}

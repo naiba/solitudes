@@ -56,7 +56,7 @@
                         <td data-label="{{$.Tr.T "redirect_kind"}}">
                             {{if .ArticleID}}
                             <span class="article-state" data-testid="redirect-rule-kind">{{$.Tr.T "redirect_automatic"}}</span>
-                            <a href="/admin/publish?id={{.ArticleID}}" data-testid="redirect-article">{{.ArticleTitle}}</a>
+                            <a href="/account/publish?id={{.ArticleID}}" data-testid="redirect-article">{{.ArticleTitle}}</a>
                             <p class="text-sm text-gray-600">{{$.Tr.T "redirect_automatic_hint"}}</p>
                             {{else}}<span class="article-state" data-testid="redirect-rule-kind">{{$.Tr.T "redirect_manual"}}</span>{{end}}
                         </td>

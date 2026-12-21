@@ -26,7 +26,7 @@ func TestPostgresCactusRecommendationsUsePopularVisiblePool(t *testing.T) {
 		case 12:
 			a.Visibility = model.VisibilityPrivate
 		case 13:
-			a.RawTags = "Topic"
+			a.ObjectType = "Note"
 		case 14:
 			a.TemplateID = solitudes.PageTemplateID
 		}

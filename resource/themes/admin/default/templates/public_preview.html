@@ -1,0 +1,28 @@
+{{define "admin/public_preview"}}
+{{template "admin/header" .}}
+<div id="main-content" class="following-page public-preview">
+  <header class="account-subheading">
+    {{with .Data.source}}<a href="/following/sources#source-{{.ID}}">← {{.Name}}</a>{{end}}
+    {{with .Data.original}}<a href="/following/posts/{{.ID}}#discussion">← {{$.Tr.T "following_discussion"}} · {{$.Data.known}}</a>{{end}}
+    <h1 class="page-title">{{.Data.title}}</h1>
+  </header>
+  {{if .Data.incomplete}}<p class="following-notice" role="status">{{.Tr.T "collection_incomplete"}}</p>{{end}}
+  {{if .Data.source}}
+    {{with .Data.featured}}<section><h2>{{$.Tr.T "source_pinned"}}</h2>{{template "admin/preview_links" .}}</section>{{end}}
+    <section><h2>{{.Tr.T "source_recent"}}</h2>
+    {{with .Data.outbox}}{{template "admin/preview_links" .}}{{else}}<p>{{$.Tr.T "source_no_history"}}</p>{{end}}</section>
+  {{else}}
+    <p>{{.Tr.T "original_explanation"}}</p>
+    {{range .Data.metrics}}<section>
+      <h2>{{$.Tr.T .Title}} · {{with .Total}}{{.}}{{else}}{{$.Tr.T "original_unknown"}}{{end}}</h2>
+      {{if .Stale}}<small>{{$.Tr.T "original_outdated"}}</small>{{end}}
+      {{with .Members}}{{template "admin/preview_links" .}}{{end}}
+    </section>{{end}}
+  {{end}}
+</div>
+{{template "admin/footer" .}}
+{{end}}
+
+{{define "admin/preview_links"}}
+<ul>{{range .}}<li><a href="{{.Link}}" target="_blank" rel="nofollow noopener noreferrer">{{.Label}}</a></li>{{end}}</ul>
+{{end}}

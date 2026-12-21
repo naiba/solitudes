@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -172,6 +173,7 @@ func fetchThread(ctx context.Context, root *model.RemotePost) error {
 	if root.IsPrivate() {
 		return nil
 	}
+	started := time.Now().UTC()
 	document, status, err := signedFetch(ctx, root.ObjectID)
 	// Saving what was read is this site's work (outgoingDatabaseFailure):
 	// a write that failed came back bare, was taken for the other server's
@@ -197,8 +199,29 @@ func fetchThread(ctx context.Context, root *model.RemotePost) error {
 	if makesPrivate(document) {
 		return outgoingDatabaseFailure(withdrawRemoteObject(root.ObjectID, author))
 	}
-	if live, err := refreshDiscussionPost(db, root, author, document, ""); err != nil || !live {
+	// The optional collections have their own budget and clocks. A failed
+	// collection read cannot withdraw the post or fail the discussion crawl.
+	body := maps.Clone(document)
+	for _, key := range []string{"likes", "shares", "replies", "quotes"} {
+		delete(body, key)
+	}
+	if live, err := refreshDiscussionPost(db, root, author, body, ""); err != nil || !live {
 		return outgoingDatabaseFailure(err)
+	}
+	if root.Visibility == model.AudiencePublic {
+		countsCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+		read := newCollectionReader(countsCtx, root.ObjectID, 4)
+		snapshot := maps.Clone(document)
+		read.totals(snapshot)
+		cancel()
+		// The root replies collection may also be the first discussion
+		// page. Reuse the verified response without changing child budgets.
+		if replies := snapshot.Embedded("replies"); publicCollection(root.ObjectID, replies) {
+			document["replies"] = map[string]any(replies)
+		}
+		if err := storeObservedCounts(db, root, snapshot, started); err != nil {
+			return outgoingDatabaseFailure(err)
+		}
 	}
 	crawl := &threadCrawl{ctx: ctx, root: root, seen: map[string]bool{root.ObjectID: true}}
 	queue := []threadNode{{object: document}}

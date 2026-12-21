@@ -4,8 +4,8 @@
 
 <div class="admin-container">
     <div class="page-header with-action"><div>
-        <h1 class="page-title">{{if .Personal}}{{.Tr.T "my_articles"}}{{else}}{{.Tr.T "manage_articles"}}{{end}}</h1>
-        <p class="page-subtitle">{{.Tr.T "articles_subtitle"}}</p></div><a href="{{$.WorkspaceRoot}}/publish" class="admin-button primary page-compose"><i class="fa-solid fa-plus" aria-hidden="true"></i>{{.Tr.T "compose"}}</a>
+        <h1 class="page-title">{{if .Personal}}{{.Tr.T "my_articles"}}{{else}}{{.Tr.T "site_articles"}}{{end}}</h1>
+        <p class="page-subtitle">{{.Tr.T "articles_subtitle"}}</p></div>{{if .Personal}}<a href="/account/publish" class="admin-button primary page-compose"><i class="fa-solid fa-plus" aria-hidden="true"></i>{{.Tr.T "compose"}}</a>{{end}}
     </div>
 
     {{with .Data.filter_author}}<p class="admin-filter-chip" data-testid="articles-author-filter">{{$.Tr.T "filter_by_user" .Nickname}} <a href="/admin/articles">{{$.Tr.T "clear_filter"}}</a> · <a href="/admin/users/{{.ID}}">{{$.Tr.T "user_open_detail"}}</a></p>{{end}}
@@ -36,7 +36,7 @@
                         <td data-label="{{$.Tr.T "created_at"}}" class="text-gray-600 text-sm">{{tf .CreatedAt ($.Tr.T "date_format")}}</td>
                         <td data-label="{{$.Tr.T "manage"}}" class="actions-cell">
                             <div class="flex gap-2">
-                                <a href="{{$.WorkspaceRoot}}/publish?id={{.ID}}" data-testid="article-edit" class="admin-button compact">
+                                <a href="/account/publish?id={{.ID}}" data-testid="article-edit" class="admin-button compact">
                                     <i class="fa-solid fa-pen-to-square"></i> {{$.Tr.T "edit"}}
                                 </a>
                                 <button type="button" onclick="deleteArticle('{{.ID}}')" data-testid="article-delete" class="admin-button compact danger">

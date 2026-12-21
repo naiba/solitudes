@@ -11,6 +11,7 @@
 <header class="page-heading">
   {{if eq .Data.what "books"}}<h1 class="page-title">{{.Tr.T "books"}}</h1>
   <p class="page-summary">{{.Tr.T "books_all_the_books"}}</p>
+  {{else if eq .Data.what "notes"}}<h1 class="page-title">{{.Data.title}}</h1>
   {{else if eq .Data.what "tags"}}<h1 class="page-title"><a href="/tags/">{{.Tr.T "tags"}}</a><span class="page-title-separator" aria-hidden="true">/</span>{{.Data.tag}}</h1>
   {{else}}<h1 class="page-title">{{.Tr.T "posts"}}</h1>{{end}}
 </header>
@@ -34,7 +35,7 @@
        archive adds its totals and a page jump because it is the long one. */}}
   <nav class="list-pagination" data-testid="pagination" aria-label="{{.Tr.T "page_number" (int2str .Data.page.Page)}}">
     {{if .Data.navigation.Previous}}<a href="{{.Data.navigation.Previous}}" data-testid="pagination-previous" rel="prev">{{.Tr.T "previous_page"}}</a>{{end}}
-    {{$kind := .Tr.T "posts"}}{{if eq .Data.what "books"}}{{$kind = .Tr.T "books"}}{{end}}
+    {{$kind := .Tr.T "posts"}}{{if eq .Data.what "books"}}{{$kind = .Tr.T "books"}}{{else if eq .Data.what "notes"}}{{$kind = .Data.title}}{{end}}
     <span class="page-number" aria-current="page">{{.Tr.T "pagination" (int2str .Data.page.Page) (int2str .Data.page.TotalPage) (int2str .Data.page.TotalRecord) $kind}}</span>
     {{if .Data.navigation.Next}}<a href="{{.Data.navigation.Next}}" data-testid="pagination-next" rel="next">{{.Tr.T "next_page"}}</a>{{end}}
     {{if gt .Data.page.TotalPage 1}}

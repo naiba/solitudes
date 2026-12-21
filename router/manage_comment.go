@@ -102,9 +102,13 @@ func comments(writer http.ResponseWriter, httpRequest *http.Request) error {
 	if err != nil {
 		return err
 	}
+	var reports []model.ArticleAction
+	if err := solitudes.System.DB.Preload("Article").Where("kind='report'").Order("created_at,id").Limit(30).Find(&reports).Error; err != nil {
+		return err
+	}
 	return renderPage(writer, httpRequest, http.StatusOK, "admin/comments", injectSiteData(writer, httpRequest, viewData{
-		"title":             tr.T("manage_comments"),
-		"comments":          cs,
+		"title":   tr.T("site_comments"),
+		"reports": reports, "comments": cs,
 		"page":              pg,
 		"navigation":        paginatorNavigation(writer, httpRequest, "page", pg, ""),
 		"status":            status,
@@ -255,6 +259,17 @@ func removeCommentUnderLock(cm model.Comment, work *outgoingWork, blankEdit *pub
 		if moderatorDelete {
 			if err := lockRemoteObject(tx, cm.RemoteAuthorURL, *cm.RemoteID); err != nil {
 				return err
+			}
+			if cm.RemotePostID != nil {
+				identity, err := lockAnswerIdentity(tx, cm.RemoteAuthorURL, *cm.RemoteID)
+				if err != nil {
+					return err
+				}
+				if identity != nil {
+					if err := withdrawLockedPost(tx, *identity, nil, moderatedCopy); err != nil {
+						return err
+					}
+				}
 			}
 			if err := revokeRemoteCreate(tx, cm.RemoteAuthorURL, "comment:"+*cm.RemoteID); err != nil {
 				return err

@@ -32,6 +32,15 @@
         {{if .Markdown}}<div class="comment-markdown" data-testid="comment-markdown">{{displayedComment .Content .Markdown .Source .RemoteEmojis}}</div>{{else}}<p data-testid="comment-plain">{{displayedPlainComment .Content .Source .RemoteEmojis}}</p>{{end}}
     </div>
     <div class="comment-actions">
+        {{if .ShowLikes}}
+        {{if and .CanLike (or .Liked (not $.closed))}}
+        <form method="post" action="/api/article-interaction" class="comment-like">
+            {{template "site/interaction_target" .Article}}
+            <input type="hidden" name="comment" value="{{.ID}}">
+            <button name="action" value="{{if .Liked}}unlike_comment{{else}}like_comment{{end}}" aria-pressed="{{.Liked}}">{{if .Liked}}{{$.tr.T "article_unlike"}}{{else}}{{$.tr.T "article_like"}}{{end}} <span data-testid="comment-like-count">{{.LikeCount}}</span></button>
+        </form>
+        {{else}}<span class="comment-like">{{$.tr.T "article_like"}} <span data-testid="comment-like-count">{{.LikeCount}}</span></span>{{end}}
+        {{end}}
         {{/* 使用 button 而非 javascript: 链接，确保键盘与读屏语义正确 */}}
         {{/* Closed comments keep the thread but offer no reply: the button once
              stayed and led to a form that was not there. */}}{{if not $.closed}}<button type="button" class="comment-reply-btn" data-testid="comment-reply" data-comment-id="{{.ID}}" data-comment-nickname="{{.PublicName}}" onclick="replyToComment(this)">{{$.tr.T "reply"}}</button>{{end}}

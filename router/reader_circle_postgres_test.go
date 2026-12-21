@@ -89,7 +89,7 @@ func TestPostgresReaderCirclePrivacyAndActivity(t *testing.T) {
 		t.Fatalf("public identity lost: %+v", latest[1])
 	}
 	active, err := activeReaders()
-	if err != nil || len(active) != 1 || active[0].ID != accounts[0].ID || active[0].ActivityCount != 5 {
+	if err != nil || len(active) != 1 || active[0].ID != accounts[0].ID || active[0].PostCount != 1 || active[0].CommentCount != 2 {
 		t.Fatalf("only public post and clean comment count: %+v err=%v", active, err)
 	}
 	// Every list of members carries the username their links are built from.
@@ -165,7 +165,7 @@ func TestPostgresReaderCircleKeepsOlderActivityInLatestOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(active) != 2 || active[0].ID != reader.ID || active[0].ActivityCount != 1 || active[1].ID != author.ID || active[1].ActivityCount != 39 {
+	if len(active) != 2 || active[0].ID != reader.ID || active[0].CommentCount != 1 || active[0].PostCount != 0 || active[1].ID != author.ID || active[1].PostCount != 13 || active[1].CommentCount != 0 || active[1].TotalPosts != 13 || active[1].TotalComments != 1 {
 		t.Fatalf("members must follow latest participation, including old activity: %+v", active)
 	}
 }

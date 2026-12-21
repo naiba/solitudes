@@ -32,7 +32,7 @@ func renderThemeArticle(t *testing.T, theme string, story *model.Article) *goque
 		story.SibilingArticle = &model.SibilingArticle{}
 	}
 	comment := &model.Comment{ID: "comment", Article: story, Version: 1, Content: "Comment text"}
-	queries := articleLinkQueries{article: story, topic: story, comment: comment}
+	queries := articleLinkQueries{article: story, note: story, comment: comment}
 	data := viewData{"article": story, "preview_content": story.ContentFor(nil, nil), "can_read_history": true, "navigation": pageNavigation{}, "comment_navigation": pageNavigation{}}
 	binding := viewData{"Tr": tr, "Conf": conf, "Theme": viewData{}, "Path": "/" + story.Slug, "Data": data, "Queries": queries, "article": story, "tr": tr, "OgType": "article"}
 	var output bytes.Buffer
@@ -106,8 +106,8 @@ func TestThemeArticlePresentation(t *testing.T) {
 		for name, tc := range map[string]struct {
 			tags string
 			want bool
-		}{"a note": {"Topic", true}, "an article": {"Go", false}} {
-			story := &model.Article{ID: "story", Slug: "story", Title: "Story", Content: "Short text", Version: 1, Author: author, RawTags: tc.tags, CreatedAt: published, UpdatedAt: published}
+		}{"a note": {"Note", true}, "an article": {"Article", false}} {
+			story := &model.Article{ID: "story", Slug: "story", Title: "Story", Content: "Short text", Version: 1, Author: author, ObjectType: tc.tags, CreatedAt: published, UpdatedAt: published}
 			if got := renderThemeArticle(t, "folio", story).Find(`[data-testid="site-article"]`).HasClass("folio-note"); got != tc.want {
 				t.Errorf("%s: note class %v, want %v", name, got, tc.want)
 			}

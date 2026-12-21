@@ -1,15 +1,15 @@
-{{define "admin/topic_poll"}}
+{{define "admin/note_poll"}}
 {{if and .Data.article .Data.article.ID}}
-  {{with .Data.article.TopicPoll}}
-  <section class="topic-poll-editor" data-testid="topic-poll-results">
-    <strong>{{$.Tr.T "topic_poll_locked"}}</strong>
-    {{range $i, $name := .Choices}}<div>{{$name}} · {{index $.Data.article.TopicPoll.Counts $i}}</div>{{end}}
-    <div>{{$.Tr.T "topic_poll_total"}} {{.Voters}} ·
+  {{with .Data.article.NotePoll}}
+  <section class="note-poll-editor" data-testid="note-poll-results">
+    <strong>{{$.Tr.T "note_poll_locked"}}</strong>
+    {{range $i, $name := .Choices}}<div>{{$name}} · {{index $.Data.article.NotePoll.Counts $i}}</div>{{end}}
+    <div>{{$.Tr.T "note_poll_total"}} {{.Voters}} ·
       {{with .EndsAt}}<time datetime="{{iso8601 .}}">{{tf . "2006-01-02 15:04 MST"}}</time>
-      {{else}}<label>{{$.Tr.T "topic_poll_duration"}}
-        <select id="closeTopicPoll">
-          <option value="">{{$.Tr.T "topic_poll_unlimited"}}</option>
-          <option value="1">{{$.Tr.T "topic_poll_close"}}</option>
+      {{else}}<label>{{$.Tr.T "note_poll_duration"}}
+        <select id="closeNotePoll">
+          <option value="">{{$.Tr.T "note_poll_unlimited"}}</option>
+          <option value="1">{{$.Tr.T "note_poll_close"}}</option>
         </select>
       </label>{{end}}
     </div>
@@ -18,62 +18,62 @@
 {{else}}
 {{/* The guard tracks only the applied draft. Cancelling the dialog must not
      alter what gets published or count as an unsaved change. */}}
-<input type="hidden" id="topicPollDraft">
-<section id="topicPollSummary" class="topic-poll-editor" hidden>
+<input type="hidden" id="notePollDraft">
+<section id="notePollSummary" class="note-poll-editor" hidden>
     <strong></strong>
     <p></p>
-    <button type="button" class="admin-button compact" id="editTopicPoll">{{.Tr.T "edit"}}</button>
-    <button type="button" class="admin-button compact danger" id="removeTopicPoll">{{.Tr.T "topic_poll_remove"}}</button>
+    <button type="button" class="admin-button compact" id="editNotePoll">{{.Tr.T "edit"}}</button>
+    <button type="button" class="admin-button compact danger" id="removeNotePoll">{{.Tr.T "note_poll_remove"}}</button>
 </section>
-<dialog id="topicPollDialog" class="access-dialog" data-testid="topic-poll-editor" aria-labelledby="topicPollTitle">
+<dialog id="notePollDialog" class="access-dialog" data-testid="note-poll-editor" aria-labelledby="notePollTitle">
   <form method="dialog">
-    <h2 id="topicPollTitle">{{.Tr.T "topic_poll_add"}}</h2>
-    <p>{{.Tr.T "topic_poll_help"}}</p>
-    <div class="topic-poll-options"></div>
-    <div><button type="button" class="admin-button" id="addPollChoice">＋ {{.Tr.T "topic_poll_add_choice"}}</button></div>
-    <div class="topic-poll-settings">
-      <select id="topicPollMultiple" aria-label="{{.Tr.T "topic_poll_mode"}}">
-        <option value="single">{{.Tr.T "topic_poll_single"}}</option>
-        <option value="multiple">{{.Tr.T "topic_poll_multiple"}}</option>
+    <h2 id="notePollTitle">{{.Tr.T "note_poll_add"}}</h2>
+    <p>{{.Tr.T "note_poll_help"}}</p>
+    <div class="note-poll-options"></div>
+    <div><button type="button" class="admin-button" id="addPollChoice">＋ {{.Tr.T "note_poll_add_choice"}}</button></div>
+    <div class="note-poll-settings">
+      <select id="notePollMultiple" aria-label="{{.Tr.T "note_poll_mode"}}">
+        <option value="single">{{.Tr.T "note_poll_single"}}</option>
+        <option value="multiple">{{.Tr.T "note_poll_multiple"}}</option>
       </select>
-      <div class="topic-poll-duration">
-        <input id="topicPollLength" aria-label="{{.Tr.T "topic_poll_duration"}}" type="number" min="1" max="730" value="24" required>
-        <select id="topicPollDuration" aria-label="{{.Tr.T "topic_poll_duration"}}">
-          <option value="minutes" data-min="5" data-max="43829">{{.Tr.T "topic_poll_minutes"}}</option>
-          <option value="hours" data-min="1" data-max="730" selected>{{.Tr.T "topic_poll_hours"}}</option>
-          <option value="days" data-min="1" data-max="30">{{.Tr.T "topic_poll_days"}}</option>
-          <option value="month">{{.Tr.T "topic_poll_month"}}</option>
-          <option value="unlimited">{{.Tr.T "topic_poll_unlimited"}}</option>
+      <div class="note-poll-duration">
+        <input id="notePollLength" aria-label="{{.Tr.T "note_poll_duration"}}" type="number" min="1" max="730" value="24" required>
+        <select id="notePollDuration" aria-label="{{.Tr.T "note_poll_duration"}}">
+          <option value="minutes" data-min="5" data-max="43829">{{.Tr.T "note_poll_minutes"}}</option>
+          <option value="hours" data-min="1" data-max="730" selected>{{.Tr.T "note_poll_hours"}}</option>
+          <option value="days" data-min="1" data-max="30">{{.Tr.T "note_poll_days"}}</option>
+          <option value="month">{{.Tr.T "note_poll_month"}}</option>
+          <option value="unlimited">{{.Tr.T "note_poll_unlimited"}}</option>
         </select>
       </div>
     </div>
-    <p role="alert" hidden>{{.Tr.T "topic_poll_invalid"}}</p>
+    <p role="alert" hidden>{{.Tr.T "note_poll_invalid"}}</p>
     <div class="access-dialog-actions">
-      <button class="admin-button" type="button" id="cancelTopicPoll">{{.Tr.T "cancel"}}</button>
-      <button class="admin-button primary" id="applyTopicPoll">{{.Tr.T "topic_poll_apply"}}</button>
+      <button class="admin-button" type="button" id="cancelNotePoll">{{.Tr.T "cancel"}}</button>
+      <button class="admin-button primary" id="applyNotePoll">{{.Tr.T "note_poll_apply"}}</button>
     </div>
   </form>
 </dialog>
 {{end}}
 <script>
-const topicPollEditor = (() => {
-    const draft = document.getElementById('topicPollDraft');
-    let close = document.getElementById('closeTopicPoll');
-    const dialog = document.getElementById('topicPollDialog');
-    const summary = document.getElementById('topicPollSummary');
+const notePollEditor = (() => {
+    const draft = document.getElementById('notePollDraft');
+    let close = document.getElementById('closeNotePoll');
+    const dialog = document.getElementById('notePollDialog');
+    const summary = document.getElementById('notePollSummary');
     const tools = [];
     if (dialog) {
-        const list = dialog.querySelector('.topic-poll-options');
+        const list = dialog.querySelector('.note-poll-options');
         const add = document.getElementById('addPollChoice');
-        const mode = document.getElementById('topicPollMultiple');
-        const duration = document.getElementById('topicPollDuration');
-        const length = document.getElementById('topicPollLength');
+        const mode = document.getElementById('notePollMultiple');
+        const duration = document.getElementById('notePollDuration');
+        const length = document.getElementById('notePollLength');
         const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
         const invalid = dialog.querySelector('[role=alert]');
         const limit = 32;
         function renumber() {
             Array.from(list.children).forEach((row, i) => {
-                const label = '{{.Tr.T "topic_poll_choice"}} ' + (i + 1);
+                const label = '{{.Tr.T "note_poll_choice"}} ' + (i + 1);
                 const input = row.querySelector('input');
                 input.placeholder = label;
                 input.setAttribute('aria-label', label);
@@ -123,13 +123,13 @@ const topicPollEditor = (() => {
             dialog.showModal();
         }
         tools.push({
-            name: 'topic-poll', tip: '{{.Tr.T "topic_poll_add"}}', className: 'poll-tool',
-            icon: '<svg viewBox="0 0 24 24"><path d="M2 3h3v16h17v3H2zM8 9h3v8H8zm5-7h3v15h-3zm5 4h3v11h-3z"/></svg><span>{{.Tr.T "topic_poll_add"}}</span>',
+            name: 'note-poll', tip: '{{.Tr.T "note_poll_add"}}', className: 'poll-tool',
+            icon: '<svg viewBox="0 0 24 24"><path d="M2 3h3v16h17v3H2zM8 9h3v8H8zm5-7h3v15h-3zm5 4h3v11h-3z"/></svg><span>{{.Tr.T "note_poll_add"}}</span>',
             click: open,
         });
-        document.getElementById('editTopicPoll').onclick = open;
-        document.getElementById('cancelTopicPoll').onclick = () => dialog.close();
-        document.getElementById('removeTopicPoll').onclick = () => {
+        document.getElementById('editNotePoll').onclick = open;
+        document.getElementById('cancelNotePoll').onclick = () => dialog.close();
+        document.getElementById('removeNotePoll').onclick = () => {
             draft.value = '';
             summary.hidden = true;
         };
@@ -154,13 +154,11 @@ const topicPollEditor = (() => {
         if (close?.value && !close.disabled) article.close_poll = 1;
         if (!draft?.value || article.id) return true;
         if (article.visibility !== 'public' || article.template !== 1 || article.is_book || article.book_refer) {
-            alert('{{.Tr.T "topic_poll_public"}}');
+            alert('{{.Tr.T "note_poll_public"}}');
             return false;
         }
         const poll = JSON.parse(draft.value);
-        const tags = article.tags.split(',').map(tag => tag.trim()).filter(Boolean);
-        if (!tags.includes('Topic')) tags.push('Topic');
-        article.tags = tags.join(',');
+        article.object_type = 'Question';
         article.poll_choices = poll.choices.join('\n');
         article.poll_unit = poll.unit;
         if (poll.duration !== undefined) article.poll_duration = poll.duration;
@@ -174,7 +172,7 @@ const topicPollEditor = (() => {
         if (draft) {
             if (document.getElementById('inputID')?.value) locked = true;
             // The editor may be rebuilding its toolbar when a post is saved.
-            document.querySelectorAll('[data-type="topic-poll"]').forEach(button => button.disabled = locked);
+            document.querySelectorAll('[data-type="note-poll"]').forEach(button => button.disabled = locked);
             summary.querySelectorAll('button').forEach(button => button.disabled = locked);
         }
     }

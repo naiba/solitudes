@@ -23,8 +23,8 @@ func TestPostgresStartupRecoversPublicationData(t *testing.T) {
 	if err := initializeDatabase(db); err != nil {
 		t.Fatal(err)
 	}
-	public := model.Article{Title: "Visible", Slug: "missing", Content: "recoverytoken\n\n```access:private\nhiddenword\n```", TemplateID: ArticleTemplateID, CommentNum: 9}
-	private := model.Article{Title: "Draft", Slug: "restricted", Content: "privateword", Visibility: model.VisibilityPrivate, TemplateID: ArticleTemplateID, CommentNum: 2}
+	public := model.Article{Title: "Visible", Slug: "missing", RawTags: "recoveredtopic", Content: "recoverytoken\n\n```access:private\nhiddenword\n```", TemplateID: ArticleTemplateID, CommentNum: 9}
+	private := model.Article{Title: "Draft", Slug: "restrictedpath", RawTags: "privatetopic", Content: "privateword", Visibility: model.VisibilityPrivate, TemplateID: ArticleTemplateID, CommentNum: 2}
 	for _, p := range []*model.Article{&public, &private} {
 		if err := db.Create(p).Error; err != nil {
 			t.Fatal(err)
@@ -50,6 +50,15 @@ func TestPostgresStartupRecoversPublicationData(t *testing.T) {
 	old := System
 	System = &SysVariable{DB: db, Search: idx}
 	defer func() { System = old }()
+	// Simulate an existing option-only index with the correct document count.
+	for _, p := range []model.Article{public, private} {
+		if err := idx.Index(p.GetIndexID(), map[string]any{"IsPrivate": !p.Public(), "Content": p.ContentFor(nil, nil), "Slug": p.Slug}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := idx.SetInternal([]byte("public-question-options"), []byte("1")); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		if err := migrate(); err != nil {
 			t.Fatal(err)
@@ -67,7 +76,7 @@ func TestPostgresStartupRecoversPublicationData(t *testing.T) {
 				t.Errorf("startup %s count=%d want=%d, changed revision=%v", p.Slug, got.CommentNum, expected, !got.UpdatedAt.Equal(p.UpdatedAt))
 			}
 		}
-		for word, want := range map[string]uint64{"recoverytoken": 1, "privateword": 0, "hiddenword": 0} {
+		for word, want := range map[string]uint64{"recoveredtopic": 1, "privatetopic": 0, "restrictedpath": 0, "recoverytoken": 1, "privateword": 0, "hiddenword": 0} {
 			r, err := idx.Search(bleve.NewSearchRequest(bleve.NewMatchQuery(word)))
 			if err != nil {
 				t.Fatal(err)

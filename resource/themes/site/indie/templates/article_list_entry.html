@@ -5,20 +5,20 @@
      The source keeps title, author, date so assistive technology hears the
      title first; CSS sets the line of facts above the title. */}}
 <li class="post-item stream-entry h-entry">
-    {{if .article.IsTopic}}
+    {{if .article.IsShortPost}}
 {{$comments := .Queries.Comments .article.ID 5}}
 {{/* Fediverse replies carry their own label; they used to read as guests. */}}
-    <div class="topic-entry" data-testid="topic-entry" data-topic-slug="{{.article.Slug}}">
-        <div class="topic-note" data-testid="topic-bubble">
-        <div class="e-content" data-testid="topic-content" data-author-markdown>{{(md .article.ID .article.Content)|mentionLinks .article.MentionProfiles|localEmojiHTML}}</div>
-        {{template "site/topic_poll" .}}
+    <div class="note-entry" data-testid="note-entry" data-note-slug="{{.article.Slug}}">
+        <div class="note-note" data-testid="note-bubble">
+        <div class="e-content" data-testid="note-content" data-author-markdown>{{(md .article.ID .article.Content)|mentionLinks .article.MentionProfiles|localEmojiHTML}}</div>
+        {{template "site/note_poll" .}}
         {{if and .article.Quote .article.Public}}{{template "site/quoted_post" (dict "quote" .article.OutgoingQuote "Queries" .Queries "tr" .tr)}}{{end}}
         {{if $comments}}
-        <ul class="topic-comments-preview" role="list" data-testid="topic-comments">
+        <ul class="note-comments-preview" role="list" data-testid="note-comments">
             {{range $comments}}
-            <li class="topic-comment-item" data-testid="topic-comment">
-                <span class="topic-comment-byline">{{if .Account}}<a href="{{profilePath .Account}}" data-testid="comment-author-link">{{.PublicName}}</a>{{else}}<span>{{.PublicName}}</span>{{end}}{{if ne .PublicRole "user"}}<span class="comment-role role-{{.PublicRole}}">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "fediverse"}}{{$.tr.T "role_fediverse"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>{{end}}</span>
-                <a class="topic-comment-text" href="/{{pathEscape $.article.Slug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="topic-comment-link">{{commentExcerpt .Content .Markdown .Source .RemoteEmojis 0}}</a>
+            <li class="note-comment-item" data-testid="note-comment">
+                <span class="note-comment-byline">{{if .Account}}<a href="{{profilePath .Account}}" data-testid="comment-author-link">{{.PublicName}}</a>{{else}}<span>{{.PublicName}}</span>{{end}}{{if ne .PublicRole "user"}}<span class="comment-role role-{{.PublicRole}}">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "fediverse"}}{{$.tr.T "role_fediverse"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>{{end}}</span>
+                <a class="note-comment-text" href="/{{pathEscape $.article.Slug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="note-comment-link">{{commentExcerpt .Content .Markdown .Source .RemoteEmojis 0}}</a>
             </li>
             {{end}}
         </ul>
@@ -39,6 +39,6 @@
 </li>
 {{end}}
 {{define "site/article_list_byline"}}
-<p class="entry-meta meta post-byline" data-testid="topic-byline"><a class="u-url" href="https://{{.Conf.Site.Domain}}/{{pathEscape .article.Slug}}"><time class="dt-published" datetime="{{iso8601 .article.CreatedAt}}" title="{{tf .article.CreatedAt (.tr.T "date_format")}}">{{tf .article.CreatedAt "2006-01-02"}}</time></a><span class="entry-kind"><span aria-hidden="true">📝</span> {{.tr.T "entry_note"}}</span>{{if not .article.Public}}<span class="entry-private"><span aria-hidden="true">🔒</span> {{.tr.T "entry_restricted"}}</span>{{end}}{{template "site/article_list_author" .}}<span class="topic-inline-actions">{{if .article.CommentNum}}<span class="entry-count" aria-label="{{.tr.T "comments"}}"><span aria-hidden="true">💬</span> {{.article.CommentNum}}</span>{{end}}{{if .article.ReadNum}}<span class="entry-count" aria-label="{{.tr.T "views"}}"><span aria-hidden="true">👀</span> {{.article.ReadNum}}</span>{{end}}<a href="https://{{.Conf.Site.Domain}}/{{pathEscape .article.Slug}}" data-testid="topic-reply-link">{{.tr.T "topic_comment_action"}}</a></span></p>
+<p class="entry-meta meta post-byline" data-testid="note-byline"><a class="u-url" href="https://{{.Conf.Site.Domain}}/{{pathEscape .article.Slug}}"><time class="dt-published" datetime="{{iso8601 .article.CreatedAt}}" title="{{tf .article.CreatedAt (.tr.T "date_format")}}">{{tf .article.CreatedAt "2006-01-02"}}</time></a><span class="entry-kind"><span aria-hidden="true">📝</span> {{.tr.T "entry_note"}}</span>{{if not .article.Public}}<span class="entry-private"><span aria-hidden="true">🔒</span> {{.tr.T "entry_restricted"}}</span>{{end}}{{template "site/article_list_author" .}}<span class="note-inline-actions">{{with .article.InteractionTotals}}<a class="note-interaction-link" href="/{{pathEscape $.article.Slug}}#article-like" title="{{$.tr.T "article_interactions"}}"><span aria-hidden="true">☆</span> {{.Likes}} · <span aria-hidden="true">↻</span> {{.Shares}}</a>{{end}}{{if .article.CommentNum}}<span class="entry-count" aria-label="{{.tr.T "comments"}}"><span aria-hidden="true">💬</span> {{.article.CommentNum}}</span>{{end}}{{if .article.ReadNum}}<span class="entry-count" aria-label="{{.tr.T "views"}}"><span aria-hidden="true">👀</span> {{.article.ReadNum}}</span>{{end}}<a href="https://{{.Conf.Site.Domain}}/{{pathEscape .article.Slug}}" data-testid="note-reply-link">{{.tr.T "note_comment_action"}}</a></span></p>
 {{end}}
-{{define "site/article_list_author"}}{{if .article.Author.Nickname}}{{if .article.Author.ID}}<a class="post-author p-author h-card" href="{{profilePath .article.Author}}" rel="author" data-testid="article-author-link">{{.article.Author.Nickname}}</a>{{else}}<span class="post-author p-author">{{.article.Author.Nickname}}</span>{{end}}{{end}}{{end}}
+{{define "site/article_list_author"}}{{if .article.Author.Nickname}}{{if .article.Author.ID}}<a class="post-author p-author h-card" href="{{profilePath .article.Author}}" rel="author" data-testid="article-author-link">{{if .article.IsShortPost}}<img class="note-author-avatar" src="{{generatedAvatarURL .article.Author.ID}}" alt="" width="22" height="22" loading="lazy">{{end}}{{.article.Author.Nickname}}</a>{{else}}<span class="post-author p-author">{{.article.Author.Nickname}}</span>{{end}}{{end}}{{end}}

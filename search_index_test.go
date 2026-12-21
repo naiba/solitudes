@@ -1,6 +1,7 @@
 package solitudes
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/blevesearch/bleve/v2"
@@ -107,7 +108,7 @@ func TestIndexArticleRewritesAllPrivateVersionsWithoutContent(t *testing.T) {
 	}
 	defer index.Close()
 
-	legacyDocument := articleSearchDocument{
+	legacyDocument := ArticleSearchDocument{
 		Slug:      "private-roadmap",
 		Version:   1,
 		Title:     "Confidential Roadmap",
@@ -148,5 +149,20 @@ func TestIndexArticleRewritesAllPrivateVersionsWithoutContent(t *testing.T) {
 	}
 	if titleResult.Total != 3 {
 		t.Fatalf("private title matched %d document(s), want 3", titleResult.Total)
+	}
+}
+
+func TestQuestionSearchUsesOnlyCurrentPublicText(t *testing.T) {
+	a := model.Article{ObjectType: model.ObjectQuestion, Version: 2, Content: "publicquestion\n\n```access:members\nprivatequestion\n```", NotePoll: &model.Poll{Choices: []string{"sapphire", "pearl"}, PublicQuestion: "stalequestion"}}
+	doc := newArticleSearchDocument(&a, 2, a.Content)
+	if doc.Choices != "sapphire · pearl" || strings.Contains(doc.Content, "sapphire") || !strings.Contains(doc.Content, "publicquestion") || strings.Contains(doc.Content, "privatequestion") || strings.Contains(doc.Content, "stalequestion") {
+		t.Errorf("incorrect indexed document %+v", doc)
+	}
+	if got := newArticleSearchDocument(&a, 1, "old"); got.Content != "" || got.Choices != "" {
+		t.Errorf("historical poll %+v", got)
+	}
+	a.Visibility = model.VisibilityPrivate
+	if got := newArticleSearchDocument(&a, 2, a.Content); got.Content != "" || got.Choices != "" {
+		t.Errorf("private poll %+v", got)
 	}
 }

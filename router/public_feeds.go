@@ -169,16 +169,16 @@ func (f subscription) articles(db *gorm.DB, feed *feeds.Feed) ([]model.Article, 
 		if f.Author == "" {
 			feed.Link.Href += "/tags/" + url.PathEscape(f.Target) + "/"
 		}
-	case "posts", "topics":
+	case "posts", "notes":
 		if f.Target != "" {
 			return nil, nil, gorm.ErrRecordNotFound
 		}
-		q = q.Where("template_id=?", solitudes.ArticleTemplateID).Where("coalesce(tags @> ARRAY[?]::varchar[],false)=?", shortPostTag, f.Scope == "topics")
+		q = q.Where("template_id=?", solitudes.ArticleTemplateID).Where("(object_type IN ('Note','Question'))=?", f.Scope == "notes")
 		feed.Title += " · " + f.Scope
 		if f.Scope == "posts" {
 			feed.Link.Href += "/posts/"
 		} else {
-			feed.Link.Href += "/tags/Topic/"
+			feed.Link.Href += "/notes/"
 		}
 	case "books", "comments":
 		if _, err := uuid.Parse(f.Target); err != nil {

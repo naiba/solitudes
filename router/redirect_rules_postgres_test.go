@@ -58,7 +58,7 @@ func articleRedirectFixture(t *testing.T) (*gorm.DB, *testHTTPRouter, *model.Art
 		}
 		return nil
 	})
-	app.Post("/admin/publish", publishHandler)
+	app.Post("/account/publish", publishHandler)
 	app.Delete("/admin/articles", deleteArticle)
 	app.Use(canonicalURLRedirect, registeredRedirect)
 	app.Get("/:slug", func(writer http.ResponseWriter, httpRequest *http.Request) error {
@@ -70,7 +70,7 @@ func articleRedirectFixture(t *testing.T) (*gorm.DB, *testHTTPRouter, *model.Art
 func publishRedirectArticle(t *testing.T, app *testHTTPRouter, article *model.Article, slug string) int {
 	t.Helper()
 	form := url.Values{"id": {article.ID}, "title": {article.Title}, "slug": {slug}, "content": {article.Content}, "template": {fmt.Sprint(article.TemplateID)}, "visibility": {string(article.Visibility)}, "new_version": {fmt.Sprint(article.NewVersion)}}
-	req := httptest.NewRequest("POST", "/admin/publish", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest("POST", "/account/publish", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("X-Test-Admin", "yes")
 	response, err := testRequest(app, req)

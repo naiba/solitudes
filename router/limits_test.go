@@ -31,7 +31,7 @@ func TestUploadLimitFollowsTheSetting(t *testing.T) {
 	useLimits(t, 1, 0, 0)
 	app := chi.NewRouter()
 	app.Use(requestLifecycle(nil, nil))
-	app.Post("/admin/upload", serveEndpoint(func(w http.ResponseWriter, r *http.Request) error {
+	app.Post("/account/upload", serveEndpoint(func(w http.ResponseWriter, r *http.Request) error {
 		if _, err := multipartForm(r); err != nil {
 			return newHTTPError(http.StatusRequestEntityTooLarge)
 		}
@@ -42,7 +42,7 @@ func TestUploadLimitFollowsTheSetting(t *testing.T) {
 		want int
 	}{{512 << 10, http.StatusNoContent}, {3 << 20, http.StatusRequestEntityTooLarge}} {
 		body, contentType := multipartUpload(t, tc.size)
-		request := httptest.NewRequest(http.MethodPost, "/admin/upload", body)
+		request := httptest.NewRequest(http.MethodPost, "/account/upload", body)
 		request.Header.Set("Content-Type", contentType)
 		result := httptest.NewRecorder()
 		app.ServeHTTP(result, request)

@@ -1,28 +1,26 @@
-{{define "admin/topic"}}
+{{define "admin/note"}}
 {{template "admin/header" .}}
-<div class="admin-container quick-topic-page">
-    <div class="page-header">
-        <h1 class="page-title">{{.Tr.T "quick_topic_publish"}}</h1>
-        <p class="page-subtitle">{{.Tr.T "quick_topic_visibility"}}</p>
-    </div>
-    <div id="topicContent" data-testid="topic-publish-content"></div>
-    {{template "admin/topic_poll" .}}
-    <div class="quick-topic-actions">
+<div class="admin-container quick-note-page">
+    {{template "admin/note_heading" .}}
+    <p class="page-subtitle">{{.Tr.T "quick_note_visibility"}}</p>
+    <div id="noteContent" data-testid="note-publish-content"></div>
+    {{template "admin/note_poll" .}}
+    <div class="quick-note-actions">
         <a href="{{$.WorkspaceRoot}}/articles">{{.Tr.T "articles"}}</a>
-        <button type="button" onclick="publishTopic(this)" data-testid="topic-publish-submit" class="admin-button primary"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i>{{.Tr.T "publish_now"}}</button>
+        <button type="button" onclick="publishNote(this)" data-testid="note-publish-submit" class="admin-button primary"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i>{{.Tr.T "publish_now"}}</button>
     </div>
 </div>
 {{template "admin/emoji_picker" .}}
 {{template "admin/access_editor" .}}
 <script>
-    function publishTopic(btn) {
+    function publishNote(btn) {
         if ($(btn).hasClass("disabled")) return;
         const content = vditor.getValue().trim();
         if (!content) return;
 
         const article = {
             content: content,
-            tags: "Topic",
+            object_type: "Note",
             title: "",
             slug: "",
             template: 1,
@@ -31,9 +29,9 @@
             new_version: 0
         };
 
-        if (!topicPollEditor.attach(article)) return;
+        if (!notePollEditor.attach(article)) return;
         $(btn).addClass("disabled");
-        topicPollEditor.lock(true);
+        notePollEditor.lock(true);
         $.post("{{$.WorkspaceRoot}}/publish", article, (data) => {
              alert('{{.Tr.T "publish_success"}}');
              if (data && data.Slug) {
@@ -43,7 +41,7 @@
                  window.location.reload();
              }
         }).fail((err) => {
-            topicPollEditor.lock(false);
+            notePollEditor.lock(false);
             alert('{{.Tr.T "publish_failed"}} ' + err.responseText);
         }).always(() => {
             $(btn).removeClass("disabled");
@@ -55,11 +53,11 @@
 <script src="https://cdn.jsdelivr.net/npm/vditor@4.0.1/dist/index.min.js" crossorigin="anonymous"></script>
 <script>
     const isDarkMode = document.documentElement.dataset.theme === 'dark';
-    const vditor = new Vditor('topicContent', {
+    const vditor = new Vditor('noteContent', {
         theme: isDarkMode ? 'dark' : 'classic',
-        toolbar: [...topicPollEditor.tools, instanceEmojiTool(() => vditor, 'topicContent'), 'emoji', 'bold', 'italic', 'strike', '|', 'list', 'quote', 'code', 'upload', 'link', SolitudesAccessEditor.tool(() => vditor, 'topicContent', '{{.Tr.T "access_insert"}}'), '|', 'undo', 'redo', 'edit-mode', 'preview', 'fullscreen'],
+        toolbar: [...notePollEditor.tools, instanceEmojiTool(() => vditor, 'noteContent'), 'emoji', 'bold', 'italic', 'strike', '|', 'list', 'quote', 'code', 'upload', 'link', SolitudesAccessEditor.tool(() => vditor, 'noteContent', '{{.Tr.T "access_insert"}}'), '|', 'undo', 'redo', 'edit-mode', 'preview', 'fullscreen'],
         height: Math.max(320, Math.min(560, Math.round(window.innerHeight * .52))),
-        placeholder: '{{.Tr.T "topic_content_placeholder"}}',
+        placeholder: '{{.Tr.T "note_content_placeholder"}}',
         toolbarConfig: {
             pin: true,
         },
@@ -69,7 +67,7 @@
         upload: {
             accept: 'image/*,.mp4,.rar,.zip,.wav,.mp3',
             url: '{{$.WorkspaceRoot}}/upload',
-            {{if not .Personal}}linkToImgUrl: '/admin/fetch',{{end}}
+            {{if and .Account .Account.Role.IsAdmin}}linkToImgUrl: '/admin/fetch',{{end}}
             // Vditor's own default is 10 MB; follow the limit set in Settings.
             max: {{.Conf.UploadLimitBytes}},
         },
@@ -81,4 +79,16 @@
 </script>
 
 {{template "admin/footer" .}}
+{{end}}
+
+{{define "admin/note_heading"}}
+<header class="note-heading">
+  <h1 class="page-title">{{.Tr.T "quick_note_publish"}}</h1>
+  {{if .PersonalFederated}}
+  <nav class="note-audiences" data-testid="note-audiences" aria-label="{{.Tr.T "quick_note_publish"}}">
+    <a href="/account/note"{{if eq .Path "/account/note"}} aria-current="page"{{end}}>{{.Tr.T "note_blog"}}</a>
+    <a href="/account/statuses"{{if eq .Path "/account/statuses"}} aria-current="page"{{end}}>{{.Tr.T "note_restricted"}}</a>
+  </nav>
+  {{end}}
+</header>
 {{end}}

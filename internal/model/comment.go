@@ -8,6 +8,10 @@ import (
 
 // Comment 评论表
 type Comment struct {
+	LikeCount    int64     `gorm:"-" json:"-" form:"-"`
+	Liked        bool      `gorm:"-" json:"-" form:"-"`
+	ShowLikes    bool      `gorm:"-" json:"-" form:"-"`
+	CanLike      bool      `gorm:"-" json:"-" form:"-"`
 	RemoteEmojis string    `json:"-"`
 	AuthorEmojis string    `json:"-"`
 	ID           string    `gorm:"type:uuid;primary_key;default:uuid_generate_v4()"`

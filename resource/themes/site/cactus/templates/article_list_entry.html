@@ -1,23 +1,23 @@
 {{define "site/article_list_entry"}}
 {{/* Article slugs are single URL path segments, not query strings or fragments. */}}
 <li class="post-item">
-    {{if .article.IsTopic}}
+    {{if .article.IsShortPost}}
 {{$comments := .Queries.Comments .article.ID 5}}
 {{/* Fediverse replies carry their own label; they used to read as guests. */}}
-    <div class="topic-entry" data-testid="topic-entry" data-topic-slug="{{.article.Slug}}">
-        <div class="sl-topic" data-testid="topic-bubble">
-        <div data-testid="topic-content" data-author-markdown>{{if .article.IsBook}}<i class="fa-solid fa-book"></i> {{end}}{{if not .article.Public}}<i class="fa-solid fa-shield-dog"></i> {{end}}{{(md .article.ID .article.Content)|mentionLinks .article.MentionProfiles|localEmojiHTML}}</div>
-        {{template "site/topic_poll" .}}
+    <div class="note-entry" data-testid="note-entry" data-note-slug="{{.article.Slug}}">
+        <div class="sl-note" data-testid="note-bubble">
+        <div data-testid="note-content" data-author-markdown>{{if .article.IsBook}}<i class="fa-solid fa-book"></i> {{end}}{{if not .article.Public}}<i class="fa-solid fa-shield-dog"></i> {{end}}{{(md .article.ID .article.Content)|mentionLinks .article.MentionProfiles|localEmojiHTML}}</div>
+        {{template "site/note_poll" .}}
         {{if and .article.Quote .article.Public}}{{template "site/quoted_post" (dict "quote" .article.OutgoingQuote "Queries" .Queries "tr" .tr)}}{{end}}
         {{if $comments}}
-        <ul class="topic-comments-preview" role="list" data-testid="topic-comments">
+        <ul class="note-comments-preview" role="list" data-testid="note-comments">
             {{range $comments}}
-            <li class="topic-comment-item" data-testid="topic-comment">
-                <div class="topic-comment-byline">
+            <li class="note-comment-item" data-testid="note-comment">
+                <div class="note-comment-byline">
                     {{if .Account}}<a href="{{profilePath .Account}}" data-testid="comment-author-link">{{.PublicName}}</a>{{else}}<span>{{.PublicName}}</span>{{end}}
                     {{if ne .PublicRole "user"}}<span class="comment-role role-{{.PublicRole}}">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "fediverse"}}{{$.tr.T "role_fediverse"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>{{end}}
                 </div>
-                <a class="topic-comment-text" href="/{{pathEscape $.article.Slug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="topic-comment-link">{{commentExcerpt .Content .Markdown .Source .RemoteEmojis 0}}</a>
+                <a class="note-comment-text" href="/{{pathEscape $.article.Slug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="note-comment-link">{{commentExcerpt .Content .Markdown .Source .RemoteEmojis 0}}</a>
             </li>
             {{end}}
         </ul>
@@ -39,9 +39,9 @@
 </li>
 {{end}}
 {{define "site/article_list_byline"}}
-<div class="meta post-byline" data-testid="topic-byline">
+<div class="meta post-byline" data-testid="note-byline">
     {{template "site/article_list_author" .}}<time datetime="{{iso8601 .article.CreatedAt}}" title="{{tf .article.CreatedAt (.tr.T "date_format")}}">{{tf .article.CreatedAt "2006-01-02"}}</time>
-    <span class="topic-inline-actions">{{if .article.ReadNum}}<span aria-label="{{.tr.T "views"}}"><i class="fa-regular fa-eye" aria-hidden="true"></i> {{.article.ReadNum}}</span>{{end}}{{if .article.CommentNum}}<span aria-label="{{.tr.T "comments"}}"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> {{.article.CommentNum}}</span>{{end}}<a href="https://{{.Conf.Site.Domain}}/tags/Topic/">#Topic</a><a href="https://{{.Conf.Site.Domain}}/{{pathEscape .article.Slug}}" data-testid="topic-reply-link">{{.tr.T "topic_comment_action"}}</a></span>
+    <span class="note-inline-actions">{{with .article.InteractionTotals}}<a class="note-interaction-link" href="/{{pathEscape $.article.Slug}}#article-like" title="{{$.tr.T "article_interactions"}}"><span aria-hidden="true">☆</span> {{.Likes}} · <span aria-hidden="true">↻</span> {{.Shares}}</a>{{end}}{{if .article.ReadNum}}<span aria-label="{{.tr.T "views"}}"><i class="fa-regular fa-eye" aria-hidden="true"></i> {{.article.ReadNum}}</span>{{end}}{{if .article.CommentNum}}<span aria-label="{{.tr.T "comments"}}"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> {{.article.CommentNum}}</span>{{end}}<a href="https://{{.Conf.Site.Domain}}/notes/">{{.tr.T "notes"}}</a><a href="https://{{.Conf.Site.Domain}}/{{pathEscape .article.Slug}}" data-testid="note-reply-link">{{.tr.T "note_comment_action"}}</a></span>
 </div>
 {{end}}
-{{define "site/article_list_author"}}{{if .article.Author.Nickname}}{{if .article.Author.ID}}<a class="post-author" href="{{profilePath .article.Author}}" rel="author" data-testid="article-author-link">{{.article.Author.Nickname}}</a>{{else}}<span class="post-author">{{.article.Author.Nickname}}</span>{{end}}{{end}}{{end}}
+{{define "site/article_list_author"}}{{if .article.Author.Nickname}}{{if .article.Author.ID}}<a class="post-author" href="{{profilePath .article.Author}}" rel="author" data-testid="article-author-link">{{if .article.IsShortPost}}<img class="note-author-avatar" src="{{generatedAvatarURL .article.Author.ID}}" alt="" width="22" height="22" loading="lazy">{{end}}{{.article.Author.Nickname}}</a>{{else}}<span class="post-author">{{.article.Author.Nickname}}</span>{{end}}{{end}}{{end}}

@@ -46,7 +46,7 @@ func TestThemeArticlesAreReadableByWebmentionReceivers(t *testing.T) {
 			conf := &model.Config{}
 			conf.Site.Domain = "example.test"
 			solitudes.System = (&solitudes.SysVariable{}).WithConfig(conf)
-			queries := articleLinkQueries{article: story, topic: story, comment: &model.Comment{ID: "comment", Article: story}}
+			queries := articleLinkQueries{article: story, note: story, comment: &model.Comment{ID: "comment", Article: story}}
 			data := viewData{"article": story, "preview_content": story.ContentFor(nil, nil), "navigation": pageNavigation{}, "comment_navigation": pageNavigation{}}
 			binding := viewData{"Tr": tr, "Conf": conf, "Theme": viewData{}, "Path": "/replying-elsewhere", "Data": data,
 				"Queries": queries, "article": story, "tr": tr, "OgType": "article"}

@@ -102,11 +102,15 @@ type RemoteObjectRevocation struct {
 // replies. Followers-only and direct posts require a RemotePostRecipient
 // grant even when they also have a timeline origin or a discussion root.
 type RemotePost struct {
-	Poll              string
-	Emojis            string
-	AuthorEmojis      string
-	AudienceUpdatedAt *time.Time // Body-only edits do not supersede restrictions.
-	RemoteUpdatedAt   *time.Time // Public body revision or private display revision.
+	LikeCountAt, ShareCountAt, ReplyCountAt, QuoteCountAt *time.Time
+	ReplyCount, QuoteCount                                *int64
+	LikeCount                                             *int64
+	ShareCount                                            *int64
+	Poll                                                  string
+	Emojis                                                string
+	AuthorEmojis                                          string
+	AudienceUpdatedAt                                     *time.Time // Body-only edits do not supersede restrictions.
+	RemoteUpdatedAt                                       *time.Time // Public body revision or private display revision.
 	// Public copies track omitted fields independently. Private display fields
 	// are moderated as one revision, independent of audience changes.
 	DisplayRevisions map[string]*time.Time `gorm:"serializer:json;type:jsonb"`

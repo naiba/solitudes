@@ -469,6 +469,9 @@ func actorDocument(account *model.Account) (map[string]any, error) {
 		delete(document, "attributionDomains")
 		return document, nil
 	}
+	document["@context"] = []any{"https://www.w3.org/ns/activitystreams", "https://w3id.org/security/v1", recommendationTerms()}
+	document["featuredTags"] = id + "/featuredTags"
+	document["featuredCollections"] = id + "/featuredCollections"
 	if len(account.Aliases) > 0 {
 		document["alsoKnownAs"] = account.Aliases
 	}
@@ -592,8 +595,8 @@ func fediverseFollowerCount(ctx context.Context, accountID string) (int64, error
 	return count, err
 }
 
-// The outbox lists public activities. Follower and following membership
-// stays private even when the account publishes its totals.
+// The outbox lists public activities. Authors can hide the members of
+// both relationship collections while keeping their counts public.
 func fediverseCollection(writer http.ResponseWriter, httpRequest *http.Request) error {
 	account, err := actorAccountByID(routeParam(httpRequest, "id"))
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -604,27 +607,19 @@ func fediverseCollection(writer http.ResponseWriter, httpRequest *http.Request) 
 		return writeStatus(writer, http.StatusNotFound)
 	}
 	kind := routeParam(httpRequest, "collection")
-	var total int64
+	writer.Header().Set("Cache-Control", "no-store")
 	switch kind {
-	case "followers":
-		total, err = fediverseFollowerCount(httpRequest.Context(), account.ID)
+	case "followers", "following":
+		return relationshipCollection(writer, httpRequest, account, kind)
 	case "outbox":
 		return publicOutbox(writer, httpRequest, account)
-	case "following":
-		// Only accepted federated relationships count. Keep the membership private.
-		err = solitudes.System.DB.Model(&model.FollowedSource{}).Where("account_id=? AND kind=? AND state=?", account.ID, model.FollowKindFediverse, model.FollowStateActive).Count(&total).Error
 	case "featured":
 		return featuredPosts(writer, httpRequest, account)
+	case "featuredTags", "featuredCollections", "recommendations":
+		return recommendations(writer, httpRequest, account, kind)
 	default:
-		return writeStatus(writer, http.StatusNotFound)
+		return writeStatus(writer, 404)
 	}
-	if err != nil {
-		return err
-	}
-	return writeActivityJSON(writer, http.StatusOK, map[string]any{
-		"@context": "https://www.w3.org/ns/activitystreams", "id": actorID(account.ID) + "/" + kind,
-		"type": "OrderedCollection", "totalItems": total,
-	})
 }
 
 // webfinger resolves acct:username@host (and the actor or profile URL) to
@@ -773,7 +768,7 @@ func articleObject(article *model.Article) map[string]any {
 
 func articleBodyObject(article *model.Article) map[string]any {
 	content := article.ContentFor(nil, accessNotice)
-	if article.IsTopic() {
+	if article.IsShortPost() {
 		obj := shortPostObject(article, content)
 		addQuote(obj, article.OutgoingQuote)
 		articleQuotePolicy(obj, article.Author)
@@ -800,7 +795,7 @@ func articleBodyObject(article *model.Article) map[string]any {
 		object["updated"] = article.UpdatedAt.UTC().Format(activityEditTime)
 	}
 	articleQuotePolicy(object, article.Author)
-	if tags := articleHashtags(article, ""); tags != nil {
+	if tags := articleHashtags(article); tags != nil {
 		object["tag"] = tags
 	}
 	addEmojiTags(object)
@@ -814,14 +809,10 @@ func articleBodyObject(article *model.Article) map[string]any {
 // articlePathOf is the page of an article on this site.
 func articlePathOf(article *model.Article) string { return siteurl.ArticlePath(article.Slug) }
 
-// articleHashtags are an article's tags as fediverse hashtags, leaving out
-// the one named by skip.
-func articleHashtags(article *model.Article, skip string) []any {
+func articleHashtags(article *model.Article) []any {
 	var tags []any
 	for _, tag := range article.Tags {
-		if tag == skip {
-			continue
-		}
+
 		tags = append(tags, map[string]any{"type": "Hashtag", "name": "#" + strings.ReplaceAll(tag, " ", ""),
 			"href": publicBaseURL() + "/tags/" + url.PathEscape(tag) + "/"})
 	}
@@ -859,13 +850,17 @@ func servePublicArticle(writer http.ResponseWriter, httpRequest *http.Request, c
 	if status := generationStatus(routeParam(httpRequest, "generation"), article); status != http.StatusOK {
 		return writeStatus(writer, status)
 	}
+	obj := articleObject(article)
+	if err := addInteractionTotals(solitudes.System.DB.WithContext(httpRequest.Context()), map[string]map[string]any{article.ID: obj}); err != nil {
+		return outboxUnavailable(writer)
+	}
 	if create {
-		return writeActivityJSON(writer, http.StatusOK, withQuoteContext(articleCreateActivity(articleObject(article))))
+		return writeActivityJSON(writer, http.StatusOK, withQuoteContext(articleCreateActivity(obj)))
 	}
 	if !wantsActivityJSON(httpRequest) {
 		return redirectResponse(writer, httpRequest, siteurl.ArticlePath(article.Slug), http.StatusFound)
 	}
-	return writeActivityJSON(writer, http.StatusOK, withQuoteContext(articleObject(article)))
+	return writeActivityJSON(writer, http.StatusOK, withQuoteContext(obj))
 }
 
 // generationStatus answers a fetch of an object id: the current id is
@@ -898,7 +893,7 @@ func generationStatus(text string, article *model.Article, comments ...*model.Co
 
 func withContext(object map[string]any) map[string]any {
 	object["@context"] = "https://www.w3.org/ns/activitystreams"
-	if object["type"] == "Note" && object["tag"] != nil {
+	if object["tag"] != nil {
 		object["@context"] = quoteContext
 	}
 	return object
@@ -1123,6 +1118,9 @@ func fediverseComment(writer http.ResponseWriter, httpRequest *http.Request) err
 	}
 	if comment.Private {
 		writer.Header().Set("Cache-Control", "private, no-store")
+	}
+	if err := addCommentCollections(solitudes.System.DB.WithContext(httpRequest.Context()), comment, article, object); err != nil {
+		return outboxUnavailable(writer)
 	}
 	return writeActivityJSON(writer, http.StatusOK, withContext(object))
 }

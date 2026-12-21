@@ -81,7 +81,7 @@ func TestPostgresScopedPublicFeeds(t *testing.T) {
 	s.app.Get("/@{username}/{filter}", authorSubscription)
 	s.app.Get("/@{username}/tagged/{tag}", authorSubscription)
 	s.app.Get("/tags/{tag}", tags)
-	note := model.Article{AuthorID: &s.author.ID, Slug: "photo", TemplateID: solitudes.ArticleTemplateID, RawTags: "Topic,travel", Title: "Travelogue", Content: "![public photo](/sea.png)\n\n```access:members\nforbidden\n```"}
+	note := model.Article{AuthorID: &s.author.ID, Slug: "photo", TemplateID: solitudes.ArticleTemplateID, ObjectType: "Note", RawTags: "travel", Title: "Travelogue", Content: "![public photo](/sea.png)\n\n```access:members\nforbidden\n```"}
 	if err := s.db.Model(&s.post).Update("is_book", true).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestPostgresScopedPublicFeeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range []model.ArticleVisibility{model.VisibilityPrivate, model.VisibilityMembers, model.VisibilityEditors} {
-		hidden := model.Article{AuthorID: &s.author.ID, Slug: "forbidden-" + string(v), Title: "forbidden", Content: "forbidden", TemplateID: solitudes.ArticleTemplateID, Visibility: v, RawTags: "Topic,travel", BookRefer: &s.post.ID}
+		hidden := model.Article{AuthorID: &s.author.ID, Slug: "forbidden-" + string(v), Title: "forbidden", Content: "forbidden", TemplateID: solitudes.ArticleTemplateID, Visibility: v, ObjectType: "Note", RawTags: "travel", BookRefer: &s.post.ID}
 		if err := s.db.Create(&hidden).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +103,7 @@ func TestPostgresScopedPublicFeeds(t *testing.T) {
 	for _, tc := range []struct{ path, include, exclude string }{
 		{"/@ada.rss", "Travelogue", "reply here"}, {"/tags/travel.rss", "Travelogue", "Hello fediverse"},
 		{"/@ada/with_replies.json", "reply here", "forbidden"}, {"/@ada/media.atom", "Travelogue", "Hello fediverse"}, {"/@ada/tagged/travel.rss", "Travelogue", "Hello fediverse"},
-		{"/feed/posts/json", "Hello fediverse", "Travelogue"}, {"/feed/topics/atom", "Travelogue", "Hello fediverse"},
+		{"/feed/posts/json", "Hello fediverse", "Travelogue"}, {"/feed/notes/atom", "Travelogue", "Hello fediverse"},
 		{"/feed/books/" + s.post.ID + "/rss", "Travelogue", "reply here"}, {"/feed/comments/" + s.post.ID + "/json", "reply here", "Travelogue"},
 	} {
 		code, b, _ := s.get(t, tc.path, "")
@@ -154,8 +154,8 @@ func TestPostgresPublishingDiscovery(t *testing.T) {
 	if doc["attributionDomains"] == nil {
 		t.Error("actor has no attribution domains")
 	}
-	for _, tag := range []string{"", "Topic"} {
-		s.post.RawTags = tag
+	for _, tag := range []string{"", "Note"} {
+		s.post.ObjectType = tag
 		s.post.ParseTags()
 		if got := articleObject(&s.post)["replies"]; got != articleObjectIDOf(&s.post)+"/replies" {
 			t.Errorf("missing collection on post %s: %v", tag, got)
@@ -284,8 +284,8 @@ func TestPostgresPublicFeedPollReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.pages.Get("/feed/{scope}/{format}", feedHandler)
-	public := publishTopicPoll(t, s, save, topicPollForm("public-drink"))
-	hidden := publishTopicPoll(t, s, save, topicPollForm("hidden-drink"))
+	public := publishNotePoll(t, s, save, notePollForm("public-drink"))
+	hidden := publishNotePoll(t, s, save, notePollForm("hidden-drink"))
 	s.post.Content = "Introduction\n\n" + pollReference(public) + "\n\n```access:private\nprivate-question\n" + pollReference(hidden) + "\n```"
 	if code := save(articleForm(s.post, model.VisibilityPublic, "Travel")); code != 200 {
 		t.Fatal(code)
@@ -294,7 +294,7 @@ func TestPostgresPublicFeedPollReferences(t *testing.T) {
 		path := "/feed/posts/" + format
 		for _, token := range []string{"author-session", ""} {
 			code, body, _ := s.page(t, "GET", path, token, nil)
-			if code != 200 || !strings.Contains(body, "Introduction") || !strings.Contains(body, "/read/"+public.ID+"/poll") || strings.Contains(body, hidden.ID) || strings.Contains(body, "private-question") || strings.Contains(body, "Coffee") || strings.Contains(body, "/api/topic-vote") {
+			if code != 200 || !strings.Contains(body, "Introduction") || !strings.Contains(body, "/read/"+public.ID+"/poll") || strings.Contains(body, hidden.ID) || strings.Contains(body, "private-question") || strings.Contains(body, "Coffee") || strings.Contains(body, "/api/note-vote") {
 				t.Fatalf("wrong public embed %s (signed in=%v): %d %.700s", path, token != "", code, body)
 			}
 		}

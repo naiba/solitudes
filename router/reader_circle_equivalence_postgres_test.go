@@ -20,11 +20,11 @@ import (
 // circle's queries before they read contributions incrementally; the
 // optimized ones must give the same lists.
 const referenceContributions = `
-	SELECT author_id AS account_id, articles.id AS event_id, 3 AS weight, 'article' AS kind, articles.slug AS article_slug,
-	       articles.title AS article_title, articles.generated_note_title, '' AS comment_id, '' AS excerpt, false AS markdown, created_at AS happened_at
+	SELECT author_id AS account_id, articles.id AS event_id, 'article' AS kind, articles.slug AS article_slug,
+	       articles.title AS article_title, articles.generated_note_title, '' AS comment_id, articles.content AS excerpt, false AS markdown, created_at AS happened_at
 	FROM articles WHERE author_id IS NOT NULL AND visibility = 'public'
 	UNION ALL
-	SELECT comments.account_id, comments.id, 1, 'comment', articles.slug, articles.title, articles.generated_note_title, comments.id::text,
+	SELECT comments.account_id, comments.id, 'comment', articles.slug, articles.title, articles.generated_note_title, comments.id::text,
 	       comments.content, comments.markdown, comments.created_at
 	FROM comments JOIN articles ON articles.id = comments.article_id
 	WHERE comments.account_id IS NOT NULL AND comments.is_spam = false AND articles.visibility = 'public'
@@ -39,7 +39,8 @@ const referenceContributions = `
 func referenceActiveReaders(t *testing.T) []readerCircleMember {
 	var readers []readerCircleMember
 	if err := solitudes.System.DB.Raw(`
-		SELECT a.id, a.nickname, a.bio, a.role, a.created_at, a.username, SUM(activity.weight) AS activity_count
+		SELECT a.id, a.nickname, a.bio, a.role, a.created_at, a.username, MAX(activity.happened_at) AS latest, count(*) FILTER (WHERE kind='article') AS post_count, count(*) FILTER (WHERE kind='comment') AS comment_count,
+        SUM(count(*) FILTER (WHERE kind='article')) OVER () AS total_posts, SUM(count(*) FILTER (WHERE kind='comment')) OVER () AS total_comments
 		FROM accounts AS a JOIN (` + referenceContributions + `) AS activity ON activity.account_id = a.id
 		WHERE a.directory_hidden = false AND a.email_verified_at IS NOT NULL AND a.disabled_at IS NULL
 		GROUP BY a.id, a.nickname, a.bio, a.role, a.created_at, a.username
@@ -60,6 +61,14 @@ func referenceReaderActivity(t *testing.T, limit int) []readerCircleActivity {
 		t.Fatal(err)
 	}
 	for i := range activity {
+		if activity[i].Kind == "article" {
+			activity[i].PublicationType = "article"
+			// Every publication in this fixture uses the same plain body.
+			if activity[i].Excerpt != "Text" {
+				t.Fatalf("missing public excerpt: %q", activity[i].Excerpt)
+			}
+			continue
+		}
 		activity[i].Excerpt = template.HTML(template.HTMLEscapeString(clipText(commentText(string(activity[i].Excerpt), activity[i].Markdown), 160)))
 	}
 	return activity

@@ -487,10 +487,14 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 	app.Get("/.well-known/webfinger", serveEndpoint(requireActivityPub, webfinger))
 	app.Get("/.well-known/nodeinfo", serveEndpoint(requireActivityPub, nodeinfoDiscovery))
 	app.Get("/nodeinfo/2.1", serveEndpoint(requireActivityPub, nodeinfo))
+	app.Get("/api/v1/statuses/{id}", serveEndpoint(publicStatus))
+	app.Get("/api/v1/statuses/{id}/{list}", serveEndpoint(publicStatus))
 	app.Get("/ap/actor", serveEndpoint(requireActivityPub, instanceActor))
 	app.Get("/ap/actor/{collection}", serveEndpoint(requireActivityPub, instanceActorCollection))
 	app.Get("/ap/users/{id}", serveEndpoint(requireActivityPub, fediverseActor))
 	app.Get("/ap/users/{id}/{collection}", serveEndpoint(requireActivityPub, fediverseCollection))
+	app.Get("/ap/users/{id}/recommendations/{member}", serveEndpoint(requireActivityPub, featureReference))
+	app.Get("/ap/users/{id}/recommendations/{member}/authorization", serveEndpoint(requireActivityPub, featureReference))
 	app.Post("/ap/users/{id}/inbox", serveEndpoint(requireActivityPub, fediverseInbox))
 	app.Post("/inbox", serveEndpoint(requireActivityPub, fediverseInbox))
 	app.Get("/ap/articles/{id}", serveEndpoint(requireActivityPub, fediverseArticle))
@@ -498,8 +502,10 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 	app.Get("/ap/articles/{id}/activity", serveEndpoint(requireActivityPub, fediverseArticleCreate))
 	app.Get("/ap/articles/{id}/{generation}/activity", serveEndpoint(requireActivityPub, fediverseArticleCreate))
 	for _, base := range []string{"/ap/articles/{id}", "/ap/comments/{id}"} {
-		app.Get(base+"/replies", serveEndpoint(requireActivityPub, publicReplies))
-		app.Get(base+"/{generation}/replies", serveEndpoint(requireActivityPub, publicReplies))
+		for _, path := range []string{"/replies", "/context", "/likes", "/shares"} {
+			app.Get(base+path, serveEndpoint(requireActivityPub, publicReplies))
+			app.Get(base+"/{generation}"+path, serveEndpoint(requireActivityPub, publicReplies))
+		}
 	}
 	app.Get("/ap/statuses/{id}", serveEndpoint(requireActivityPub, fediverseStatus))
 	app.Get("/ap/quote-authorizations/{id}", serveEndpoint(requireActivityPub, quoteAuthorization))
@@ -515,6 +521,8 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Get("/feed/{format}", serveEndpoint(feedHandler))
 		site.Get("/feed/{scope}/{format}", serveEndpoint(feedHandler))
 		site.Get("/feed/{scope}/{target}/{format}", serveEndpoint(feedHandler))
+		site.Get("/notes", serveEndpoint(notes))
+		site.Get("/notes/{page}", serveEndpoint(notes))
 		site.Get("/posts", serveEndpoint(posts))
 		site.Get("/posts/{page}", serveEndpoint(posts))
 		site.Get("/books", serveEndpoint(book))
@@ -540,6 +548,8 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Post("/following/private/c/{key}/reply", serveEndpoint(requireAccount, replyInConversation))
 		site.Post("/following/sources", serveEndpoint(requireAccount, followSourceHandler))
 		site.Post("/following/sources/{id}/remove", serveEndpoint(requireAccount, unfollowSourceHandler))
+		site.Get("/following/sources/{id}/history", serveEndpoint(requireAccount, sourceHistory))
+		site.Get("/following/posts/{id}/interactions", serveEndpoint(requireAccount, originalInteractions))
 		site.Get("/following/posts/{id}", serveEndpoint(requireAccount, followedPostPage))
 		site.Post("/following/posts/{id}/reply", serveEndpoint(requireAccount, replyToFollowedPost))
 		site.Post("/following/posts/{id}/react", serveEndpoint(requireAccount, reactToFollowedPost))
@@ -558,10 +568,12 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Get("/sitemap.xml", serveEndpoint(sitemapHandler))
 		site.Get("/llms.txt", serveEndpoint(llmsDirectory))
 		site.Get("/read/{id}/article.md", serveEndpoint(articleMachineContent))
-		site.Get("/read/{id}/poll", serveEndpoint(readTopicPoll))
+		site.Get("/read/{id}/poll", serveEndpoint(readNotePoll))
 		site.Post("/logout", serveEndpoint(requireAccount, logoutHandler))
 		site.Get("/captcha", serveEndpoint(generateCaptcha))
-		site.Post("/api/topic-vote", serveEndpoint(requireAccount, voteOnTopic))
+		site.Post("/api/article-interaction", serveEndpoint(requireAccount, changeArticleInteraction))
+		site.Post("/api/article-like", serveEndpoint(requireAccount, changeArticleLike))
+		site.Post("/api/note-vote", serveEndpoint(requireAccount, voteOnNote))
 		site.Post("/api/comment", serveEndpoint(commentHandler))
 		site.Post("/api/comment/preview", serveEndpoint(commentPreview))
 		site.Post("/api/count", serveEndpoint(count))
@@ -610,12 +622,23 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		}
 		site.Group(func(personal chi.Router) {
 			personal.Use(before(requireAccount), before(requirePublishRole))
-			registerPublishingRoutes(personal, "/account")
+			// All authors, including administrators, publish in their personal workspace.
+			personal.Get("/account/note", serveEndpoint(quickNotePage))
+			personal.Get("/account/publish", serveEndpoint(publish))
+			personal.Post("/account/publish", serveEndpoint(publishHandler))
+			personal.Post("/account/publish/check", serveEndpoint(checkArticleLinks))
+			personal.Post("/account/upload", serveEndpoint(upload))
+			personal.Get("/account/articles", serveEndpoint(manageArticle))
+			personal.Delete("/account/articles", serveEndpoint(deleteArticle))
+			personal.Get("/account/api/search-tags", serveEndpoint(searchTags))
+			personal.Get("/account/api/search-books", serveEndpoint(searchBooks))
+			personal.Get("/account/api/polls", serveEndpoint(articlePollChoices))
 			personal.Post("/account/batch/{kind:articles}", serveEndpoint(batchHandler))
 		})
 		site.Route("/admin", func(admin chi.Router) {
 			admin.Use(before(requireAccount), before(requireAdmin))
-			registerPublishingRoutes(admin, "")
+			admin.Get("/articles", serveEndpoint(manageArticle))
+			admin.Delete("/articles", serveEndpoint(deleteArticle))
 			admin.Get("/", serveEndpoint(manager))
 			admin.Post("/feeds/{id}/refresh", serveEndpoint(refreshFeed))
 			admin.Get("/users", serveEndpoint(usersPage))
@@ -638,6 +661,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 			admin.Post("/oidc/keys/rotate", serveEndpoint(rotateOIDCKeys))
 			admin.Post("/rebuild-full-text-search", serveEndpoint(rebuildFullTextSearch))
 			admin.Post("/fetch", serveEndpoint(fetch))
+			admin.Post("/comments/reports/resolve", serveEndpoint(resolveArticleReport))
 			admin.Get("/comments", serveEndpoint(comments))
 			admin.Get("/webmentions", serveEndpoint(webmentionsPage))
 			admin.Get("/webmentions/outgoing", serveEndpoint(outgoingWebmentionsPage))
@@ -894,6 +918,7 @@ func sitemapHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 		return fmt.Errorf("failed to fetch articles for sitemap: %w", err)
 	}
 	sitemap = append(sitemap,
+		sitemapURL{Location: baseURL + "/notes/", ChangeFreq: "daily", Priority: "0.6"},
 		sitemapURL{Location: baseURL + "/posts/", ChangeFreq: "daily", Priority: "0.6"},
 		sitemapURL{Location: baseURL + "/books/", ChangeFreq: "weekly", Priority: "0.6"},
 		sitemapURL{Location: baseURL + "/tags/", ChangeFreq: "weekly", Priority: "0.5"},
@@ -1139,21 +1164,6 @@ func auth(writer http.ResponseWriter, httpRequest *http.Request) error {
 	}
 	requestValue(httpRequest, solitudes.CtxAccount, account)
 	return nil
-}
-
-// Keep the editor's tools together, without exposing site management,
-// media browsing or server-side image fetching to authors.
-func registerPublishingRoutes(r chi.Router, prefix string) {
-	r.Get(prefix+"/topic", serveEndpoint(quickTopicPage))
-	r.Get(prefix+"/publish", serveEndpoint(publish))
-	r.Post(prefix+"/publish", serveEndpoint(publishHandler))
-	r.Post(prefix+"/publish/check", serveEndpoint(checkArticleLinks))
-	r.Post(prefix+"/upload", serveEndpoint(upload))
-	r.Get(prefix+"/articles", serveEndpoint(manageArticle))
-	r.Delete(prefix+"/articles", serveEndpoint(deleteArticle))
-	r.Get(prefix+"/api/search-tags", serveEndpoint(searchTags))
-	r.Get(prefix+"/api/search-books", serveEndpoint(searchBooks))
-	r.Get(prefix+"/api/polls", serveEndpoint(articlePollChoices))
 }
 
 func csrfSameOriginHeader(writer http.ResponseWriter, httpRequest *http.Request, header string) bool {

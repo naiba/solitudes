@@ -176,7 +176,7 @@ func (q quotePublication) decide(tx *gorm.DB, work *outgoingWork, stamp string) 
 		if err := tx.Model(a).UpdateColumns(map[string]any{"outgoing_rejected": q.Rejected, "outgoing_quote_authorization": stamp, "updated_at": now}).Error; err != nil {
 			return err
 		}
-		if err := queueTopicUpdate(tx, work, a, false); err != nil {
+		if err := queueNoteUpdate(tx, work, a, false); err != nil {
 			return err
 		}
 		obj = articleObject(a)
@@ -252,6 +252,9 @@ func retireQuotes(tx *gorm.DB, work *outgoingWork, account, author, target strin
 func (q *TemplateQueries) QuotedPost(quote model.OutgoingQuote) (*remotePostView, error) {
 	if quote.QuoteAuthorization == "" || quote.Rejected {
 		return nil, nil
+	}
+	if strings.HasPrefix(quote.Quote, articleObjectID("")) {
+		return localQuotedPost(q.db, quote)
 	}
 	var p model.RemotePost
 	err := q.db.Where("object_id=? AND author_id=? AND deleted_at IS NULL AND visibility IN ('public','unlisted')", quote.Quote, quote.QuoteAuthor).Take(&p).Error

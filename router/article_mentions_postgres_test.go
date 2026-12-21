@@ -32,7 +32,7 @@ func TestPostgresArticleMentionDelivery(t *testing.T) {
 			post.ID, post.Slug = "", strings.ToLower(kind)
 			post.RawTags = "music"
 			if kind == "Note" {
-				post.RawTags += ",Topic"
+				post.ObjectType = kind
 			}
 			post.Content = strings.Join([]string{
 				"你好" + handle + "，再次 " + strings.ToUpper(handle) + "! :blobfoxwave:",
@@ -133,7 +133,8 @@ func TestPostgresArticleMentionEdits(t *testing.T) {
 		t.Helper()
 		post := s.post
 		post.Content = body
-		if status := save(articleForm(post, model.VisibilityPublic, "Topic")); status != 200 {
+		post.ObjectType = "Note"
+		if status := save(articleForm(post, model.VisibilityPublic, "")); status != 200 {
 			t.Fatal(status)
 		}
 	}

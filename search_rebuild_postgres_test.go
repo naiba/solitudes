@@ -41,7 +41,7 @@ func TestPostgresSearchRebuildIndexesEverythingInBatches(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	indexMapping, err := newSearchIndexMapping()
+	indexMapping, err := NewSearchIndexMapping()
 	if err != nil {
 		t.Fatal(err)
 	}

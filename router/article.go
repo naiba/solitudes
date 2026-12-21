@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
+
 	"strconv"
 	"strings"
 
@@ -45,7 +45,11 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	// A fediverse server resolving a pasted article URL gets the object.
 	if wantsActivityJSON(httpRequest) && routeParam(httpRequest, "version") == "" {
 		if federated, err := publicFederatedArticle(a.ID); err == nil {
-			return writeActivityJSON(writer, http.StatusOK, withQuoteContext(articleObject(federated)))
+			obj := articleObject(federated)
+			if err := addInteractionTotals(solitudes.System.DB.WithContext(httpRequest.Context()), map[string]map[string]any{federated.ID: obj}); err != nil {
+				return outboxUnavailable(writer)
+			}
+			return writeActivityJSON(writer, http.StatusOK, withQuoteContext(obj))
 		}
 	}
 
@@ -115,7 +119,7 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	isOldVersion := routeParam(httpRequest, "version") != ""
 	// Historical bodies have no snapshot of today's poll, quote or verified mentions.
 	if isOldVersion || !a.Public() {
-		a.TopicPoll = nil
+		a.NotePoll = nil
 		a.OutgoingQuote = model.OutgoingQuote{}
 		a.FederationMentions = nil
 	} else {
@@ -140,7 +144,7 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 		"comment_page":       pg,
 		"noindex":            isOldVersion || !a.Public() || pg.Page > 1 || thread != "",
 	}
-	if !isOldVersion && a.TemplateID == solitudes.ArticleTemplateID && !a.IsTopic() && strings.Contains(a.Content, "/read/") && strings.Contains(a.Content, "/poll") {
+	if !isOldVersion && a.TemplateID == solitudes.ArticleTemplateID && !a.IsShortPost() && strings.Contains(a.Content, "/read/") && strings.Contains(a.Content, "/poll") {
 		blocks, err := articlePollBlocks(solitudes.System.DB, &a, currentAccount(writer, httpRequest))
 		if err != nil {
 			return fmt.Errorf("failed to load article polls: %w", err)
@@ -156,6 +160,20 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 		data["webmentions"] = mentions
 		if !isOldVersion {
 			data["current_public_article"] = &a
+			if federatesAsArticle(&a) {
+				page, err := listPage(queryValue(httpRequest, "interactions_page"))
+				if err != nil || page > 1000000 {
+					return newHTTPError(400)
+				}
+				likes, err := loadArticleLikes(solitudes.System.DB, &a, currentAccount(writer, httpRequest), mentions, page)
+				if err != nil {
+					return fmt.Errorf("failed to load article likes: %w", err)
+				}
+				if err := loadCommentLikes(solitudes.System.DB, &a, currentAccount(writer, httpRequest)); err != nil {
+					return err
+				}
+				data["likes"] = likes
+			}
 			links := "<" + articleMarkdownURL(&a) + ">; rel=\"alternate\"; type=\"text/markdown\", <" + publicBaseURL() + "/llms.txt>; rel=\"describedby\""
 			// Webmention discovery (§3.1.2): the HTTP header works for every
 			// theme, including custom ones that do not print <link rel>.
@@ -172,20 +190,11 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	return renderPage(writer, httpRequest, http.StatusOK, "site/"+solitudes.TemplateIndex[a.TemplateID], injectSiteData(writer, httpRequest, data))
 }
 
-// topicTag marks a short note ("哔哔"); see model.Article.IsTopic.
-const topicTag = "Topic"
-
 func relatedSiblingArticle(p *model.Article, account *model.Account) (prev model.Article, next model.Article) {
 	var sb model.SibilingArticle
 	articles := readableArticles(solitudes.System.DB, account).Where("template_id <> ?", solitudes.PageTemplateID)
 	// Match the separate article and short post lists in both directions.
-	// The tags are read directly: IsTopic re-parses RawTags, which is only
-	// filled when the article was loaded from the database.
-	if slices.Contains(p.Tags, topicTag) {
-		articles = articles.Where("tags @> ARRAY[?]::varchar[]", topicTag)
-	} else {
-		articles = articles.Where("(array_length(tags, 1) is null OR NOT tags @> ARRAY[?]::varchar[])", topicTag)
-	}
+	articles = articles.Where("(object_type IN ('Note','Question')) = ?", p.IsShortPost())
 	articles = articles.Select("id, title, slug, generated_note_title")
 	if p.BookRefer == nil {
 		articles.Session(&gorm.Session{}).Order("created_at ASC, id ASC").Take(&sb.Next, "book_refer is null and (created_at, id) > (?, ?)", p.CreatedAt, p.ID)

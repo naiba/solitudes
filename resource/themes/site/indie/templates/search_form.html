@@ -6,18 +6,10 @@
     <form action="/search/" method="get">
         <div class="row">
             <label for="search-input" class="sr-only">{{.Tr.T "search"}}</label>
-            <input id="search-input" class="search-input" name="w" data-testid="site-search-input">
+            <input id="search-input" class="search-input" name="w"{{if eq .heading "h1"}} type="search" placeholder="{{.Tr.T "search_placeholder"}}" value="{{.Data.query}}"{{if not .Data.searched}} autofocus{{end}}{{end}} data-testid="site-search-input">
             <button class="base-button" type="submit" data-testid="site-search-submit">{{.Tr.T "search"}}</button>
         </div>
+        {{if eq .heading "h1"}}{{template "site/search_filters" .}}{{end}}
     </form>
 </section>
-<script>
-    const urlSearchParams = new URLSearchParams(window.location.search);
-    const params = Object.fromEntries(urlSearchParams.entries());
-    document.querySelector('input.search-input').value = params.w || ''
-    {{/* Arriving without a query (the header's search button on a phone) puts
-         the cursor in the field; with results on screen it would only cover them. */}}
-    {{if eq .heading "h1"}}if (!params.w) document.querySelector('input.search-input').focus();{{end}}
-    document.title = document.title.replace("#SOL.9527.WORD#", params.w)
-</script>
 {{end}}

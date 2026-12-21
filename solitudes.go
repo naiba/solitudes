@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -97,31 +98,61 @@ var TemplateIndex = map[byte]string{
 	PageTemplateID:    "page",
 }
 
-type articleSearchDocument struct {
-	Slug      string
-	Version   uint
-	Title     string
-	Content   string
-	IsPrivate bool
+// PublicationType separates polls from notes and standalone pages from
+// articles in both discovery views. The page template applies to articles.
+func PublicationType(objectType string, templateID byte) string {
+	switch objectType {
+	case model.ObjectNote:
+		return "note"
+	case model.ObjectQuestion:
+		return "question"
+	}
+	if templateID == PageTemplateID {
+		return "page"
+	}
+	return "article"
 }
 
-func newArticleSearchDocument(article *model.Article, version uint, content string) articleSearchDocument {
-	if version != article.Version {
-		content = ""
+type ArticleSearchDocument struct {
+	Slug       string
+	Version    uint
+	Title      string
+	Content    string
+	Tags       []string
+	Choices    string
+	Kind       string
+	Published  int64
+	IsPrivate  bool
+	Historical bool
+}
+
+// CurrentSearchDocument defines the searchable fields for indexing and
+// validating hits. Use the same projection when reanalyzing stale hits
+// so matches on fields such as the slug survive revalidation.
+func CurrentSearchDocument(article *model.Article) ArticleSearchDocument {
+	return newArticleSearchDocument(article, article.Version, article.Content)
+}
+
+func newArticleSearchDocument(article *model.Article, version uint, body string) ArticleSearchDocument {
+	doc := ArticleSearchDocument{
+		Version: version, Title: article.Title, IsPrivate: !article.Public(), Historical: version != article.Version,
+		Kind: PublicationType(article.ObjectType, article.TemplateID), Published: article.CreatedAt.UnixMicro(),
 	}
-	view := *article
-	view.Content = content
-	content = view.ContentFor(nil, nil)
-	if !article.Public() {
-		content = ""
+	// Private titles require a permission check at query time. Never persist
+	// their slugs, tags, choices or body, even for a superseded revision.
+	if !doc.IsPrivate && !doc.Historical {
+		view := *article
+		view.Content = body
+		doc.Content = view.ContentFor(nil, nil)
+		// Match choices separately so a hit can be labeled as an option,
+		// without indexing cached questions, votes or result counts.
+		if view.ObjectType == model.ObjectQuestion && view.NotePoll.HasChoices() {
+			doc.Choices = strings.Join(view.NotePoll.Choices, " · ")
+		}
+		doc.Slug = article.Slug
+		doc.Tags = article.Tags
 	}
-	return articleSearchDocument{
-		Slug:      article.Slug,
-		Version:   version,
-		Title:     article.Title,
-		Content:   content,
-		IsPrivate: !article.Public(),
-	}
+	return doc
 }
 
 func indexArticleVersion(index bleve.Index, article *model.Article, version uint, content string) error {
@@ -156,7 +187,7 @@ func newBleveSearch() (bleve.Index, error) {
 	_, err := os.Stat(fullTextSearchIndexPath)
 	var index bleve.Index
 	if err != nil {
-		mapping, err := newSearchIndexMapping()
+		mapping, err := NewSearchIndexMapping()
 		if err != nil {
 			return nil, err
 		}
@@ -175,9 +206,9 @@ func newBleveSearch() (bleve.Index, error) {
 	return index, nil
 }
 
-// newSearchIndexMapping analyzes every field with the jieba analyzer, which
+// NewSearchIndexMapping analyzes every field with the jieba analyzer, which
 // segments Chinese and keeps Latin words whole.
-func newSearchIndexMapping() (*mapping.IndexMappingImpl, error) {
+func NewSearchIndexMapping() (*mapping.IndexMappingImpl, error) {
 	indexMapping := bleve.NewIndexMapping()
 	indexMapping.DefaultAnalyzer = "jieba"
 	if err := indexMapping.AddCustomTokenizer("jieba", map[string]interface{}{
@@ -359,11 +390,19 @@ func initializeDatabase(db *gorm.DB) error {
 	if err := db.Exec("CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\";").Error; err != nil {
 		return fmt.Errorf("failed to create uuid-ossp extension: %w", err)
 	}
+	// Managed databases may reserve extension installation for their
+	// operator. ILIKE still works when the optional accelerator is absent.
+	if err := db.Exec("CREATE EXTENSION IF NOT EXISTS pg_trgm").Error; err != nil {
+		log.Printf("Comment search could not enable pg_trgm: %v", err)
+	}
+	if err := migratePublicationTypes(db); err != nil {
+		return fmt.Errorf("migrate publication types: %w", err)
+	}
 	if err := migrateNoteTitles(db); err != nil {
 		return fmt.Errorf("migrate short post titles: %w", err)
 	}
 	// RemotePost comes before Comment: comments of reply pages refer to it.
-	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCConsent{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.Article{}, &model.ArticleHistory{}, &model.RedirectRule{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.Comment{}, &model.FeedVisit{}, &model.OperationDay{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.InstanceEmoji{}, &model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.TopicVote{}, &model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
+	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCConsent{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.Article{}, &model.ArticleLike{}, &model.ArticleAction{}, &model.CommentReaction{}, &model.ArticleHistory{}, &model.RedirectRule{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.RemotePostRecipient{}, &model.Comment{}, &model.FeedVisit{}, &model.OperationDay{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.InstanceEmoji{}, &model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.NoteVote{}, &model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
 		&model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{}, &model.OutgoingCharge{}, &model.FormSubmission{}); err != nil {
 		return fmt.Errorf("failed to auto migrate models: %w", err)
 	}
@@ -437,6 +476,7 @@ func BuildArticleIndex() {
 // articleIndexBatchSize is how many documents go to the index in one batch,
 // and how many rows are read at a time.
 const articleIndexBatchSize = 200
+const searchSchema = "publication-tags-kind-and-date"
 
 // indexAllArticles indexes every article and every revision, a batch at a
 // time. One document per batch, as before, made the index write and merge
@@ -447,8 +487,7 @@ func indexAllArticles(index bleve.Index, db *gorm.DB) error {
 	add := func(article *model.Article, version uint, content string) error {
 		indexID := fmt.Sprintf("%s.%d", article.ID, version)
 		if err := batch.Index(indexID, newArticleSearchDocument(article, version, content)); err != nil {
-			log.Printf("Failed to index article %s: %v\n", indexID, err)
-			return nil
+			return fmt.Errorf("index article %s: %w", indexID, err)
 		}
 		if batch.Size() < articleIndexBatchSize {
 			return nil
@@ -497,9 +536,12 @@ func indexAllArticles(index bleve.Index, db *gorm.DB) error {
 		afterArticle, afterVersion = histories[len(histories)-1].ArticleID, histories[len(histories)-1].Version
 	}
 	if batch.Size() > 0 {
-		return index.Batch(batch)
+		if err := index.Batch(batch); err != nil {
+			return err
+		}
 	}
-	return nil
+	// Record only fully written rebuilds, including manual rebuilds.
+	return index.SetInternal([]byte(searchSchema), []byte("1"))
 }
 
 func Init() {

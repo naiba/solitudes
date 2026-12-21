@@ -41,6 +41,15 @@ func (q *TemplateQueries) Articles(order string, limit int, filters ...string) (
 			db = db.Where("author_id = ?", value)
 		case "exclude":
 			db = db.Where("id <> ?", value)
+		case "archive":
+			switch value {
+			case "notes":
+				db = db.Where("object_type IN ('Note','Question')")
+			case "posts":
+				db = db.Where("object_type='Article'")
+			default:
+				return nil, fmt.Errorf("invalid archive filter")
+			}
 		case "tag":
 			db = db.Where("tags @> ARRAY[?]::varchar[]", value)
 		case "without_tag":
@@ -63,6 +72,9 @@ func (q *TemplateQueries) Articles(order string, limit int, filters ...string) (
 	}
 	var articles []model.Article
 	if err := db.Order(sort).Limit(limit).Find(&articles).Error; err != nil {
+		return nil, err
+	}
+	if err := loadNoteInteractions(q.db, articles); err != nil {
 		return nil, err
 	}
 	loadListMentionProfiles(q.db, articles, true)
