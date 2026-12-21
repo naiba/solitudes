@@ -4879,11 +4879,22 @@ test('the comment sign-in prompt keeps its sentence beside the actions on wide s
   // action: replying while signed out moves focus to it.
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/visual-page', { waitUntil: 'domcontentloaded' });
-  const sentence = await page.locator('.comment-guest-prompt > p').boundingBox();
-  const actions = await page.locator('.comment-guest-prompt .comment-auth-actions').boundingBox();
-  expect(sentence && actions).toBeTruthy();
-  expect(actions!.x, 'the actions follow the sentence on its row').toBeGreaterThanOrEqual(sentence!.x + sentence!.width - 1);
-  expect(Math.abs((actions!.y + actions!.height / 2) - (sentence!.y + sentence!.height / 2)), 'sentence and actions share a centre line').toBeLessThanOrEqual(4);
+  // The copy button's stylesheet can move the entire prompt as it loads.
+  // Measure both elements in one layout so the comparison stays relative.
+  const prompt = page.locator('.comment-guest-prompt');
+  await expect(prompt.locator(':scope > p')).toBeVisible();
+  await expect(prompt.locator('.comment-auth-actions')).toBeVisible();
+  const {gap, offset} = await prompt.evaluate(async node => {
+    await document.fonts.ready;
+    const sentence = node.querySelector(':scope > p')!.getBoundingClientRect();
+    const actions = node.querySelector('.comment-auth-actions')!.getBoundingClientRect();
+    return {
+      gap: actions.left - sentence.right,
+      offset: Math.abs((actions.top + actions.height / 2) - (sentence.top + sentence.height / 2)),
+    };
+  });
+  expect(gap, 'the actions follow the sentence on its row').toBeGreaterThanOrEqual(-1);
+  expect(offset, 'sentence and actions share a centre line').toBeLessThanOrEqual(4);
   const filled = (selector: string) => page.locator(selector).evaluate(node => getComputedStyle(node).backgroundColor !== 'rgba(0, 0, 0, 0)');
   expect(await filled('[data-testid="comment-sign-in"]'), 'sign in is the filled action').toBe(true);
   expect(await filled('[data-testid="comment-register"]'), 'register is the secondary action').toBe(false);
