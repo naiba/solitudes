@@ -748,30 +748,55 @@ func TestPostgresIndependentWebmentionWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := loadArticleWebmentions(db, a.ID)
-	if err != nil || got.Count() != 503 || len(got.Likes) != 500 || got.Likes[0].ID != rows[1].ID || got.Likes[499].ID != rows[500].ID || len(got.Responses) != 1 || got.Responses[0].ID != rows[501].ID || len(got.Bookmarks) != 1 {
-		t.Errorf("total %d likes %d replies %d bookmarks %d %v", got.Count(), len(got.Likes), len(got.Responses), len(got.Bookmarks), err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Count() != 503 || got.LikeCount != 501 || got.ResponseCount != 1 || got.BookmarkCount != 1 {
+		t.Errorf("total %d likes %d replies %d bookmarks %d", got.Count(), got.LikeCount, got.ResponseCount, got.BookmarkCount)
+	}
+	if len(got.Likes) != 500 || got.Likes[0].ID != rows[1].ID || got.Likes[499].ID != rows[500].ID {
+		t.Errorf("expected the 500 most recent likes, got %d likes", len(got.Likes))
+	}
+	if len(got.Responses) != 1 || got.Responses[0].ID != rows[501].ID || len(got.Bookmarks) != 1 || got.Bookmarks[0].ID != rows[505].ID {
+		t.Errorf("unexpected visible replies or bookmarks: %v %v", got.Responses, got.Bookmarks)
 	}
 	t.Chdir("..")
 	engine, translations := globalDynamicEngine.engine, translator.Trans
 	t.Cleanup(func() { globalDynamicEngine.engine, translator.Trans = engine, translations })
-	solitudes.System.Config().Site.Theme = "indie"
 	solitudes.System.Config().Admin.Theme = "default"
-	if err := LoadTemplates(); err != nil {
-		t.Fatal(err)
-	}
-	app := newTestRouter(testHTTPOptions{Views: globalDynamicEngine})
-	app.Use(trans)
-	app.Get("/:slug", article)
-	resp, err := testRequest(app, httptest.NewRequest("GET", "/story", nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	doc, err := goquery.NewDocumentFromReader(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.StatusCode != 200 || !strings.Contains(doc.Find("dd").Text(), "501") || doc.Find(".webmention .response-text").Text() != "Latest reply" || doc.Find(`[data-testid="webmention-likes"] li`).Length() != 500 {
-		t.Error(resp.StatusCode, doc.Find("dd").Text())
+	for _, theme := range []string{"cactus", "folio", "indie"} {
+		t.Run(theme, func(t *testing.T) {
+			solitudes.System.Config().Site.Theme = theme
+			if err := LoadTemplates(); err != nil {
+				t.Fatal(err)
+			}
+			app := newTestRouter(testHTTPOptions{Views: globalDynamicEngine})
+			app.Use(trans)
+			app.Get("/:slug", article)
+			resp, err := testRequest(app, httptest.NewRequest(http.MethodGet, "/story", nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			doc, err := goquery.NewDocumentFromReader(resp.Body)
+			if err != nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("article status %d: %v", resp.StatusCode, err)
+			}
+			// The action bar counts every verified like, even when the face list is capped.
+			total := doc.Find("#article-like [data-testid=article-like-count]")
+			if total.Length() != 1 || total.Text() != "501" {
+				t.Errorf("expected one like total of 501, got %d counters showing %q", total.Length(), total.Text())
+			}
+			if n := doc.Find("[data-testid=webmention-likes] li").Length(); n != 500 {
+				t.Errorf("visible likes = %d, want 500", n)
+			}
+			if n := doc.Find("[data-testid=webmention-bookmarks] li").Length(); n != 1 {
+				t.Errorf("visible bookmarks = %d, want 1", n)
+			}
+			reply := doc.Find("li[data-testid=webmention]")
+			if reply.Length() != 1 || reply.AttrOr("id", "") != "webmention-"+rows[501].ID || reply.Find(".response-text").Text() != "Latest reply" {
+				t.Errorf("expected one visible reply, got %d with first ID %q and text %q", reply.Length(), reply.AttrOr("id", ""), reply.Find(".response-text").Text())
+			}
+		})
 	}
 }

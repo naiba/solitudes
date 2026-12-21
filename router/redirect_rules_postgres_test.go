@@ -22,7 +22,9 @@ import (
 func articleRedirectFixture(t *testing.T) (*gorm.DB, *testHTTPRouter, *model.Article) {
 	t.Helper()
 	db := newPostgresIdentityTestDB(t)
-	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}, &model.RedirectRule{}, &model.SentWebmention{}, &model.OutgoingWebmention{}); err != nil {
+	// Article deletion also expires quote grants for its comments.
+	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.QuoteGrant{},
+		&model.Webmention{}, &model.RedirectRule{}, &model.SentWebmention{}, &model.OutgoingWebmention{}); err != nil {
 		t.Fatal(err)
 	}
 	index, err := bleve.NewMemOnly(bleve.NewIndexMapping())
@@ -140,8 +142,21 @@ func TestPostgresArticleRedirectLifecycle(t *testing.T) {
 	if response.StatusCode != 200 {
 		t.Fatalf("delete article %d", response.StatusCode)
 	}
+	if err := db.Model(&model.Article{}).Where("id = ?", article.ID).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("article still present after deletion: %d %v", count, err)
+	}
 	if err := db.Model(&model.RedirectRule{}).Where("article_id = ?", article.ID).Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("deleted article retained redirects: %d %v", count, err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/second-story", nil)
+	req.Header.Set("X-Test-Admin", "yes")
+	response, err = testRequest(app, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK || response.Header.Get("Location") != "" {
+		t.Fatalf("old URL did not reach the slug handler after deletion: %d %q", response.StatusCode, response.Header.Get("Location"))
 	}
 }
 
