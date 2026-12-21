@@ -2437,8 +2437,14 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
   const readerActivity = () => page.getByTestId('reader-circle-activity').filter({ hasText: commentText });
   await page.goto('/readers/', { waitUntil: 'domcontentloaded' });
   await expect(readerActivity()).toHaveCount(1);
-  await expect(readerActivity().locator('img')).toHaveCount(0);
-  await expect(readerActivity().getByTestId('reader-circle-activity-author')).toHaveAttribute('href', readerProfile);
+  // The author avatar is the only image. Markup in a comment must stay plain text.
+  const activityAuthor = readerActivity().getByTestId('reader-circle-activity-author');
+  await expect(activityAuthor).toHaveAttribute('href', readerProfile);
+  await expect(activityAuthor.locator('img.reader-avatar')).toHaveAttribute('src', 'https://api.dicebear.com/9.x/lorelei/svg?seed=' + process.env.E2E_READER_ID);
+  await expect(readerActivity().locator('img')).toHaveCount(1);
+  const excerpt = readerActivity().locator('.circle-feed-excerpt');
+  await expect(excerpt).toHaveText(commentText);
+  await expect(excerpt.locator('*')).toHaveCount(0);
   await expect(readerActivity().getByTestId('reader-circle-activity-link')).toHaveAttribute('href', /^\/visual-editor-post\?thread=[^#]+#comment-/);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   const memberHomeComment = page.getByTestId('home-recent-comment').filter({ hasText: commentText });

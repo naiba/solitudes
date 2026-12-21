@@ -266,6 +266,8 @@ func TestPostgresDeferredMentionPublicationState(t *testing.T) {
 			remote := newFollowableServer(t)
 			post := s.post
 			handle := "@bob@" + remote.host()
+			// The editor submits the object type independently of tags, even on withdrawal.
+			post.ObjectType = model.ObjectNote
 			post.Content = "Note " + handle
 			original := newFediverseClient
 			newFediverseClient = func() *http.Client {
@@ -273,7 +275,7 @@ func TestPostgresDeferredMentionPublicationState(t *testing.T) {
 					return &http.Response{StatusCode: 429, Body: http.NoBody, Request: r}, nil
 				})}
 			}
-			if status := save(articleForm(post, model.VisibilityPublic, "Note")); status != 200 {
+			if status := save(articleForm(post, model.VisibilityPublic, "")); status != 200 {
 				t.Fatal(status)
 			}
 			s.pages.Get("/{slug}", article)
@@ -285,6 +287,9 @@ func TestPostgresDeferredMentionPublicationState(t *testing.T) {
 			for _, copy := range []*model.Article{&job, &stale} {
 				if err := s.db.Take(copy, "id=?", post.ID).Error; err != nil || copy.MentionNextAttemptAt == nil {
 					t.Fatal("no queued mention", err)
+				}
+				if copy.ObjectType != model.ObjectNote || copy.RawTags != "" {
+					t.Fatalf("expected an untagged Note, got %q with tags %q", copy.ObjectType, copy.RawTags)
 				}
 			}
 			due := *job.MentionNextAttemptAt
@@ -308,7 +313,7 @@ func TestPostgresDeferredMentionPublicationState(t *testing.T) {
 							if state == "missing" {
 								return &http.Response{StatusCode: 404, Body: http.NoBody, Request: r}, nil
 							}
-							if status := save(articleForm(post, model.VisibilityPrivate, "Note")); status != 200 {
+							if status := save(articleForm(post, model.VisibilityPrivate, "")); status != 200 {
 								t.Errorf("withdraw status %d", status)
 							}
 						}

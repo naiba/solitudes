@@ -43,6 +43,17 @@ func TestPostgresHistoryInheritsLatestAudienceAndHistoricalFragments(t *testing.
 		{"admin", &model.Account{Role: model.RoleAdmin}, [4]bool{true, true, true, true}},
 		{"disabled-admin", &model.Account{Role: model.RoleAdmin, DisabledAt: &now}, [4]bool{true, false, false, false}},
 	}
+	// The current public revision loads each reader's reactions by account UUID.
+	// Keep both author variants tied to the same persisted owner.
+	for _, reader := range readers {
+		if reader.account == nil || reader.account.ID != "" {
+			continue
+		}
+		reader.account.Email = "history-" + reader.name + "@example.test"
+		if err := db.Create(reader.account).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	a := model.Article{AuthorID: &owner.ID, Title: "Revision access", Slug: "revision-access", Version: 2,
 		TemplateID: solitudes.ArticleTemplateID,
 		Content:    "current-body-token\n\n```access:private\npreviously-open-token\n```\n\nhistorically-private-token"}
