@@ -126,12 +126,12 @@ func TestPostgresWebmentionIncompleteResponse(t *testing.T) {
 				if err := db.Model(&model.Webmention{}).Where("id=?", m.ID).Count(&n).Error; err != nil {
 					t.Fatal(err)
 				}
-				page, err := loadArticleWebmentions(db, a.ID)
+				_, err := discussionPage(db, &a, 1, 20, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
 				shown := false
-				for _, reply := range page.Responses {
+				for _, reply := range a.Comments {
 					shown = shown || reply.ID == m.ID
 				}
 				want := status != 404 && status != 410

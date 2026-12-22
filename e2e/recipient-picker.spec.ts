@@ -23,9 +23,10 @@ function pickerFixture() {
 
 async function openPicker(page: Page, suggestionReady?: Promise<void>) {
   const { form, script } = pickerFixture();
-  const state = { sent: 0 };
+  const state = { sent: 0, searches: [] as string[] };
   await page.route('https://picker.test/compose', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: form }));
   await page.route('https://picker.test/following/private/recipients*', async route => {
+    state.searches.push(new URL(route.request().url()).searchParams.get('q')!);
     await suggestionReady;
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify([kaiser]) }).catch(() => {});
   });
@@ -45,15 +46,26 @@ test('Enter takes a typed address as typed, not a suggestion beginning the same 
 });
 
 test('a suggestion is taken once moved to, shown by its full address', async ({ page }) => {
-  const { field, chips } = await openPicker(page);
+  const { field, chips, state } = await openPicker(page);
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(10_000);
   await field.pressSequentially('kai', { delay: 20 });
-  await expect(page.getByTestId('private-recipient-option')).toHaveCount(1);
+  await page.clock.fastForward(200);
+  const option = page.getByTestId('private-recipient-option');
+  await expect(option).toHaveAttribute('aria-selected', 'false');
   await field.press('Enter');
   await expect(chips).toHaveCount(0);
+  await expect(field).toHaveValue('kai');
   await field.press('ArrowDown');
+  await expect(option).toHaveAttribute('aria-selected', 'true');
+  // The user can pause before confirming. An unchanged query must not
+  // schedule a second search that resets the keyboard selection.
+  await page.clock.fastForward(500);
+  await expect(field).toHaveAttribute('aria-activedescendant', 'private-recipient-option-0');
   await field.press('Enter');
   await expect(chips).toHaveText(['@kaiser@r.example×']);
   await expect(chips).toHaveAttribute('title', 'Kaiser @kaiser@r.example');
+  expect(state.searches).toEqual(['kai']);
 });
 
 test('names typed among addresses, and addresses past the limit, stay in the field', async ({ page }) => {

@@ -51,7 +51,7 @@
 <div class="content index py4"> <!-- 使用 content index py4 将页面主体包裹起来，与页脚拆分，在页脚前关闭-->
     <main id="main-content">
     {{/* An h-entry: sites we send Webmentions to read author, text and date from it. */}}
-    <article class="post h-entry" data-testid="site-article">
+    <article class="post{{if not .Data.verification_comment}} h-entry{{end}}" data-testid="site-article">
         <header>
             <h1 class="posttitle p-name">
                 {{.Data.article.Title}}
@@ -104,7 +104,7 @@
         {{end}}
         <a class="u-url" href="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}" hidden aria-hidden="true" tabindex="-1"></a>
         {{with .Data.article.ContentWarning}}<details class="content-warning"><summary>{{.}}</summary>{{end}}
-        <div class="content e-content" data-reading-content data-author-markdown id="article-body">
+        <div class="content{{if not .Data.verification_comment}} e-content{{end}}" data-reading-content data-author-markdown id="article-body">
             {{/* Keep both Markdown paths in the same author-only rendering scope. */}}
             {{with .Data.article_blocks}}
                 {{range .}}{{if .Poll}}{{template "site/note_poll" (dict "article" .Poll "tr" $.Tr "reference" .)}}{{else}}{{.HTML|localEmojiHTML}}{{end}}{{end}}
@@ -162,7 +162,7 @@
     {{end}}
     {{template "site/discussion" .}}
 </main>
-    <script defer src="/static/site/shared/comment-reply.js?v=inline"></script>
+    <script defer src="/static/site/shared/comment-reply.js?v=inline-mentions"></script>
 
     {{template "site/article_mobile_menu" .}}
     <script>
@@ -213,8 +213,8 @@
                             return;
                         }
                         window.location.href = result.id
-                            ? location.pathname + '?thread=' + encodeURIComponent(result.id) + '#comment-' + encodeURIComponent(result.id)
-                            : location.pathname + '?comment_page=1#comments';
+                            ? '/'+encodeURIComponent(data.slug) + '?thread=' + encodeURIComponent(result.id) + '#comment-' + encodeURIComponent(result.id)
+                            : '/'+encodeURIComponent(data.slug) + '?comment_page=1#comments';
                     });
                 }
                 resp.text().then(str => {

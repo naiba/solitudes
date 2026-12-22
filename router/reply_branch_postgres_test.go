@@ -933,6 +933,9 @@ func TestPostgresReplyToPublishedMemberComment(t *testing.T) {
 	if err := s.db.Create(&parent).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := s.db.Model(&s.post).UpdateColumn("comment_num", 1).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := federateComment(parent.ID, "Create"); err != nil {
 		t.Fatal(err)
 	}
@@ -951,7 +954,7 @@ func TestPostgresReplyToPublishedMemberComment(t *testing.T) {
 		t.Fatal("incoming replies", replies, err)
 	}
 	var a model.Article
-	if err := s.db.Take(&a, "id=?", s.post.ID).Error; err != nil || a.CommentNum != s.post.CommentNum { // Only top-level comments count.
+	if err := s.db.Take(&a, "id=?", s.post.ID).Error; err != nil || a.CommentNum != 2 {
 		t.Fatal(a.CommentNum, err)
 	}
 	s.pages.Get("/{slug}", article)

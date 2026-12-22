@@ -75,39 +75,40 @@ func Paging(p *Param, result interface{}) (*Paginator, error) {
 		return nil, fmt.Errorf("count page: %w", err)
 	}
 
-	// 计算偏移量
-	offset := 0
-	if p.Page > 1 {
-		offset = (p.Page - 1) * p.Limit
-	}
-
-	// 查询记录
-	if err := db.Limit(p.Limit).Offset(offset).Find(result).Error; err != nil {
+	pg := NewPaginator(p.Page, p.Limit, int(count), result)
+	if err := db.Limit(pg.Limit).Offset(pg.Offset).Find(result).Error; err != nil {
 		return nil, fmt.Errorf("query page: %w", err)
 	}
+	return pg, nil
+}
 
-	// 计算总页数
-	totalPage := max(1, int((count+int64(p.Limit)-1)/int64(p.Limit)))
-
-	// 计算上一页和下一页
-	prevPage := p.Page
-	if p.Page > 1 {
-		prevPage = p.Page - 1
+// NewPaginator builds the same navigation metadata for a window fetched by
+// a custom query, including pages located by the rank of a specific record.
+func NewPaginator(page, limit, total int, records interface{}) *Paginator {
+	totalPage := 1
+	if total > 0 && limit > 0 {
+		totalPage += (total - 1) / limit
 	}
 
-	nextPage := p.Page
-	if p.Page < totalPage && p.Page < MaxPage {
-		nextPage = p.Page + 1
+	// 计算上一页和下一页
+	prevPage := page
+	if page > 1 {
+		prevPage = page - 1
+	}
+
+	nextPage := page
+	if page < totalPage && page < MaxPage {
+		nextPage = page + 1
 	}
 
 	return &Paginator{
-		TotalRecord: int(count),
+		TotalRecord: total,
 		TotalPage:   totalPage,
-		Offset:      offset,
-		Limit:       p.Limit,
-		Page:        p.Page,
+		Offset:      (page - 1) * limit,
+		Limit:       limit,
+		Page:        page,
 		PrevPage:    prevPage,
 		NextPage:    nextPage,
-		Records:     result,
-	}, nil
+		Records:     records,
+	}
 }

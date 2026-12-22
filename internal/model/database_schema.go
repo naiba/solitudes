@@ -116,6 +116,7 @@ func MigrateDatabasePolicy(db *gorm.DB) error {
 		for _, ddl := range []string{
 			`CREATE INDEX IF NOT EXISTS idx_articles_author_page ON articles (author_id, created_at DESC, id DESC)`,
 			`CREATE INDEX IF NOT EXISTS idx_articles_page ON articles (created_at DESC, id DESC)`,
+			`CREATE INDEX IF NOT EXISTS idx_comments_mention_targets ON comments USING gin (jsonb_path_query_array(mention_targets, '$.*')) WHERE mention_targets IS NOT NULL`,
 			`CREATE INDEX IF NOT EXISTS idx_comments_thread_page ON comments (article_id, reply_to, created_at DESC, id DESC) WHERE is_spam = false`,
 			// Members' replies to other sites and private messages are few
 			// among the comments: counted for the comment review and each
@@ -137,6 +138,7 @@ func MigrateDatabasePolicy(db *gorm.DB) error {
 			// elsewhere before dropping their cached copies; these columns
 			// were read in full for every picture. Hash, as the addresses
 			// are other sites'; partial, as most rows have none.
+			`CREATE INDEX IF NOT EXISTS idx_comments_remote_permalink ON comments USING hash (remote_url) WHERE source='activitypub'`,
 			`CREATE INDEX IF NOT EXISTS idx_comments_remote_avatar ON comments USING hash (remote_avatar) WHERE remote_avatar <> ''`,
 			`CREATE INDEX IF NOT EXISTS idx_remote_posts_author_icon ON remote_posts USING hash (author_icon) WHERE author_icon <> ''`,
 			`CREATE INDEX IF NOT EXISTS idx_webmentions_author_photo ON webmentions USING hash (author_photo) WHERE author_photo <> ''`,

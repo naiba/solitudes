@@ -45,7 +45,7 @@
       if (event.key === 'Escape') trigger.focus({preventScroll:true});
     });
   }
-  for (const control of document.querySelectorAll('button[data-report-kind]')) {
+  const bindControl = control => {
     control.hidden = false;
     // Associate the trigger so the browser doesn't dismiss the popover on
     // pointerdown and reopen it when the same click reaches this handler.
@@ -67,7 +67,10 @@
       position();
       open.focus({preventScroll:true});
     });
-  }
+  };
+  const bindControls = root => root.querySelectorAll('button[data-report-kind]').forEach(bindControl);
+  bindControls(document);
+  document.addEventListener('discussion-loaded', event => bindControls(event.target));
   open.addEventListener('click', showDialog);
   dialog.querySelectorAll('[data-dismiss]').forEach(button => button.addEventListener('click', () => dialog.close()));
   dialog.addEventListener('close', () => {

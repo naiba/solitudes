@@ -112,22 +112,22 @@ func TestPostgresDiscussionGeneration(t *testing.T) {
 	bob := r.actor("bob")
 	root := receivePrivate(t, s, model.RemotePost{AuthorID: bob, ObjectID: bob + "/root"}, &s.reader)
 	cm := sendPrivate(t, s, &s.reader, model.Comment{RemotePostID: &root.ID, FederationGeneration: 2})
-	want := map[string]int{"d-" + cm.ID: 1}
+	want := map[string]string{"d-" + cm.ID: ""}
 	for _, suffix := range []string{"", "/g1", "/g2", "/g3", "/g0", "/bad"} {
 		child := receivePrivate(t, s, model.RemotePost{AuthorID: bob, ObjectID: bob + "/answer" + suffix, ThreadRootID: &root.ID, InReplyTo: commentObjectID(cm.ID) + suffix}, &s.reader)
-		depth := 1
+		parent := ""
 		if suffix == "" || suffix == "/g1" || suffix == "/g2" {
-			depth = 2
+			parent = "d-" + cm.ID
 		}
-		want["d-"+child.ID] = depth
+		want["d-"+child.ID] = parent
 	}
 	entries, err := loadDiscussion(s.db, &root, s.reader.ID)
 	if err != nil || len(entries) != len(want) {
 		t.Fatal(err, len(entries))
 	}
 	for _, entry := range entries {
-		if depth, ok := want[entry.Anchor]; !ok || entry.Depth != depth {
-			t.Error(entry.Anchor, entry.Depth, depth)
+		if parent, ok := want[entry.Anchor]; !ok || entry.ParentAnchor != parent {
+			t.Error(entry.Anchor, entry.ParentAnchor, parent)
 		}
 		delete(want, entry.Anchor)
 	}

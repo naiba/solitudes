@@ -346,19 +346,13 @@ func removeCommentUnderLock(cm model.Comment, work *outgoingWork, blankEdit *pub
 				}
 			}
 		}
-		var promotedVisibleChildren int64
-		if cm.ReplyTo == nil || current.IsSpam {
-			// A held reply is not counted until comments open again.
-			if err := tx.Model(&model.Comment{}).
-				Where("reply_to = ? AND is_spam = ? AND held_while_closed = ?", id, false, false).
-				Count(&promotedVisibleChildren).Error; err != nil {
-				return fmt.Errorf("failed to count promoted child comments: %w", err)
-			}
-		}
-
 		// Removing a hidden parent can expose a previously hidden branch.
-		if promotedVisibleChildren > 0 {
-			current.IsSpam = false
+		if current.IsSpam {
+			var promoted bool
+			if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM comments WHERE reply_to=? AND NOT is_spam AND NOT held_while_closed)`, id).Row().Scan(&promoted); err != nil {
+				return err
+			}
+			current.IsSpam = !promoted
 		}
 		if err := refreshArticleWebmentions(tx, nil, &current); err != nil {
 			return err
@@ -394,15 +388,9 @@ func removeCommentUnderLock(cm model.Comment, work *outgoingWork, blankEdit *pub
 			return err
 		}
 		// Comments of reply pages belong to no article and count nowhere.
-		if cm.ReplyTo == nil && articleID != "" {
-			delta := promotedVisibleChildren
-			if cm.CountsTowardArticle() {
-				delta--
-			}
-			if delta != 0 {
-				if err := updateArticleCommentCount(tx, articleID, delta); err != nil {
-					return err
-				}
+		if articleID != "" {
+			if err := recountArticleComments(tx, articleID); err != nil {
+				return err
 			}
 		}
 		if withdrawn.ID != "" {
@@ -497,11 +485,8 @@ func setCommentSpamOnce(cm model.Comment, spam bool, referer string, record mode
 		if err := work.confirm(tx); err != nil {
 			return err
 		}
-		// Counted as it is now, read again locked (as removeComment): what
-		// the caller read may be out of date. A reply read before the
-		// comment it answered was removed is a root comment by then, and
-		// hiding it left it in the article's count. Its spam state is read
-		// here too: the caller's copy said whether there was anything to do.
+		// Re-read after locking: the comment may have moved or already
+		// been moderated after the caller loaded it.
 		current, err := lockComment(tx, cm.ID, "reply_to", "is_spam", "held_while_closed", "private", "webmention_id")
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -532,18 +517,8 @@ func setCommentSpamOnce(cm model.Comment, spam bool, referer string, record mode
 			})
 		}
 		changed = true
-		switch {
-		case spam && cm.CountsTowardArticle():
-			if err := updateArticleCommentCount(tx, articleID, -1); err != nil {
-				return err
-			}
-		// Restored, it counts as it would never have been spam: a reply
-		// held while comments are closed still does not. Counting it made
-		// the number wrong until comments opened again.
-		case !spam && cm.ReplyTo == nil && !cm.HeldWhileClosed:
-			if err := updateArticleCommentCount(tx, articleID, 1); err != nil {
-				return err
-			}
+		if err := recountArticleComments(tx, articleID); err != nil {
+			return err
 		}
 		return work.storeIn(tx)
 	})
@@ -795,14 +770,13 @@ func prepareRestoredReply(work *outgoingWork, reply *model.Comment) error {
 	return nil
 }
 
-func updateArticleCommentCount(tx *gorm.DB, articleID string, delta int64) error {
-	if err := tx.Model(&model.Article{}).Where("id = ?", articleID).UpdateColumn(
-		"comment_num",
-		gorm.Expr("CASE WHEN comment_num + ? < 0 THEN 0 ELSE comment_num + ? END", delta, delta),
-	).Error; err != nil {
-		return fmt.Errorf("failed to update article comment count: %w", err)
-	}
-	return nil
+// The caller locks the article before changing its comments or Webmentions.
+// Hiding, restoring or deleting one row may change a whole branch, including
+// Webmentions addressed to a comment, not just the row that was changed.
+func recountArticleComments(tx *gorm.DB, articleID string) error {
+	return tx.Exec(articleDiscussion+`, totals AS (SELECT count(*) AS n FROM discussion)
+ UPDATE articles SET comment_num=totals.n FROM totals
+ WHERE articles.id=? AND articles.comment_num IS DISTINCT FROM totals.n`, articleID, articleID).Error
 }
 
 func submitAkismetFeedback(cm model.Comment, article model.Article, referrer string, spam bool) {

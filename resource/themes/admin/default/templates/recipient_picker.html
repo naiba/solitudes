@@ -35,6 +35,7 @@
     let active = -1;
     let timer = 0;
     let asked = 0;
+    let searchTerm = '';
     const typed = () => field.value.trim();
     // Match messageRecipientTokens for a comma before whitespace. Submit
     // each actor as a separate field, never split a selected identifier.
@@ -97,6 +98,7 @@
         // A search still running answers nothing any more: closed (a
         // choice, Escape, leaving the field), the list was reopened by it.
         asked++;
+        searchTerm = '';
         clearTimeout(timer);
         list.hidden = true;
         list.replaceChildren();
@@ -135,8 +137,7 @@
         sync();
         if (left.length) {
             field.setCustomValidity(chosen.length >= max ? picker.dataset.full : picker.dataset.unmatched);
-            clearTimeout(timer);
-            timer = setTimeout(suggest, 180);
+            queueSuggestions();
         }
         return added;
     };
@@ -146,10 +147,17 @@
         if (index >= 0) field.setAttribute('aria-activedescendant', options[index].id);
         else field.removeAttribute('aria-activedescendant');
     };
-    const suggest = async () => {
+    const queueSuggestions = () => {
         const query = typed();
-        if (!query || /[ ,;，；、]/.test(query)) { close(); return; }
-        const ask = ++asked;
+        // Enter on an unselected name leaves it in the field. Repeating
+        // the same lookup could clear a later keyboard selection.
+        if (query === searchTerm) return;
+        close();
+        if (!query || /[ ,;，；、]/.test(query)) return;
+        searchTerm = query;
+        timer = setTimeout(suggest, 180, query, asked);
+    };
+    const suggest = async (query, ask) => {
         let found = [];
         try {
             const response = await fetch(picker.dataset.suggest + '?q=' + encodeURIComponent(query), { headers: { Accept: 'application/json' } });
@@ -191,13 +199,10 @@
         options.forEach((option, index) => { option.recipient = found[index]; });
     };
     field.addEventListener('input', () => {
-        // Invalidate the previous option before the new search is debounced.
-        close();
         field.setCustomValidity('');
         if (!typed().includes('://') && /[,;，；、]$/.test(field.value) && typed() && addTyped()) return;
         sync();
-        clearTimeout(timer);
-        timer = setTimeout(suggest, 180);
+        queueSuggestions();
     });
     field.addEventListener('keydown', (event) => {
         if (event.isComposing) return;

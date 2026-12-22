@@ -19,8 +19,8 @@
         <ul class="note-comments-preview" role="list" data-testid="note-comments">
             {{range $comments}}
             <li class="note-comment-item" data-testid="note-comment">
-                <span class="note-comment-byline">{{if .Account}}<a href="{{profilePath .Account}}" data-testid="comment-author-link">{{.PublicName}}</a>{{else}}<span>{{.PublicName}}</span>{{end}}{{if ne .PublicRole "user"}}<span class="comment-role role-{{.PublicRole}}">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "fediverse"}}{{$.tr.T "role_fediverse"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>{{end}}</span>
-                <a class="note-comment-text" href="/{{pathEscape $.article.Slug}}?thread={{.ID}}#comment-{{.ID}}" data-testid="note-comment-link">{{commentExcerpt .Content .Markdown .Source .RemoteEmojis 0}}</a>
+                <span class="note-comment-byline">{{if .Account}}<a href="{{profilePath .Account}}" data-testid="comment-author-link">{{.PublicName}}</a>{{else}}<span>{{.PublicName}}</span>{{end}}{{if .WebmentionReply}}<span class="comment-role">Webmention</span>{{else if ne .PublicRole "user"}}<span class="comment-role role-{{.PublicRole}}">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "fediverse"}}{{$.tr.T "role_fediverse"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>{{end}}</span>
+                <a class="note-comment-text" href="/{{pathEscape $.article.Slug}}#comment-{{.ID}}" data-testid="note-comment-link">{{commentExcerpt .Content .Markdown .Source .RemoteEmojis 0}}</a>
             </li>
             {{end}}
         </ul>

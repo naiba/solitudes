@@ -67,7 +67,8 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 			story.Book = &neighbor
 			story.IsBook = true
 			story.Chapters = []*model.Article{&neighbor}
-			comment := &model.Comment{ID: "comment", Article: story, Version: 2, ReplyCount: 1, Content: "Comment text"}
+			parentID := "parent"
+			comment := &model.Comment{ID: "comment", Article: story, Version: 2, ReplyTo: &parentID, Content: "Comment text"}
 			story.Comments = []*model.Comment{comment}
 			note := *story
 			note.ObjectType = "Note"
@@ -156,7 +157,7 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 					if count.Query().Get("slug") != slug || len(count.Query()) != 2 || count.Fragment != "" {
 						t.Errorf("count URL corrupted slug: %q", countURL)
 					}
-					checkLinks(t, doc, `[data-testid="comment-thread-link"]`, "", "thread=comment", "comments")
+					checkLinks(t, doc, `[data-testid="comment-parent-link"]`, "", "", "comment-parent")
 					checkLinks(t, doc, `[data-testid="comment-entry"] a[href*="/v2"]`, "/v2", "", "")
 					foundSchema := false
 					doc.Find(`script[type="application/ld+json"]`).Each(func(_ int, script *goquery.Selection) {
@@ -240,10 +241,10 @@ func TestThemeArticleSlugLinks(t *testing.T) {
 				{"article_list_entry", `[data-testid="article-list-link"]`, "", "", "", viewData{}},
 				{"search", `.search-result-title`, "", "", "", viewData{"results": []searchResp{{ArticleIndex: model.ArticleIndex{Slug: story.Slug, Title: story.Title}, PublicationType: "article", CreatedAt: story.CreatedAt}}}},
 				{"user_profile", `[data-testid="public-profile-article"]`, "", "", "", viewData{"profile": model.Account{Nickname: "Reader"}, "articles": []*model.Article{story}, "comments": []*model.Comment{comment}, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}}},
-				{"user_profile", `[data-testid="public-profile-comment-article"]`, "", "thread=comment", "comment-comment", viewData{"profile": model.Account{Nickname: "Reader"}, "comments": []*model.Comment{comment}, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}}},
-				{"index", `[data-testid="home-comment-link"], [data-testid="note-comment-link"]`, "", "thread=comment", "comment-comment", viewData{}},
+				{"user_profile", `[data-testid="public-profile-comment-article"]`, "", "", "comment-comment", viewData{"profile": model.Account{Nickname: "Reader"}, "comments": []*model.Comment{comment}, "articles_navigation": pageNavigation{Page: 1}, "comments_navigation": pageNavigation{Page: 1}}},
+				{"index", `[data-testid="home-comment-link"], [data-testid="note-comment-link"]`, "", "", "comment-comment", viewData{}},
 				{"index", `[data-testid="note-reply-link"]`, "", "", "", viewData{}},
-				{"reader_circle", `[data-testid="reader-circle-activity-link"]`, "", "thread=comment", "comment-comment", viewData{"page": 1, "reader_count": 1, "activity": []readerCircleActivity{{AccountID: "member", Kind: "comment", ArticleSlug: slug, ArticleTitle: title, CommentID: "comment"}}}},
+				{"reader_circle", `[data-testid="reader-circle-activity-link"]`, "", "", "comment-comment", viewData{"page": 1, "reader_count": 1, "activity": []readerCircleActivity{{AccountID: "member", Kind: "comment", ArticleSlug: slug, ArticleTitle: title, CommentID: "comment"}}}},
 			} {
 				t.Run(tc.name+"/"+tc.selector, func(t *testing.T) {
 					checkLinks(t, render(t, tc.name, tc.data), tc.selector, tc.suffix, tc.query, tc.fragment)

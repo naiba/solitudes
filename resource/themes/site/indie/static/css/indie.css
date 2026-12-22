@@ -500,7 +500,7 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
 .webmention-status:empty { display: none; }
 
 /* ------------------------------------------------------- comments */
-#reply-list, #reply, .comment-navigation { max-width: var(--measure); }
+#reply-list, #reply { max-width: var(--measure); }
 /* Under a thread whose comments were closed: the reason there is no form. */
 .comments-closed { margin-top: .75rem; font-size: .75rem; color: var(--muted); }
 #reply-list { margin-top: 2.625rem !important; }
@@ -515,10 +515,6 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
 .comment-actions { display: flex; flex-wrap: wrap; gap: .1875rem .75rem; margin-top: .1875rem; font-size: .7031rem; }
 .comment-reply-btn { padding: 0; border: 0; background: none; color: var(--muted); text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: .18em; cursor: pointer; min-height: 1.5rem; }
 .comment-reply-btn:hover { color: var(--ink); text-decoration-color: var(--hyperlink); }
-.comment-thread-link { color: var(--muted); align-self: center; }
-.child-node { margin-left: .9375rem; padding-left: .75rem; border-left: 2px solid var(--band-strong); }
-.child-node:empty { display: none; }
-.comment-navigation { display: flex; gap: .75rem; font-size: .75rem; }
 #reply { margin-top: 1.5rem; display: grid; gap: .5625rem; }
 .comment-identity, .comment-form-hint { font-size: .75rem; color: var(--muted); }
 .comment-identity a:not(.comment-auth-login) { color: var(--ink); }
@@ -738,7 +734,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hyperlink); wi
   .article-revisions .revision-count { margin-right: auto; font-weight: 400; color: var(--muted); }
   .comment-entry { grid-template-columns: 1.5rem 1fr; gap: .45rem; }
   .comment-entry .gravatar img { width: 1.5rem; height: 1.5rem; }
-  .child-node { margin-left: .375rem; padding-left: .45rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

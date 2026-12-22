@@ -1,0 +1,95 @@
+/* A manual popover keeps the editor's theme but escapes its clipping and
+   stacking contexts. Fixed positioning also works without the Popover API. */
+.comment-mentions {
+    position: fixed;
+    z-index: 10001;
+    inset: auto;
+    margin: 0;
+    box-sizing: border-box;
+    width: min(20rem, 320px, 80vw);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: .28em;
+    border: 1px solid var(--editor-border);
+    border-radius: .5rem;
+    box-shadow: 0 .45rem 1.4rem #0002;
+    background: inherit;
+    color: inherit;
+    /* The reading column uses a larger root font in Indie. Keep picker
+       controls compact without changing the theme’s body typography. */
+    font-size: clamp(14px, .875rem, 16px);
+    line-height: 1.35;
+}
+.comment-mentions:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+}
+.comment-mentions [role=listbox] {
+    max-height: min(18rem, 36dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.comment-mentions [role=option] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: .7em;
+    padding: .45em .6em;
+    box-sizing: border-box;
+    min-height: 44px;
+    border-radius: .35rem;
+    cursor: pointer;
+}
+.comment-mentions [role=option]:hover,
+#reply .comment-mentions button:not([hidden]):hover {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.comment-mentions [aria-selected=true] {
+    background: color-mix(in srgb, var(--editor-focus) 13%, transparent);
+    box-shadow: inset .2rem 0 var(--editor-focus);
+}
+.comment-mentions img {
+    grid-row: 1 / 3;
+    width: 2.4em;
+    height: 2.4em;
+    border-radius: 50%;
+    object-fit: cover;
+    margin: 0;
+}
+.comment-mention-name, .comment-mention-handle {
+    grid-column: 2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.comment-mention-name { font-weight: 600; }
+.comment-mention-handle { font-size: .92em; }
+.comment-mention-role {
+    grid-area: 1 / 3 / 3;
+    border-radius: 1em;
+    padding: .2em .65em;
+    background: color-mix(in srgb, currentColor 9%, transparent);
+    font-size: .86em;
+}
+.comment-mentions [role=status]:not(:empty) { padding: .65rem; }
+#reply .comment-mentions button:not([hidden]) {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    margin: 0;
+    padding: .5rem;
+    border: 0;
+    border-radius: .35rem;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+#reply .comment-mentions button[hidden] { display: none; }
+.publication-mentions {
+    background: var(--bg-primary, Canvas);
+    color: var(--text-primary, CanvasText);
+    --editor-border: var(--border-color, currentColor);
+    --editor-focus: var(--text-primary, currentColor);
+}

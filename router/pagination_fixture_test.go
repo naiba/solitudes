@@ -49,7 +49,7 @@ func seedPaginationFixture(db *gorm.DB, admin, reader model.Account) (string, er
 			return "", err
 		}
 	}
-	if err := db.Model(&main).Update("comment_num", 23).Error; err != nil {
+	if err := db.Model(&main).Update("comment_num", 46).Error; err != nil {
 		return "", err
 	}
 	for i := 0; i < 28; i++ {

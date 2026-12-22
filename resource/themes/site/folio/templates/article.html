@@ -51,7 +51,7 @@
 <main id="main-content">
     {{/* A note ("Note") is a few lines: it is set without the drop cap of a full piece. */}}
     {{/* An h-entry: sites we send Webmentions to read author, text and date from it. */}}
-    <article class="folio-article h-entry{{if .Data.article.IsShortPost}} folio-note{{end}}" data-testid="site-article">
+    <article class="folio-article{{if not .Data.verification_comment}} h-entry{{end}}{{if .Data.article.IsShortPost}} folio-note{{end}}" data-testid="site-article">
         <!-- Article header -->
         <header class="article-header folio-narrow">
             <h1 class="article-title p-name">{{.Data.article.Title}}</h1>
@@ -108,7 +108,7 @@
         <!-- Article content -->
         <a class="u-url" href="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}" hidden aria-hidden="true" tabindex="-1"></a>
         {{with .Data.article.ContentWarning}}<details class="content-warning folio-narrow"><summary>{{.}}</summary>{{end}}
-        <div class="app-prose folio-narrow reading-content e-content" data-reading-content data-author-markdown id="article-body">
+        <div class="app-prose folio-narrow reading-content{{if not .Data.verification_comment}} e-content{{end}}" data-reading-content data-author-markdown id="article-body">
             {{/* Keep both Markdown paths in the same author-only rendering scope. */}}
             {{with .Data.article_blocks}}
                 {{range .}}{{if .Poll}}{{template "site/note_poll" (dict "article" .Poll "tr" $.Tr "reference" .)}}{{else}}{{.HTML|localEmojiHTML}}{{end}}{{end}}
@@ -177,7 +177,7 @@
     {{end}}
     {{template "site/discussion" .}}
 </main>
-    <script defer src="/static/site/shared/comment-reply.js?v=inline"></script>
+    <script defer src="/static/site/shared/comment-reply.js?v=inline-mentions"></script>
 
 <script>
     (function () {
@@ -253,8 +253,8 @@
                             return;
                         }
                         window.location.href = result.id
-                            ? location.pathname + '?thread=' + encodeURIComponent(result.id) + '#comment-' + encodeURIComponent(result.id)
-                            : location.pathname + '?comment_page=1#comments';
+                            ? '/'+encodeURIComponent(data.slug) + '?thread=' + encodeURIComponent(result.id) + '#comment-' + encodeURIComponent(result.id)
+                            : '/'+encodeURIComponent(data.slug) + '?comment_page=1#comments';
                     }); }
             resp.text().then(function(str) { setFormStatus('{{.Tr.T "submit_failed"}} ' + str); });
         }).catch(function(e) {

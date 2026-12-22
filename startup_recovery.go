@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
+
+	"github.com/naiba/solitudes/internal/model"
 )
 
 // A container restart can precede PostgreSQL's listener or crash recovery.
@@ -31,16 +33,16 @@ func waitForPostgres(db *sql.DB) error {
 	}
 }
 
-// Keep this predicate in sync with Comment.CountsTowardArticle.
 // Normal startup must not wait for or block unrelated comment writes.
 // If any count has drifted, recompute under lock before applying changes.
 func reconcileArticleComments(db *gorm.DB) error {
-	const differences = `WITH totals AS (
-		SELECT a.id, count(c.article_id) AS n FROM articles a
-		LEFT JOIN comments c ON c.article_id=a.id AND c.reply_to IS NULL
-			AND NOT c.is_spam AND NOT c.held_while_closed
+	const differences = `WITH RECURSIVE discussion_articles AS (
+		SELECT id, visibility FROM articles
+	), ` + model.ArticleDiscussionCTE + `, totals AS (
+		SELECT a.id, count(d.id) AS n FROM articles a
+		LEFT JOIN discussion d ON d.article_id=a.id
 		GROUP BY a.id
-		HAVING a.comment_num IS DISTINCT FROM count(c.article_id)
+		HAVING a.comment_num IS DISTINCT FROM count(d.id)
 	)`
 	var changed bool
 	if err := db.Raw(differences + " SELECT EXISTS (SELECT 1 FROM totals)").Row().Scan(&changed); err != nil || !changed {
@@ -50,7 +52,7 @@ func reconcileArticleComments(db *gorm.DB) error {
 		if err := tx.Exec("SET LOCAL lock_timeout = '5s'").Error; err != nil {
 			return err
 		}
-		if err := tx.Exec("LOCK TABLE articles, comments IN SHARE ROW EXCLUSIVE MODE").Error; err != nil {
+		if err := tx.Exec("LOCK TABLE articles, comments, webmentions IN SHARE ROW EXCLUSIVE MODE").Error; err != nil {
 			return err
 		}
 		return tx.Exec(differences + " UPDATE articles a SET comment_num=t.n FROM totals t WHERE t.id=a.id").Error

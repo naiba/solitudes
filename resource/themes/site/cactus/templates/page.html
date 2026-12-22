@@ -46,7 +46,7 @@
     {{if and .Login (or .Account.Role.IsAdmin (and .Account.Role.CanPublish (eq .Account.ID .Data.article.Author.ID)))}}<a class="page-edit-link" href="/account/publish?id={{.Data.article.ID}}" data-testid="page-edit-link">{{.Tr.T "edit_page"}}</a>{{end}}
   </p>
 </main>
-    <script defer src="/static/site/shared/comment-reply.js?v=inline"></script>
+    <script defer src="/static/site/shared/comment-reply.js?v=inline-mentions"></script>
 
 {{template "site/discussion" .}}
 
@@ -100,8 +100,8 @@
                             return;
                         }
                         window.location.href = result.id
-                            ? location.pathname + '?thread=' + encodeURIComponent(result.id) + '#comment-' + encodeURIComponent(result.id)
-                            : location.pathname + '?comment_page=1#comments';
+                            ? '/'+encodeURIComponent(data.slug) + '?thread=' + encodeURIComponent(result.id) + '#comment-' + encodeURIComponent(result.id)
+                            : '/'+encodeURIComponent(data.slug) + '?comment_page=1#comments';
                     });
           }
           resp.text().then(str => {

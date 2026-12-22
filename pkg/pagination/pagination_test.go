@@ -22,3 +22,21 @@ func TestPagingRejectsUnsafeBoundsBeforeQuery(t *testing.T) {
 		}
 	}
 }
+
+func TestNewPaginatorForRankedWindows(t *testing.T) {
+	for _, tc := range []struct {
+		page, total, pages, prev, next int
+	}{
+		{1, 0, 1, 1, 1},
+		{1, 20, 1, 1, 1},
+		{2, 41, 3, 1, 3},
+		{3, 41, 3, 2, 3},
+		{MaxPage, MaxPage*20 + 1, MaxPage + 1, MaxPage - 1, MaxPage},
+	} {
+		rows := []string{"visible"}
+		pg := NewPaginator(tc.page, 20, tc.total, &rows)
+		if pg.Records != &rows || pg.Page != tc.page || pg.Limit != 20 || pg.Offset != (tc.page-1)*20 || pg.TotalRecord != tc.total || pg.TotalPage != tc.pages || pg.PrevPage != tc.prev || pg.NextPage != tc.next {
+			t.Errorf("page metadata %+v, want %+v", pg, tc)
+		}
+	}
+}

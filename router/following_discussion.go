@@ -17,10 +17,7 @@ import (
 )
 
 // Bounds of a discussion shown on a followed post's page.
-const (
-	maxDiscussionEntries = 500
-	maxDiscussionIndent  = 4
-)
+const maxDiscussionEntries = 500
 
 // discussionEntry is one reply in a followed post's discussion: a reply
 // fetched from the fediverse, a member's reply, or an answer to a member.
@@ -28,7 +25,6 @@ type discussionEntry struct {
 	AuthorEmojis string
 	Poll         *remotePoll
 	Anchor       string
-	Depth        int
 	AuthorName   string
 	AuthorURL    string
 	Handle       string
@@ -48,9 +44,8 @@ type discussionEntry struct {
 	PublishedAt time.Time
 	// Link is the reply's own page: on its server, or its reply page here.
 	Link string
-	// ParentName names whom a reply answers when it is shown less indented
-	// than its depth.
-	ParentName string
+	// Only link to a parent present in the same authorized window.
+	ParentName, ParentAnchor string
 	// ReplyPost and ReplyTo are what an answer to this entry is sent to.
 	ReplyPost string
 	ReplyTo   string
@@ -306,7 +301,7 @@ func discussionWindow(db *gorm.DB, root *model.RemotePost, viewerID, postID, com
 		}
 		nodes = append(nodes, discussionNode{key: commentKey(comment), parent: parent, entry: entry})
 	}
-	return threadDiscussion(root.ObjectID, root.AuthorName, nodes), nil
+	return chronologicalDiscussion(root.ObjectID, nodes), nil
 }
 
 func derefOrEmpty(value *string) string {
@@ -316,48 +311,49 @@ func derefOrEmpty(value *string) string {
 	return *value
 }
 
-// threadDiscussion orders the entries depth first, each answer after what it
-// answers, siblings by time.
-func threadDiscussion(rootKey, rootName string, nodes []discussionNode) []discussionEntry {
-	known := map[string]bool{rootKey: true}
-	names := map[string]string{rootKey: rootName}
-	for _, node := range nodes {
-		known[node.key] = true
-		names[node.key] = node.entry.AuthorName
+// A parent determines the reply link, not the display order. Start with
+// the visible root so disconnected cycles never become visible entries.
+func chronologicalDiscussion(rootKey string, nodes []discussionNode) []discussionEntry {
+	parents := make(map[string]*discussionEntry, len(nodes))
+	for i := range nodes {
+		parents[nodes[i].key] = &nodes[i].entry
 	}
-	children := map[string][]int{}
+	children := make(map[string][]int)
 	for i, node := range nodes {
 		parent := node.parent
-		if !known[parent] || parent == node.key {
+		if parent == node.key || parents[parent] == nil {
 			parent = rootKey
 		}
-		nodes[i].parent = parent
 		children[parent] = append(children[parent], i)
 	}
-	for _, list := range children {
-		sort.SliceStable(list, func(a, b int) bool { return nodes[list[a]].entry.PublishedAt.Before(nodes[list[b]].entry.PublishedAt) })
-	}
-	var ordered []discussionEntry
-	visited := map[string]bool{rootKey: true}
-	var walk func(key string, depth int)
-	walk = func(key string, depth int) {
-		for _, index := range children[key] {
-			node := nodes[index]
-			if visited[node.key] {
+	var entries []discussionEntry
+	seen := map[string]bool{rootKey: true}
+	queue := []string{rootKey}
+	for len(queue) > 0 {
+		key := queue[0]
+		queue = queue[1:]
+		for _, i := range children[key] {
+			node := nodes[i]
+			if seen[node.key] {
 				continue
 			}
-			visited[node.key] = true
-			entry := node.entry
-			entry.Depth = min(depth, maxDiscussionIndent)
-			if depth > maxDiscussionIndent {
-				entry.ParentName = names[node.parent]
+			seen[node.key] = true
+			if key != rootKey {
+				parent := parents[key]
+				node.entry.ParentName, node.entry.ParentAnchor = parent.AuthorName, parent.Anchor
+				node.entry.HTML = (inlineReply{url: "#" + parent.Anchor, name: parent.AuthorName, handle: parent.Handle}).render(node.entry.HTML, nil, nil, "")
 			}
-			ordered = append(ordered, entry)
-			walk(node.key, depth+1)
+			entries = append(entries, node.entry)
+			queue = append(queue, node.key)
 		}
 	}
-	walk(rootKey, 1)
-	return ordered
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].PublishedAt.Equal(entries[j].PublishedAt) {
+			return entries[i].Anchor < entries[j].Anchor
+		}
+		return entries[i].PublishedAt.Before(entries[j].PublishedAt)
+	})
+	return entries
 }
 
 // A discussion can switch between inbox comments and fetched posts more

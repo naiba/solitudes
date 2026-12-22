@@ -399,7 +399,7 @@ func TestPostgresFediverseRepliesBecomeCommentsAndFollowTheirOrigin(t *testing.T
 	if err := site.db.Take(&article, "id = ?", site.post.ID).Error; err != nil {
 		t.Errorf("query: %v", err)
 	}
-	if total != 2 || article.CommentNum != 1 {
+	if total != 2 || article.CommentNum != 2 {
 		t.Fatalf("comments %d, article count %d", total, article.CommentNum)
 	}
 

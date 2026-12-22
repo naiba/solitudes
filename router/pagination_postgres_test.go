@@ -3,12 +3,14 @@
 package router
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/blevesearch/bleve/v2"
@@ -138,20 +140,44 @@ func TestPostgresPaginationBoundariesAndPrivacy(t *testing.T) {
 		t.Fatal("search truncated at first candidate batch")
 	}
 	request("/search?w=pagingneedle&page=1001", 400)
-	data = request("/paging-000?thread="+root, 200)
-	thread := data["article"].(*model.Article)
-	if len(thread.Comments) != 1 || len(thread.Comments[0].ChildComments) != 20 {
-		t.Fatal("reply page unbounded")
+	// All 46 roots and replies share a timestamp. The ID tie-breaker must
+	// partition that single stream without repeated parents or missing rows.
+	var ordered []string
+	if err := db.Model(&model.Comment{}).Order("created_at DESC, id DESC").Pluck("id", &ordered).Error; err != nil || len(ordered) != 46 {
+		t.Fatal(len(ordered), err)
 	}
-	data = request("/paging-000?thread="+root+"&replies_page=2", 200)
-	if len(data["article"].(*model.Article).Comments[0].ChildComments) != 3 {
-		t.Fatal("reply last page wrong")
+	for page := 1; page <= 3; page++ {
+		data = request(fmt.Sprintf("/paging-000?comment_page=%d", page), 200)
+		if data["noindex"] != (page > 1) || data["canonical_path"] != "/paging-000" {
+			t.Fatalf("ordinary page %d: noindex=%v canonical=%v", page, data["noindex"], data["canonical_path"])
+		}
+		article := data["article"].(*model.Article)
+		pg := data["comment_page"].(*pagination.Paginator)
+		var got []string
+		for _, c := range article.Comments {
+			if len(c.ChildComments) != 0 || c.ReplyTo != nil && c.ReplyAuthor != reader.Nickname {
+				t.Fatalf("nested comment or missing context: %+v", c)
+			}
+			got = append(got, c.ID)
+		}
+		want := ordered[(page-1)*20 : min(20*page, len(ordered))]
+		if article.CommentNum != 46 || pg.Page != page || pg.TotalRecord != 46 || pg.TotalPage != 3 || !reflect.DeepEqual(got, want) {
+			t.Fatalf("page %d: %v, want %v (metadata %+v)", page, got, want, pg)
+		}
 	}
-	// The reply pages jump within the thread: the thread parameter rides along.
-	if nav := data["comment_navigation"].(pageNavigation); nav.TotalPage != 2 || nav.JumpKey != "replies_page" ||
-		len(nav.JumpKeep) != 1 || nav.JumpKeep[0].Name != "thread" || nav.JumpKeep[0].Value != root || nav.JumpAction != "/paging-000#comments" {
-		t.Fatalf("reply navigation jump: %+v", nav)
+	for _, index := range []int{0, 19, 20, 39, 40, 45} {
+		data = request("/paging-000?thread="+ordered[index]+"&replies_page=2&interactions_page=1", 200)
+		nav := data["comment_navigation"].(pageNavigation)
+		if nav.Page != index/20+1 || nav.TotalPage != 3 || nav.JumpKey != "comment_page" ||
+			len(nav.JumpKeep) != 1 || nav.JumpKeep[0] != (queryField{"interactions_page", "1"}) || nav.JumpAction != "/paging-000#comments" ||
+			strings.Contains(nav.Next+nav.Previous, "thread") || strings.Contains(nav.Next+nav.Previous, "replies_page") ||
+			data["article"].(*model.Article).Comments[index%20].ID != ordered[index] || data["noindex"] != false ||
+			data["canonical_path"] != "/paging-000" || data["focused_comment"] != ordered[index] {
+			t.Fatalf("focused comment at %d: %+v", index, nav)
+		}
 	}
+	request("/paging-000?thread=invalid", 400)
+	request("/paging-000?thread="+root+"&replies_page=0", 400)
 	request("/paging-private?thread="+root, 404)
 	request("/paging-001?thread="+root, 404)
 	var child model.Comment
@@ -163,6 +189,9 @@ func TestPostgresPaginationBoundariesAndPrivacy(t *testing.T) {
 	}
 	request("/paging-000?thread="+root, 404)
 	request("/paging-000?thread="+child.ID, 404)
+	if pg := request("/paging-000?comment_page=3", 200)["comment_page"].(*pagination.Paginator); pg.TotalRecord != 22 || pg.TotalPage != 2 || len(*pg.Records.(*[]*model.Comment)) != 0 {
+		t.Fatalf("hidden branch or incorrect empty window: %+v", pg)
+	}
 	actor = &reader
 	request("/admin/media?page=2", 403)
 	data = request("/account/oidc/clients?page=2", 200)

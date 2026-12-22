@@ -93,6 +93,7 @@ func receiveWebmention(writer http.ResponseWriter, httpRequest *http.Request) er
 	}
 	// Keep a canonical address for backlink verification.
 	target = canonicalWebmentionTarget(target)
+	commentID := commentTargetID(target)
 	if !supportedWebmentionPair(source, target, source) {
 		return writeText(writer, http.StatusBadRequest, "unsupported Webmention address or length")
 	}
@@ -119,13 +120,22 @@ func receiveWebmention(writer http.ResponseWriter, httpRequest *http.Request) er
 		if locked == nil || !locked.Public() || locked.Slug != article.Slug {
 			return newHTTPError(http.StatusBadRequest, "target changed or is no longer public")
 		}
+		if commentID != "" {
+			var count int64
+			if err := publicArticleCommentPages(tx).Where("comments.id=? AND comments.article_id=?", commentID, article.ID).Count(&count).Error; err != nil {
+				return err
+			}
+			if count == 0 {
+				return newHTTPError(http.StatusBadRequest)
+			}
+		}
 		var prior []model.Webmention
-		if err := tx.Select("id,source").Where("article_id=? AND source_digest=? AND remote_actor_id=''", article.ID, model.WebmentionSourceDigest(source, "")).Find(&prior).Error; err != nil {
+		if err := tx.Select("id,source,target").Where("article_id=? AND source_digest=? AND remote_actor_id=''", article.ID, model.WebmentionSourceDigest(source, "")).Find(&prior).Error; err != nil {
 			return err
 		}
 		var existing model.Webmention
 		for _, row := range prior {
-			if !webmention.SameDocument(source, row.Source) {
+			if !webmention.SameDocument(source, row.Source) || commentID != commentTargetID(row.Target) {
 				continue
 			}
 			// A verifier may have completed or removed it during the lookup.
@@ -165,6 +175,9 @@ func receiveWebmention(writer http.ResponseWriter, httpRequest *http.Request) er
 		mention := model.Webmention{ArticleID: article.ID, Source: source, SourceHost: sourceHost, Target: target,
 			Status: model.WebmentionPending, NeedsCheck: true, NextCheckAt: time.Now(), HeldWhileClosed: locked.DisableComment,
 			NotifierIP: requestIP(httpRequest)}
+		if commentID != "" {
+			mention.TargetCommentID = &commentID
+		}
 		// A repeated notification means the source changed: check it again but keep
 		// showing the verified version (and keep a moderator's hiding) meanwhile.
 		// It starts over (see webmentionRecheck).
@@ -200,7 +213,7 @@ func receiveWebmention(writer http.ResponseWriter, httpRequest *http.Request) er
 	return writeText(writer, http.StatusAccepted, "Accepted: the source will be verified shortly.")
 }
 
-// webmentionTargetArticle accepts only the address of a public article,
+// webmentionTargetArticle accepts a public local comment permalink or a public article,
 // its current one or one it had before it was renamed; hidden articles
 // never reveal their existence. Closed comments do not refuse a response
 // (it is held instead, see receiveWebmention). An address with a query is
@@ -216,6 +229,17 @@ func webmentionTargetArticle(target string) (*model.Article, bool, error) {
 	home, err := url.Parse(publicBaseURL())
 	if err != nil || webmention.DocumentHost(u) != webmention.DocumentHost(home) {
 		return nil, false, nil
+	}
+	if id := replyPermalinkID(u); id != "" {
+		var article model.Article
+		err := publicArticleCommentPages(solitudes.System.DB).Select("articles.*").Where("comments.id=?", id).Take(&article).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		return &article, true, nil
 	}
 	slug, err := siteurl.DecodeArticleSlug(strings.TrimPrefix(u.EscapedPath(), "/"))
 	if err != nil || siteurl.IsSystemPath(u.EscapedPath()) {
@@ -236,6 +260,16 @@ func webmentionTargetArticle(target string) (*model.Article, bool, error) {
 	}
 	if !article.Public() {
 		return nil, false, nil
+	}
+	if strings.HasPrefix(u.Fragment, "comment-") {
+		id := commentFragmentID(u)
+		if id == "" {
+			return nil, false, nil
+		}
+		var count int64
+		if err := publicArticleCommentPages(solitudes.System.DB).Where("comments.id=? AND comments.article_id=?", id, article.ID).Count(&count).Error; err != nil || count == 0 {
+			return nil, false, err
+		}
 	}
 	return &article, true, nil
 }
@@ -270,7 +304,11 @@ func canonicalWebmentionTarget(target string) string {
 	if err != nil {
 		return target
 	}
-	return publicBaseURL() + u.EscapedPath()
+	address := publicBaseURL() + u.EscapedPath()
+	if id := commentFragmentID(u); id != "" {
+		address += "#comment-" + id
+	}
+	return address
 }
 
 // webmentionTargetAliases are the other addresses of a stored target: the
@@ -411,6 +449,12 @@ func verifyWebmention(client *http.Client, mention *model.Webmention) error {
 	// verified responses.
 	target, accepted, err := webmentionTargetArticle(mention.Target)
 	if err == nil && (!accepted || target.ID != mention.ArticleID) {
+		// A comment permalink cannot be reassigned. An article backlink
+		// is not a substitute for a missing or hidden comment.
+		if mention.TargetCommentID != nil {
+			// Stop a lost target occupying a permanent verification slot.
+			return solitudes.System.DB.Model(mention).Where("updated_at=?", mention.UpdatedAt).Update("needs_check", false).Error
+		}
 		// A reused address is no longer evidence for this article. Verify
 		// against its current URL, or leave the work paused while private.
 		var original *model.Article
@@ -455,11 +499,17 @@ func verifyWebmention(client *http.Client, mention *model.Webmention) error {
 		}
 		changed := false
 		err := db.Transaction(func(tx *gorm.DB) error {
+			if _, err := readPreparedArticle(tx, mention.ArticleID, true); err != nil {
+				return err
+			}
 			result := write(tx.Where("updated_at = ?", readAt))
 			if result.Error != nil || result.RowsAffected == 0 {
 				return result.Error
 			}
 			changed = true
+			if err := recountArticleComments(tx, mention.ArticleID); err != nil {
+				return err
+			}
 			return syncWebmentionReplies(tx, "comments.webmention_id=?", mention.ID, reply)
 		})
 		return changed, err
@@ -580,7 +630,11 @@ func webmentionIsSpam(mention *model.Webmention, found *webmention.Mention) (spa
 // A notification can arrive out of order. Resolve the current name and
 // redirects together, excluding paths taken by another article.
 func backlinkTargets(mention *model.Webmention) ([]string, error) {
-	if mention.ArticleID == "" {
+	u, err := url.Parse(mention.Target)
+	if err != nil {
+		return nil, err
+	}
+	if mention.ArticleID == "" || replyPermalinkID(u) != "" {
 		return append([]string{mention.Target}, webmentionTargetAliases(mention.Target)...), nil
 	}
 	db := solitudes.System.DB
@@ -616,6 +670,9 @@ func backlinkTargets(mention *model.Webmention) ([]string, error) {
 	var targets []string
 	for _, path := range names {
 		target := publicBaseURL() + path
+		if id := commentFragmentID(u); id != "" {
+			target += "#comment-" + id
+		}
 		targets = append(targets, target)
 		targets = append(targets, webmentionTargetAliases(target)...)
 	}
@@ -721,11 +778,17 @@ func articleLinkKey(address string) string {
 	if err != nil || u.User != nil || u.ForceQuery || u.RawQuery != "" {
 		return ""
 	}
+	if replyPermalinkID(u) != "" {
+		return webmention.DocumentKey(u)
+	}
 	slug, err := siteurl.DecodeArticleSlug(strings.TrimPrefix(u.EscapedPath(), "/"))
 	if err != nil {
 		return ""
 	}
 	u.RawPath = siteurl.ArticlePath(slug)
+	if id := commentFragmentID(u); id != "" {
+		return webmention.DocumentKey(u) + "#comment-" + id
+	}
 	return webmention.DocumentKey(u)
 }
 func sameArticleLink(address, target string) bool {
@@ -852,7 +915,7 @@ func (m articleWebmentions) Count() int {
 
 // Keep every signed activity for Undo, but count one like and one repost per
 // federated actor. Webmentions without a verified actor keep their own IDs.
-const visibleArticleReaction = `status='verified' AND NOT is_spam AND NOT held_while_closed AND
+const visibleArticleReaction = visibleWebmentionTarget + ` AND status='verified' AND NOT is_spam AND NOT held_while_closed AND
  (type NOT IN ('like','repost') OR coalesce(remote_actor_id,'')='' OR NOT EXISTS (
  SELECT 1 FROM webmentions earlier WHERE earlier.article_id=webmentions.article_id
  AND earlier.remote_actor_id=webmentions.remote_actor_id AND earlier.type=webmentions.type
@@ -865,13 +928,13 @@ func loadArticleWebmentions(db *gorm.DB, articleID string) (articleWebmentions, 
 		Total int
 	}
 	var grouped articleWebmentions
-	// Bound each group independently so old reactions cannot displace new
-	// replies. Count all visible rows before selecting the newest window.
+	// Replies are already in the discussion. Bound each remaining group
+	// independently, counting all rows before selecting its newest window.
 	err := db.Raw(`SELECT * FROM (
  SELECT w.*, count(*) OVER (PARTITION BY category) AS total,
  row_number() OVER (PARTITION BY category ORDER BY coalesce(published_at,created_at) DESC,id DESC) AS position
  FROM (SELECT *, CASE WHEN type IN ('like','repost','bookmark') THEN type ELSE 'responses' END AS category
- FROM webmentions WHERE article_id=? AND `+visibleArticleReaction+`) w
+ FROM webmentions WHERE article_id=? AND type<>'reply' AND `+visibleArticleReaction+`) w
  ) ranked WHERE position<=500 ORDER BY position DESC`, articleID).Scan(&rows).Error
 	if err != nil {
 		return grouped, err

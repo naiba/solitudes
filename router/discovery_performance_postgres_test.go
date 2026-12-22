@@ -96,10 +96,10 @@ func BenchmarkPostgresDiscovery(b *testing.B) {
 	}{
 		{"Publication", "/search/?w=river", "<mark>river</mark>", 10},
 		{"PublicationPageFive", "/search/?w=river&page=5", "<mark>river</mark>", 10},
-		{"CommentCommon", "/search/?type=comment&w=walking", "?thread=", 10},
+		{"CommentCommon", "/search/?type=comment&w=walking", "#comment-", 10},
 		{"CommentRare", "/search/?type=comment&w=waterlily", "<mark>waterlily</mark>", 1},
 		{"Missing", "/search/?w=moonbeam", "search-no-result", 1},
-		{"ShortChinese", "/search/?type=comment&w=河边", "?thread=", 10},
+		{"ShortChinese", "/search/?type=comment&w=河边", "#comment-", 10},
 		{"MissingShortChinese", "/search/?type=comment&w=松鼠", "search-no-result", 1},
 		{"Readers", "/readers/", "circle-feed-item", 12},
 	} {

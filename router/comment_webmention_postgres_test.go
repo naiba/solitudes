@@ -5,6 +5,8 @@ package router
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/webmention"
 )
 
 func TestPostgresPublicCommentsRefreshArticleWebmentions(t *testing.T) {
@@ -148,7 +151,7 @@ func TestPostgresDirectWebmentionReply(t *testing.T) {
 		}
 		return html
 	}
-	if got := doc(articlePathOf(&s.post), "reader-session", 200).Find("#webmentions [data-webmention-id]").AttrOr("data-webmention-id", ""); got != w.ID {
+	if got := doc(articlePathOf(&s.post), "reader-session", 200).Find("#comment-list [data-webmention-id]").AttrOr("data-webmention-id", ""); got != w.ID {
 		t.Errorf("no targeted reply button: %q", got)
 	}
 	if code, _ := reply(uuid.NewString()); code != 404 {
@@ -205,13 +208,17 @@ func TestPostgresDirectWebmentionReply(t *testing.T) {
 		if err := s.db.Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].Target != w.Source || rows[0].Source != publicBaseURL()+path || derefOrEmpty(rows[0].CommentID) != cm.ID || rows[0].Status != "pending" {
 			t.Fatalf("reply notification %+v %v", rows, err)
 		}
-		answer := doc(articlePathOf(&s.post), "author-session", 200).Find("#comment-" + cm.ID + " .comment-reply-context a")
-		if visible != (answer.AttrOr("href", "") == path) {
-			t.Fatalf("article reply context: visible=%v, got %q", visible, answer.Text())
+		entry := doc(articlePathOf(&s.post), "author-session", 200).Find("#comment-" + cm.ID)
+		if got := entry.Find("[data-testid=comment-permalink]").AttrOr("href", ""); entry.Length() != 0 && got != articlePathOf(&s.post)+"#comment-"+cm.ID {
+			t.Fatalf("public human link: %q", got)
+		}
+		parentLink := entry.Find("[data-testid=comment-parent-link]")
+		if visible != (parentLink.AttrOr("href", "") == articlePathOf(&s.post)+"#comment-"+w.ID) || visible && parentLink.Text() != "@Robin" || !visible && strings.Contains(entry.Text(), "Robin") {
+			t.Fatalf("parent visibility %v: %s", visible, entry.Text())
 		}
 		if visible {
 			html := doc(path, "", 200)
-			if html.Find(".h-entry a.u-in-reply-to").AttrOr("href", "") != w.Source || html.Find(".e-content a").AttrOr("href", "") != externalLink("https://extra.example/test") || !strings.Contains(html.Find(".e-content").Text(), "My answer") {
+			if html.Find(".h-entry a.u-in-reply-to").AttrOr("href", "") != w.Source || html.Find(".h-entry .e-content a:not(.mention)").AttrOr("href", "") != externalLink("https://extra.example/test") || !strings.Contains(html.Find(".e-content").Text(), "My answer") {
 				t.Fatal("unverifiable source or arbitrary direct link")
 			}
 		} else {
@@ -336,5 +343,224 @@ func TestPostgresWebmentionReplyWithdrawalOnDeletion(t *testing.T) {
 		if code, _, _ := s.page(t, http.MethodGet, "/replies/"+id, "author-session", nil); code != 404 {
 			t.Fatalf("%s deleted: %d", remove, code)
 		}
+	}
+}
+
+func TestPostgresWebmentionCommentPermalink(t *testing.T) {
+	s, _ := notificationSite(t)
+	endpoint := newTestRouter()
+	endpoint.Post(webmentionPath, receiveWebmention)
+	root := model.Comment{AccountID: &s.author.ID, ArticleID: &s.post.ID, Content: "Original reply"}
+	if err := s.db.Create(&root).Error; err != nil {
+		t.Fatal(err)
+	}
+	answer := model.Comment{AccountID: &s.reader.ID, ArticleID: &s.post.ID, ReplyTo: &root.ID, Content: "A **public** response", Markdown: true}
+	if err := s.db.Create(&answer).Error; err != nil {
+		t.Fatal(err)
+	}
+	path := "/replies/" + answer.ID
+	target := publicBaseURL() + path
+	code, body, _ := s.page(t, "GET", path, "", nil)
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(body))
+	if code != 200 || err != nil || doc.Find(".h-entry .e-content strong").Text() != "public" || doc.Find(".u-in-reply-to").AttrOr("href", "") != publicBaseURL()+"/replies/"+root.ID || doc.Find(`link[rel="webmention"]`).AttrOr("href", "") != webmentionEndpointURL() {
+		t.Fatalf("permalink %d: %v %.500s", code, err, body)
+	}
+	if article, parent, err := localObjectFor(target); err != nil || parent == nil || parent.ID != answer.ID || article == nil || article.ID != s.post.ID {
+		t.Fatalf("ActivityPub address: %+v %+v %v", article, parent, err)
+	}
+	source := &webmentionSource{pages: map[string]string{}, status: map[string]int{}}
+	server := httptest.NewServer(source)
+	defer server.Close()
+	for _, invalid := range []string{target + "?thread=" + answer.ID, publicBaseURL() + "/replies/" + uuid.NewString(), target + "/other", "https://foreign.example" + path} {
+		if status, _ := postWebmention(t, endpoint, server.URL+"/response", invalid); status != 400 {
+			t.Errorf("accepted invalid target %s (%d)", invalid, status)
+		}
+	}
+	for _, link := range []string{publicBaseURL() + articlePathOf(&s.post), target} {
+		source.pages["/response"] = `<div class="h-entry"><a class="u-in-reply-to" href="` + link + `">reply</a><p class="e-content">Blog answer</p></div>`
+		if status, body := postWebmention(t, endpoint, server.URL+"/response", target); status != 202 {
+			t.Fatalf("queue %d: %s", status, body)
+		}
+		verifyDueWebmentions(server.Client())
+		var mentions []model.Webmention
+		if err := s.db.Where("article_id=?", s.post.ID).Find(&mentions).Error; err != nil {
+			t.Fatal(err)
+		}
+		if link != target {
+			if len(mentions) != 0 {
+				t.Fatalf("article backlink verified a reply to a comment: %+v", mentions)
+			}
+		} else if len(mentions) != 1 || mentions[0].Target != target || derefOrEmpty(mentions[0].TargetCommentID) != answer.ID || mentions[0].Type != "reply" || mentions[0].Status != "verified" {
+			t.Fatalf("reply not bound to its comment: %+v", mentions)
+		}
+	}
+	var notice model.NotificationDelivery
+	if err := s.db.Take(&notice, "recipient=? AND origin='reaction'", s.reader.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if link, err := notificationPath(s.db, &s.reader, &notice); err != nil || !strings.HasSuffix(link, "#comment-"+notice.EventID) {
+		t.Fatalf("recipient link %q %v", link, err)
+	}
+	if err := s.db.Model(&root).Update("is_spam", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	if link, err := notificationPath(s.db, &s.reader, &notice); err != nil || link != "" {
+		t.Fatalf("hidden Webmention leaked: %q %v", link, err)
+	}
+	if code, _, _ := s.page(t, "GET", path, "author-session", nil); code != 404 {
+		t.Errorf("hidden reply leaked through permalink: %d", code)
+	}
+	if status, _ := postWebmention(t, endpoint, server.URL+"/again", target); status != 400 {
+		t.Errorf("hidden reply accepted: %d", status)
+	}
+}
+
+func TestPostgresCommentProtocolIdentity(t *testing.T) {
+	s, _ := notificationSite(t)
+	remote := newFollowableServer(t)
+	note := remote.note("bob", "blog-answer", "Signed answer", true)
+	note["inReplyTo"] = articleObjectIDOf(&s.post)
+	blog := model.Webmention{ArticleID: s.post.ID, Source: note["url"].(string), Target: publicBaseURL() + articlePathOf(&s.post), Type: "reply", Status: "verified", AuthorName: "Blog author", Content: "Blog copy", NextCheckAt: time.Now()}
+	if err := s.db.Create(&blog).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := recountArticleComments(s.db, s.post.ID); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		var post model.Article
+		if err := s.db.Take(&post, "id=?", s.post.ID).Error; err != nil || int(post.CommentNum) != want {
+			t.Fatalf("stored total: %d, want %d (%v)", post.CommentNum, want, err)
+		}
+		pg, err := discussionPage(s.db, &post, 1, 20, nil)
+		if err != nil || pg.TotalRecord != want || len(post.Comments) != want {
+			t.Fatalf("discussion: %+v, want %d (%v)", pg, want, err)
+		}
+		notices, err := readerNotifications(s.db, &s.author)
+		if err != nil || len(notices) != want {
+			t.Fatalf("notices: %+v, want %d (%v)", notices, want, err)
+		}
+	}
+	check(1)
+	s.inbox(t, remote, "bob", map[string]any{"actor": remote.actor("bob"), "id": remote.actor("bob") + "/create-blog-answer", "type": "Create", "object": note})
+	check(1)
+	var signed model.Comment
+	if err := s.db.Take(&signed, "remote_id=?", note["id"]).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := discussionPage(s.db, &s.post, 1, 20, &signed.ID); err != nil || len(s.post.Comments) != 1 || s.post.Comments[0].Content != "Signed answer" {
+		t.Fatalf("original was not preferred: %+v %v", s.post.Comments, err)
+	}
+	// A non-authoritative page URL or a display name must not merge identities.
+	blog.ID, blog.Source, blog.URL = "", "https://elsewhere.example/another", note["url"].(string)
+	if err := s.db.Create(&blog).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := recountArticleComments(s.db, s.post.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(2)
+	if changed, err := setCommentSpam(signed, true, "", nil); err != nil || !changed {
+		t.Fatalf("hold: %t %v", changed, err)
+	}
+	check(1)
+}
+
+func TestPostgresCommentVerificationOnArticle(t *testing.T) {
+	for _, theme := range []string{"cactus", "folio", "indie"} {
+		t.Run(theme, func(t *testing.T) {
+			s := newFollowingTestSite(t, theme)
+			s.pages.Get("/{slug}", article)
+			posted := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+			source := "https://journal.example/notes/reply?bird=small&color=blue"
+			blog := model.Webmention{ArticleID: s.post.ID, Source: source, Target: publicBaseURL() + articlePathOf(&s.post), URL: "https://untrusted.example/alias", AuthorName: "林间博客", Status: "verified", Type: "reply", Content: "A blog response", NextCheckAt: posted, CreatedAt: posted.Add(-time.Hour)}
+			if err := s.db.Create(&blog).Error; err != nil {
+				t.Fatal(err)
+			}
+			comment := model.Comment{ArticleID: &s.post.ID, AccountID: &s.reader.ID, WebmentionID: &blog.ID, Markdown: true, Content: "One **particular** answer", CreatedAt: posted, Version: 1}
+			if err := s.db.Create(&comment).Error; err != nil {
+				t.Fatal(err)
+			}
+			for i := range 21 {
+				if err := s.db.Create(&model.Comment{ArticleID: &s.post.ID, AccountID: &s.author.ID, Content: "Another reply", CreatedAt: posted.Add(time.Minute * time.Duration(i+1)), Version: 1}).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := "/replies/" + comment.ID
+			original, _ := url.Parse(publicBaseURL() + path)
+			for _, slug := range []string{s.post.Slug, "renamed-article"} {
+				if err := s.db.Model(&s.post).Updates(map[string]any{"slug": slug, "content": "Original article text\n\n```access:private\nHidden paragraph\n```"}).Error; err != nil {
+					t.Fatal(err)
+				}
+				code, body, location := s.page(t, "GET", path+"?thread="+blog.ID+"&comment_page=1", "", nil)
+				doc, err := goquery.NewDocumentFromReader(strings.NewReader(body))
+				if code != 200 || location != "" || err != nil {
+					t.Fatalf("GET site verification: %d %s %v", code, location, err)
+				}
+				canonical := doc.Find("link[rel=canonical]").AttrOr("href", "")
+				if canonical != publicBaseURL()+"/"+slug || strings.Contains(doc.Find(`meta[name="robots"]`).AttrOr("content", ""), "noindex") || !strings.Contains(doc.Find("#article-body").Text(), "Original article text") || strings.Contains(body, "Hidden paragraph") {
+					t.Fatalf("canonical=%s or content visibility incorrect for %s", canonical, slug)
+				}
+				if doc.Find(".h-entry").Length() != 1 || doc.Find(".h-entry").AttrOr("id", "") != "comment-"+comment.ID || doc.Find(".h-entry .e-content strong").Text() != "particular" || doc.Find("#comment-list").AttrOr("data-comment-focus", "") != comment.ID || doc.Find("[data-testid=comment-entry]").Length() != 3 {
+					t.Fatalf("wrong comment page or h-entry: %d entries, %s", doc.Find("[data-testid=comment-entry]").Length(), doc.Find(".h-entry").Text())
+				}
+				response := webmention.Inspect([]byte(body), original, source)
+				if response == nil || response.Type != webmention.TypeReply || response.URL != original.String() || response.AuthorName != s.reader.Nickname || response.Published == nil || !response.Published.Equal(posted) || !strings.Contains(response.Content, "One particular answer") || strings.Contains(response.Content, "Original article") || strings.Contains(response.Content, "Another reply") {
+					t.Fatalf("microformats parser picked the wrong entry: %+v", response)
+				}
+				if got := webmention.Inspect([]byte(body), original, blog.URL); got != nil {
+					t.Fatalf("unverified claimed URL exposed as a backlink: %+v", got)
+				}
+				if code, body, _ := s.page(t, "GET", "/"+slug, "", nil); code != 200 || !strings.Contains(body, "h-entry") || strings.Contains(body, "One particular answer") {
+					t.Fatalf("regular first page no longer independent: %d", code)
+				}
+			}
+		})
+	}
+}
+
+func TestPostgresArticleCommentFragmentBacklink(t *testing.T) {
+	s := newFollowingTestSite(t, "cactus")
+	endpoint := newTestRouter()
+	endpoint.Post(webmentionPath, receiveWebmention)
+	cm := model.Comment{ArticleID: &s.post.ID, AccountID: &s.reader.ID, Content: "Local comment"}
+	if err := s.db.Create(&cm).Error; err != nil {
+		t.Fatal(err)
+	}
+	another := createWebmentionArticle(t, s.db, "elsewhere", model.VisibilityPublic, false)
+	address := publicBaseURL() + articlePathOf(&s.post)
+	anchor := "#comment-" + cm.ID
+	source := &webmentionSource{pages: map[string]string{}, status: map[string]int{}}
+	server := httptest.NewServer(source)
+	defer server.Close()
+	for _, target := range []string{address + "#comment-invalid", address + "#comment-" + uuid.NewString(), publicBaseURL() + articlePathOf(&another) + anchor, publicBaseURL() + "/replies/" + cm.ID + anchor} {
+		if status, _ := postWebmention(t, endpoint, server.URL+"/entry", target); status != 400 {
+			t.Fatalf("unverified target %q: %d", target, status)
+		}
+	}
+	for _, link := range []string{address, address + "#comment-" + uuid.NewString(), address + anchor} {
+		source.pages["/entry"] = `<article class="h-entry"><a class="u-in-reply-to" href="` + link + `">Original</a><p class="e-content">Reply from the blog</p></article>`
+		if code, body := postWebmention(t, endpoint, server.URL+"/entry", address+anchor); code != 202 {
+			t.Fatalf("POST: %d %s", code, body)
+		}
+		verifyDueWebmentions(server.Client())
+		var verified []model.Webmention
+		if err := s.db.Where("status='verified'").Find(&verified).Error; err != nil {
+			t.Fatal(err)
+		}
+		if link != address+anchor {
+			if len(verified) != 0 {
+				t.Fatalf("wrong fragment verified: %+v", verified)
+			}
+		} else if len(verified) != 1 || derefOrEmpty(verified[0].TargetCommentID) != cm.ID || verified[0].Target != link || verified[0].Type != "reply" {
+			t.Fatalf("wrong target: %+v", verified)
+		}
+	}
+	if err := s.db.Model(&cm).Update("is_spam", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := postWebmention(t, endpoint, server.URL+"/new", address+anchor); code != 400 {
+		t.Fatal("hidden target still accepts backlinks")
 	}
 }

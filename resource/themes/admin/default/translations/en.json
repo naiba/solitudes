@@ -1040,6 +1040,7 @@
     {"locale": "en", "key": "private_from_post", "trans": "From the discussion of a followed post"},
     {"locale": "en", "key": "private_compose_title", "trans": "Write a private message"},
     {"locale": "en", "key": "private_recipients", "trans": "To"},
+    {"locale": "en", "key": "publication_mentions", "trans": "Mention a fediverse account"},
     {"locale": "en", "key": "private_recipient_remove", "trans": "Remove"},
     {"locale": "en", "key": "private_failed_recipient", "trans": "Could not send to {0}; nothing was sent to the others either."},
     {"locale": "en", "key": "private_mode", "trans": "For several people"},
@@ -1101,7 +1102,6 @@
     {"locale": "en", "key": "following_error_rate_limit", "trans": "Too many actions. Try again later."},
     {"locale": "en", "key": "following_error_not_sent", "trans": "It could not be sent this time, and nothing was changed. Try again in a moment."},
     {"locale": "en", "key": "following_error_unavailable", "trans": "The site cannot be reached right now. Try again later."},
-    {"locale": "en", "key": "reply_answering", "trans": "Replying to {0}"},
     {"locale": "en", "key": "my_following", "trans": "Following"},
     {"locale": "en", "key": "my_articles", "trans": "My articles"},
     {"locale": "en", "key": "personal_workspace", "trans": "Personal workspace"}

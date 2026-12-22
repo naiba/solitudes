@@ -48,7 +48,7 @@
 {{/* Responses belong to the page, inside its frame. */}}
 {{template "site/discussion" .}}
 </main>
-    <script defer src="/static/site/shared/comment-reply.js?v=inline"></script>
+    <script defer src="/static/site/shared/comment-reply.js?v=inline-mentions"></script>
 
 <script>
   window.onload = function () {
@@ -100,8 +100,8 @@
                             return;
                         }
                         window.location.href = result.id
-                            ? location.pathname + '?thread=' + encodeURIComponent(result.id) + '#comment-' + encodeURIComponent(result.id)
-                            : location.pathname + '?comment_page=1#comments';
+                            ? '/'+encodeURIComponent(data.slug) + '?thread=' + encodeURIComponent(result.id) + '#comment-' + encodeURIComponent(result.id)
+                            : '/'+encodeURIComponent(data.slug) + '?comment_page=1#comments';
                     });
           }
           resp.text().then(str => {

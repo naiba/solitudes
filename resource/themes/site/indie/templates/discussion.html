@@ -10,21 +10,29 @@
     {{if not .Data.article.DisableComment}}
     <div id="reply" data-testid="comment-form">
 {{/* Encode the inner path first; html/template escapes the complete return_to query value once. */}}
-{{if .Account}}<p class="comment-identity">{{.Tr.T "comment_as"}} <a href="{{profilePath .Account}}">{{.Account.Nickname}}</a></p>{{else}}<div class="comment-identity comment-guest-prompt"><p>{{.Tr.T "sign_in_to_comment_hint"}}</p><div class="comment-auth-actions"><a class="comment-auth-login" href="/login?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-sign-in">{{.Tr.T "sign_in"}}</a><a class="comment-auth-register" href="/register?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-register">{{.Tr.T "create_account"}}</a></div></div>{{end}}
+{{if .Account}}<p class="comment-identity">{{.Tr.T "comment_as"}} <a href="{{profilePath .Account}}">{{.Account.Nickname}}</a><span class="comment-reply-target" id="comment_reply_target" hidden>
+            <span id="comment_reply_target_text" aria-live="polite"></span>
+            <button type="button" class="comment-reply-cancel">{{.Tr.T "comment_cancel_reply"}}</button>
+        </span></p>{{else}}<div class="comment-identity comment-guest-prompt"><p>{{.Tr.T "sign_in_to_comment_hint"}}</p><div class="comment-auth-actions"><a class="comment-auth-login" href="/login?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-sign-in">{{.Tr.T "sign_in"}}</a><a class="comment-auth-register" href="/register?return_to={{printf "/%s#reply" (pathEscape .Data.article.Slug)}}" data-testid="comment-register">{{.Tr.T "create_account"}}</a></div></div>{{end}}
         {{/* Guest commenting was removed: only signed-in accounts see the form. */}}
         {{if .Account}}
         <label for="id_content" class="sr-only">{{.Tr.T "comment_content"}}</label>
         {{/* How replies are notified stays readable while typing; as the
              field's placeholder it vanished with the first keystroke. */}}
         <p class="comment-form-hint" id="comment-reply-hint">{{if and .Data.likes .Data.likes.Muted}}{{.Tr.T "comment_notifications_muted"}}{{else}}{{.Tr.T "comment_reply_notification_hint"}}{{end}}{{if .Data.reader_reply}} {{.Tr.T "reader_reply_notice"}}{{end}}</p>
-        <div class="comment-reply-target" id="comment_reply_target" hidden>
-            <span id="comment_reply_target_text" aria-live="polite"></span>
-            <button type="button" class="comment-reply-cancel">{{.Tr.T "cancel"}}</button>
-        </div>
         <div class="comment-editor">
             {{template "site/comment_markdown_tools" .}}
             <textarea cols="40" rows="6" id="id_content" data-testid="comment-content" aria-describedby="comment_reply_target_text comment-reply-hint"
                 placeholder='{{.Tr.T "comment_placeholder"}}'></textarea>
+            <div class="comment-mentions" data-testid="comment-mentions" hidden
+                data-author="{{.Tr.T "comment_mention_author"}}" data-participant="{{.Tr.T "comment_mention_participant"}}" data-following="{{.Tr.T "comment_mention_following"}}"
+                data-empty="{{.Tr.T "comment_mention_empty"}}" data-disabled="{{.Tr.T "comment_mention_disabled"}}" data-resolving="{{.Tr.T "comment_mention_resolving"}}" data-failed="{{.Tr.T "comment_mention_failed"}}">
+                <div id="comment-mention-list" data-testid="comment-mention-list" role="listbox" aria-label="{{.Tr.T "comment_mention_list"}}"></div>
+                <div role="status" data-testid="comment-mention-status"></div>
+                <button type="button" data-testid="comment-mention-resolve" hidden>{{.Tr.T "comment_mention_resolve"}}</button>
+            </div>
+            <link rel="stylesheet" href="/static/site/shared/comment-mentions.css?v=compact">
+            <script type="module" src="/static/site/shared/comment-mentions.js"></script>
         </div>
         {{template "site/comment_preview" .}}
         <input type="hidden" maxlength="64" id="id_nickname">
@@ -35,9 +43,12 @@
         {{end}}
     </div>
     {{end}}
-    <div id="comment-list">
-        {{template "site/comment_navigation" .}}
-        {{template "site/comments_entry" (dict "viewer" (and .Data.current_public_article .Account) "comments" .Data.article.Comments "tr" .Tr "Conf" $.Conf "thread" .Data.thread "closed" .Data.article.DisableComment)}}
+    <div id="comment-list" data-article-path="/{{pathEscape .Data.article.Slug}}" data-comment-focus="{{.Data.focused_comment}}">
+        <div class="comment-location" data-testid="comment-location" hidden>
+            <span><strong>{{.Data.article.Title}}</strong> · {{.Tr.T "comments"}}{{if .Data.comment_page}} · {{.Tr.T "page_number" (printf "%d" .Data.comment_page.Page)}}{{end}}</span>
+            <a href="/{{pathEscape .Data.article.Slug}}" data-testid="comment-back-to-article">↑ {{.Tr.T "comment_back_to_article"}}</a>
+        </div>
+        {{template "site/comments_entry" (dict "viewer" (and .Data.current_public_article .Account) "comments" .Data.article.Comments "tr" .Tr "Conf" $.Conf "webmention_form" .Data.webmention_form "closed" .Data.article.DisableComment)}}
         {{if .Data.article.DisableComment}}<p class="comments-closed" data-testid="comments-closed">{{with .Data.article.CommentsClosedDate}}{{if not .IsZero}}{{$.Tr.T "comments_closed_on" (tf . ($.Tr.T "date_format"))}}{{else}}{{$.Tr.T "comments_closed"}}{{end}}{{end}}</p>{{end}}
         {{template "site/pagination" (dict "nav" .Data.comment_navigation "tr" .Tr)}}
     </div>

@@ -439,16 +439,26 @@ func TestPostgresArticlePagesAdvertiseAndShowWebmentions(t *testing.T) {
 			if !strings.Contains(hint, "本文链接") || !strings.Contains(hint, "那篇文章的网址") || form.Find("input[name=source][type=url]").Length() != 1 || form.Find("input[name=target]").AttrOr("value", "") != "https://example.test/open-post" || form.Find("button").Text() != "提交网址" {
 				t.Errorf("expected a link-back instruction and the external post address, got %q", hint)
 			}
-			text := section.Text()
+			discussion := document.Find("#comment-list")
+			if discussion.Find("[data-testid=comment-entry].webmention.h-cite.p-comment").Length() != 1 || document.Find("[data-testid=article-comment-count]").Text() != "1" || !strings.Contains(section.Text(), "Pictured Mentioner") || strings.Contains(discussion.Text(), "Pictured Mentioner") {
+				t.Errorf("%s: replies and mentions are not separated", theme)
+			}
 			for _, want := range []string{"Shown Replier", "A visible reply"} {
-				if !strings.Contains(text, want) {
-					t.Errorf("%s: missing %q", theme, want)
+				if !strings.Contains(discussion.Text(), want) || strings.Contains(section.Text(), want) {
+					t.Errorf("%s: missing or duplicated %q", theme, want)
 				}
+			}
+			blog := discussion.Find(".webmention")
+			if blog.Find(".comment-role").Text() != "来自博客" || blog.Find(".p-content[data-testid=comment-plain]").Text() != "A visible reply" || blog.Find(".comment-actions .comment-reply-btn.webmention-reply").Length() != 1 || blog.Find("form, [data-comment-id], [data-report-kind], [data-testid=comment-permalink]").Length() != 0 || strings.Contains(blog.Text(), "·v0") {
+				t.Fatalf("%s: invalid blog metadata, body or actions: %q", theme, blog.Text())
+			}
+			if blog.Find("[data-testid=webmention-author]").AttrOr("href", "") != externalLink("https://a.example/") || blog.Find("[data-testid=webmention-permalink]").AttrOr("href", "") != externalLink("https://a.example/1") || blog.Find("time.dt-published").Length() != 1 {
+				t.Fatalf("%s: missing blog author or original post", theme)
 			}
 			// An external author URL must not become a third-party avatar seed.
 			// Only the author's real photo carries u-photo.
 			avatars := map[string]*goquery.Selection{}
-			section.Find(`[data-testid="webmention"]`).Each(func(_ int, item *goquery.Selection) {
+			document.Find(`#webmentions [data-testid="webmention"], #comment-list .webmention`).Each(func(_ int, item *goquery.Selection) {
 				avatars[item.Find(".p-name").First().Text()] = item.Find(`[data-testid="webmention-avatar"]`)
 			})
 			if photo := avatars["Pictured Mentioner"]; photo == nil || photo.Length() != 1 || photo.AttrOr("src", "") != proxiedImageURL("https://a.example/me.png") || !photo.HasClass("u-photo") {
@@ -468,7 +478,7 @@ func TestPostgresArticlePagesAdvertiseAndShowWebmentions(t *testing.T) {
 				}
 			}
 			// Responses link out through the redirect page like any other outbound link.
-			section.Find("a[href]").Each(func(_ int, link *goquery.Selection) {
+			document.Find("#webmentions a[href], #comment-list .webmention a[href]").Each(func(_ int, link *goquery.Selection) {
 				if href, _ := link.Attr("href"); strings.HasPrefix(href, "http") {
 					t.Errorf("%s: direct outbound link %q", theme, href)
 				}
@@ -575,10 +585,16 @@ func TestPostgresWebmentionReusedAddressLifecycle(t *testing.T) {
 			row.IsSpam != hidden || row.NeedsCheck != pending || row.Attempts != 0 || row.LocalFailureSince != nil {
 			t.Fatalf("want id=%q text=%q hidden=%v pending=%v, got %+v", id, text, hidden, pending, row)
 		}
-		shown, err := loadArticleWebmentions(db, articleID)
-		if err != nil || (hidden && shown.Count() != 0) ||
-			(!hidden && (shown.Count() != 1 || len(shown.Responses) != 1 || shown.Responses[0].ID != row.ID || shown.Responses[0].Content != text)) {
-			t.Fatalf("article %s responses %+v: %v", articleID, shown, err)
+		var article model.Article
+		if err := db.Take(&article, "id=?", articleID).Error; err != nil {
+			t.Fatal(err)
+		}
+		stored := article.CommentNum
+		_, err := discussionPage(db, &article, 1, 20, nil)
+		shown := article.Comments
+		if err != nil || stored != uint(len(shown)) || (hidden && len(shown) != 0) ||
+			(!hidden && (len(shown) != 1 || shown[0].WebmentionReply == nil || shown[0].ID != row.ID || shown[0].Content != text)) {
+			t.Fatalf("article %s count %d responses %+v: %v", articleID, stored, shown, err)
 		}
 		return row.ID
 	}
@@ -619,6 +635,12 @@ func TestPostgresWebmentionReusedAddressLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(original.ID, id, "restored", false, false)
+	if err := deleteWebmentionByID(id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Take(&original, "id=?", original.ID).Error; err != nil || original.CommentNum != 0 {
+		t.Fatalf("deleted Webmention still counted: %d %v", original.CommentNum, err)
+	}
 }
 
 func TestPostgresArticleBacklinkIdentity(t *testing.T) {
@@ -751,13 +773,13 @@ func TestPostgresIndependentWebmentionWindows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Count() != 503 || got.LikeCount != 501 || got.ResponseCount != 1 || got.BookmarkCount != 1 {
+	if got.Count() != 502 || got.LikeCount != 501 || got.ResponseCount != 0 || got.BookmarkCount != 1 {
 		t.Errorf("total %d likes %d replies %d bookmarks %d", got.Count(), got.LikeCount, got.ResponseCount, got.BookmarkCount)
 	}
 	if len(got.Likes) != 500 || got.Likes[0].ID != rows[1].ID || got.Likes[499].ID != rows[500].ID {
 		t.Errorf("expected the 500 most recent likes, got %d likes", len(got.Likes))
 	}
-	if len(got.Responses) != 1 || got.Responses[0].ID != rows[501].ID || len(got.Bookmarks) != 1 || got.Bookmarks[0].ID != rows[505].ID {
+	if len(got.Responses) != 0 || len(got.Bookmarks) != 1 || got.Bookmarks[0].ID != rows[505].ID {
 		t.Errorf("unexpected visible replies or bookmarks: %v %v", got.Responses, got.Bookmarks)
 	}
 	t.Chdir("..")
@@ -793,9 +815,9 @@ func TestPostgresIndependentWebmentionWindows(t *testing.T) {
 			if n := doc.Find("[data-testid=webmention-bookmarks] li").Length(); n != 1 {
 				t.Errorf("visible bookmarks = %d, want 1", n)
 			}
-			reply := doc.Find("li[data-testid=webmention]")
-			if reply.Length() != 1 || reply.AttrOr("id", "") != "webmention-"+rows[501].ID || reply.Find(".response-text").Text() != "Latest reply" {
-				t.Errorf("expected one visible reply, got %d with first ID %q and text %q", reply.Length(), reply.AttrOr("id", ""), reply.Find(".response-text").Text())
+			reply := doc.Find("#comment-list [data-testid=comment-entry].webmention")
+			if reply.Length() != 1 || reply.AttrOr("id", "") != "comment-"+rows[501].ID || reply.Find("[data-testid=webmention-author]").AttrOr("id", "") != "webmention-"+rows[501].ID || reply.Find(".p-content").Text() != "Latest reply" {
+				t.Errorf("expected one visible reply, got %d with first ID %q and text %q", reply.Length(), reply.AttrOr("id", ""), reply.Find(".p-content").Text())
 			}
 		})
 	}

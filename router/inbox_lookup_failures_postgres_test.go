@@ -34,12 +34,16 @@ func TestPostgresADeletedAccountsCommentsGoInAnyOrder(t *testing.T) {
 	if err := site.db.Create(&answer).Error; err != nil {
 		t.Fatal(err)
 	}
-	site.db.Model(&model.Article{}).Where("id = ?", site.post.ID).Update("comment_num", 1)
+	if err := site.db.Model(&site.post).UpdateColumn("comment_num", 3).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := removeRemoteActor(gone); err != nil {
 		t.Fatal(err)
 	}
 	var left []model.Comment
-	site.db.Where("article_id = ?", site.post.ID).Find(&left)
+	if err := site.db.Where("article_id = ?", site.post.ID).Find(&left).Error; err != nil {
+		t.Fatal(err)
+	}
 	if len(left) != 1 || left[0].ID != answer.ID || left[0].ReplyTo != nil {
 		t.Fatalf("comments left: %+v", left)
 	}

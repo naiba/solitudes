@@ -58,7 +58,7 @@ jobs:
         run: e2e/node_modules/.bin/tsc --noEmit -p e2e/tsconfig.json
       - name: Comment formatting and selection handling
         working-directory: e2e
-        run: bun test ./comment-format.test.ts
+        run: bun test ./comment-format.test.ts ./comment-mentions.test.ts
       - name: Comment toolbar, live previews and site emoji in Chromium
         run: go test -p 2 -tags 'e2e postgres_test' ./router -run '^TestBrowserInstanceEmoji$' -count=1 -v -timeout 9m
       - name: Article image viewer, redirect management and leaving-site page interactions

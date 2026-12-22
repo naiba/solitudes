@@ -699,6 +699,11 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 			if err := reopenArticleComments(tx, newArticle.ID); err != nil {
 				return fmt.Errorf("failed to reopen comments: %w", err)
 			}
+		} else if originalArticle.ID != "" && originalArticle.Public() != newArticle.Public() {
+			// Received Webmentions are shown only while the article is public.
+			if err := recountArticleComments(tx, newArticle.ID); err != nil {
+				return err
+			}
 		}
 
 		if err := syncArticleRedirects(tx, &originalArticle, newArticle); err != nil {
@@ -725,9 +730,7 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 }
 
 // reopenArticleComments shows what arrived while comments were closed: the
-// held fediverse replies and Webmentions. Held replies were not counted, so
-// the article's comment count is recounted the way comments count toward it
-// (root comments that are not spam).
+// held fediverse replies and Webmentions. Count them only after releasing both.
 func reopenArticleComments(db *gorm.DB, articleID string) error {
 	if err := db.Exec("UPDATE comment_reactions SET held_while_closed=false WHERE held_while_closed AND comment_id IN (SELECT id FROM comments WHERE article_id=?)", articleID).Error; err != nil {
 		return err
@@ -740,8 +743,7 @@ func reopenArticleComments(db *gorm.DB, articleID string) error {
 		Update("held_while_closed", false).Error; err != nil {
 		return err
 	}
-	return db.Exec("UPDATE articles SET comment_num = (SELECT count(*) FROM comments WHERE article_id = ? AND reply_to IS NULL AND is_spam = false AND held_while_closed = false) WHERE id = ?",
-		articleID, articleID).Error
+	return recountArticleComments(db, articleID)
 }
 
 // Editors may update ordinary Markdown, but cannot introduce raw HTML (including

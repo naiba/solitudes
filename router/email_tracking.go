@@ -6,7 +6,6 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
-	"github.com/naiba/solitudes/pkg/siteurl"
 )
 
 // 1x1 transparent GIF pixel
@@ -80,7 +79,6 @@ func trackEmailReadRedirect(writer http.ResponseWriter, httpRequest *http.Reques
 		Where("email_tracking_token = ? AND (email_read_status = ? OR email_read_status IS NULL)", trackingToken, "unread").
 		Update("email_read_status", readStatus).Error
 
-	// Redirect to the comment's article
-	// Use 302 (Found) instead of 301 (Permanent) to allow tracking on each visit
-	return redirectResponse(writer, httpRequest, siteurl.ArticlePath(comment.Article.Slug), http.StatusFound)
+	// Like in-app notifications, locate the reply on the server even without JavaScript.
+	return redirectResponse(writer, httpRequest, commentLink(comment.Article, comment.ID), http.StatusFound)
 }

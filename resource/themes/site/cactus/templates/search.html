@@ -12,7 +12,7 @@
             {{range .Data.results}}
             <li class="search-result-item">
                 <div class="search-result-heading">
-                    <a href="/{{pathEscape .Slug}}{{if .CommentID}}?thread={{.CommentID}}#comment-{{.CommentID}}{{end}}" class="search-result-title">{{if .HighlightedTitle}}{{.HighlightedTitle}}{{else}}{{noteTitle .Title .GeneratedNoteTitle ($.Tr.T "date_format")}}{{end}}</a>
+                    <a href="/{{pathEscape .Slug}}{{if .CommentID}}#comment-{{.CommentID}}{{end}}" class="search-result-title">{{if .HighlightedTitle}}{{.HighlightedTitle}}{{else}}{{noteTitle .Title .GeneratedNoteTitle ($.Tr.T "date_format")}}{{end}}</a>
                     <div class="search-result-meta">
                         <span class="publication-type">{{template "site/publication_type" (dict "type" .PublicationType "Tr" $.Tr)}}</span>
                         {{with .CommentAuthor}}<span class="search-comment-author">{{.}}</span>{{end}}

@@ -253,11 +253,13 @@ func publicMediaArticles(q *gorm.DB, offset, limit int) ([]model.Article, error)
 }
 
 func commentSubscriptionItem(c *model.Comment) *feeds.Item {
-	href := publicBaseURL() + replyPagePath(c)
+	var path string
 	if c.Article != nil {
-		href = publicBaseURL() + articlePathOf(c.Article) + "?thread=" + c.ID + "#comment-" + c.ID
+		path = publishedArticleCommentPath(c.Article, c.ID)
+	} else {
+		path = replyPagePath(c)
 	}
-	return &feeds.Item{Id: "urn:uuid:" + c.ID, IsPermaLink: "false", Link: &feeds.Link{Href: href}, Title: truncateRunes(commentText(c.Content, c.Markdown), 100),
+	return &feeds.Item{Id: "urn:uuid:" + c.ID, IsPermaLink: "false", Link: &feeds.Link{Href: publicBaseURL() + path}, Title: truncateRunes(commentText(c.Content, c.Markdown), 100),
 		Content: fediverseCommentContent(c), Author: &feeds.Author{Name: c.PublicName()}, Created: c.CreatedAt, Updated: c.CreatedAt}
 }
 

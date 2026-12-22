@@ -28,7 +28,7 @@ func standaloneHandle(text string, start, end int) bool {
 	before, _ := utf8.DecodeLastRuneInString(text[:start])
 	after, _ := utf8.DecodeRuneInString(text[end:])
 	// Exclude email addresses and URL paths even if Markdown did not link them.
-	if start != 0 && !unicode.IsSpace(before) && !strings.ContainsRune("([{<\"'“‘（【「『，。！？：、", before) && !unicode.Is(unicode.Han, before) {
+	if start != 0 && !unicode.IsSpace(before) && !strings.ContainsRune("([{<\"'“‘（【「『，。！？：、；,;!?:", before) && !unicode.Is(unicode.Han, before) {
 		return false
 	}
 	if strings.ContainsRune("@_/-", after) || strings.HasPrefix(text[end:], "..") {
@@ -74,6 +74,12 @@ func replaceArticleMentions(content string, link func(string) string) string {
 	if strings.Count(content, "@") < 2 {
 		return content
 	}
+	return replaceRenderedHandles(content, articleHandle, standaloneHandle, link)
+}
+
+// Discovery and display must inspect the same text nodes. Never treat a
+// destination, a code sample or an existing anchor as an addressee.
+func replaceRenderedHandles(content string, pattern *regexp.Regexp, valid func(string, int, int) bool, link func(string) string) string {
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader("<body>" + content + "</body>"))
 	if err != nil {
 		return content
@@ -103,9 +109,9 @@ func replaceArticleMentions(content string, link func(string) string) string {
 				return
 			}
 			last := 0
-			for _, loc := range articleHandle.FindAllStringIndex(n.Data, -1) {
+			for _, loc := range pattern.FindAllStringIndex(n.Data, -1) {
 				start, end := loc[0], loc[1]
-				if !standaloneHandle(n.Data, start, end) {
+				if !valid(n.Data, start, end) {
 					continue
 				}
 				markup := link(n.Data[start:end])

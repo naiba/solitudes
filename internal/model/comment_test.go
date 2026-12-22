@@ -3,16 +3,23 @@ package model
 import "testing"
 
 func TestCommentCountsTowardArticle(t *testing.T) {
+	articleID := "00000000-0000-0000-0000-000000000002"
 	replyID := "00000000-0000-0000-0000-000000000001"
 	tests := []struct {
 		name    string
 		comment Comment
 		want    bool
 	}{
-		{name: "visible root", comment: Comment{}, want: true},
-		{name: "spam root", comment: Comment{IsSpam: true}, want: false},
-		{name: "visible reply", comment: Comment{ReplyTo: &replyID}, want: false},
-		{name: "spam reply", comment: Comment{ReplyTo: &replyID, IsSpam: true}, want: false},
+		{name: "no article", comment: Comment{}, want: false},
+		{name: "visible root", comment: Comment{ArticleID: &articleID}, want: true},
+		{name: "spam root", comment: Comment{ArticleID: &articleID, IsSpam: true}, want: false},
+		{name: "visible reply", comment: Comment{ArticleID: &articleID, ReplyTo: &replyID}, want: true},
+		{name: "spam reply", comment: Comment{ArticleID: &articleID, ReplyTo: &replyID, IsSpam: true}, want: false},
+		{name: "private", comment: Comment{ArticleID: &articleID, Private: true}, want: false},
+		{name: "direct", comment: Comment{ArticleID: &articleID, DirectTo: "recipient"}, want: false},
+		{name: "personal audience", comment: Comment{ArticleID: &articleID, PrivateTo: "recipient"}, want: false},
+		{name: "remote conversation", comment: Comment{ArticleID: &articleID, RemotePostID: &replyID}, want: false},
+		{name: "held", comment: Comment{ArticleID: &articleID, HeldWhileClosed: true}, want: false},
 	}
 
 	for _, tt := range tests {

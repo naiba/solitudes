@@ -96,10 +96,8 @@ func (q *TemplateQueries) Comments(articleID string, limit int) ([]*model.Commen
 	if err := readableArticles(q.db, q.account).Select("id").Take(&article, "id = ?", articleID).Error; err != nil {
 		return nil, err
 	}
-	var comments []*model.Comment
-	err := visibleComments(q.db).Preload("Account", publicCommentAuthor).
-		Where("reply_to IS NULL AND article_id = ?", articleID).Order("created_at DESC, id DESC").Limit(limit).Find(&comments).Error
-	return comments, err
+	_, err := discussionPage(q.db, &article, 1, limit, nil)
+	return article.Comments, err
 }
 
 // Users returns only directory-visible public profile fields, never credentials

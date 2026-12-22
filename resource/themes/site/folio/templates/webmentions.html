@@ -1,6 +1,6 @@
 {{define "site/webmentions"}}
-{{/* Responses published on other sites and sent here by Webmention: replies
-     and mentions as a list, likes, reposts and bookmarks as rows of faces.
+{{/* Responses published on other sites and sent here by Webmention:
+     mentions as a list, likes, reposts and bookmarks as rows of faces.
      Links to other sites go through the site's redirect page like every
      other outbound link; the markup stays h-cite for IndieWeb readers.
      Every response shows a face: the author's photo when the source has
@@ -24,11 +24,7 @@
     <ol class="response-list webmention-list" role="list">
         {{range $mentions.Responses}}
         <li class="response webmention p-comment h-cite" id="webmention-{{.ID}}" data-testid="webmention">
-            <p class="response-byline"><a class="response-author p-author h-card u-url" href="{{externalLink (or .AuthorURL .URL)}}" target="_blank" rel="nofollow ugc noopener noreferrer" data-testid="webmention-author"><img{{if proxiedImage .AuthorPhoto}} class="u-photo" src="{{proxiedImage .AuthorPhoto}}"{{else}} src="{{generatedAvatarURL (or .AuthorURL .Source)}}"{{end}} alt="" width="24" height="24" loading="lazy" referrerpolicy="no-referrer" data-testid="webmention-avatar"><span class="p-name">{{.AuthorName}}</span></a><a class="response-permalink u-url" href="{{externalLink .URL}}" target="_blank" rel="nofollow ugc noopener noreferrer"><time class="dt-published" datetime="{{iso8601 .Date}}">{{tf .Date ($.Tr.T "date_format")}}</time></a><span class="response-kind">{{if eq .Type "reply"}}{{$.Tr.T "webmention_replied"}}{{else}}{{$.Tr.T "webmention_mentioned"}}{{end}}</span></p>
-            {{if .Content}}<p class="response-text p-content">{{.Content}}</p>{{end}}
-            {{if and $.Data.webmention_form (eq .Type "reply") (not .RemoteActorID)}}
-            <button type="button" class="webmention-reply" data-webmention-id="{{.ID}}" data-reply-label="{{$.Tr.T "webmention_reply_notice" .AuthorName}}">{{$.Tr.T "reply"}}</button>
-            {{end}}
+            {{template "site/webmention_response" (dict "item" . "tr" $.Tr)}}
         </li>
         {{end}}
     </ol>
@@ -50,6 +46,15 @@
 </section>
 {{end}}
 {{end}}
+
+{{define "site/webmention_avatar"}}
+    <img {{with proxiedImage .AuthorPhoto}}class="u-photo" src="{{.}}"{{else}}src="/logo.png"{{end}} alt="" loading="lazy" referrerpolicy="no-referrer" data-testid="webmention-avatar">
+{{end}}
+
+{{define "site/webmention_response"}}{{with .item}}
+    <p class="response-byline"><a class="response-author p-author h-card u-url" href="{{externalLink (or .AuthorURL .URL)}}" target="_blank" rel="nofollow ugc noopener noreferrer" data-testid="webmention-author">{{template "site/webmention_avatar" .}}<span class="p-name">{{.AuthorName}}</span></a><a class="response-permalink u-url" href="{{externalLink .URL}}" target="_blank" rel="nofollow ugc noopener noreferrer"><time class="dt-published" datetime="{{iso8601 .Date}}">{{tf .Date ($.tr.T "date_format")}}</time></a><span class="response-kind">{{$.tr.T "webmention_mentioned"}}</span></p>
+    {{if .Content}}<p class="response-text p-content">{{.Content}}</p>{{end}}
+{{end}}{{end}}
 
 {{define "site/webmention_faces"}}{{if .items}}
 <div class="reaction-row" data-testid="webmention-{{.kind}}">

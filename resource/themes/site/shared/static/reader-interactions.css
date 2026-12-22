@@ -169,8 +169,7 @@ button.report-trigger:focus-visible, :is(#report-dialog,#report-menu) :is(button
   .remote-object-link { flex-wrap:wrap; }
   .remote-object-link code { flex:1 0 100%; box-sizing:border-box; white-space:normal; overflow-wrap:anywhere; }
 }
-/* Quote forms expand below the whole row, including Reply and Report.
-   The controls keep their hit area in deeply indented mobile threads. */
+/* Quote forms expand below the whole row, including Reply and Report. */
 #comment-list .comment-actions {
   gap:2px 4px; align-items:center; text-align:start; min-width:0;
 }
@@ -194,7 +193,7 @@ button.report-trigger:focus-visible, :is(#report-dialog,#report-menu) :is(button
 .comment-actions button[aria-pressed=true]:is([value=unlike_comment],[value=unsave_comment]) .action-icon { fill:currentColor; }
 .comment-actions :is(.comment-buttons button,.comment-quote summary):hover { background:color-mix(in srgb,currentColor 14%,transparent); }
 .comment-actions :is(button,summary,textarea):focus-visible { outline:2px solid currentColor; outline-offset:1px; }
-#comment-list .comment-actions :is(.comment-reply-btn,.comment-thread-link) { padding-inline:6px; }
+#comment-list .comment-actions .comment-reply-btn { padding-inline:6px; }
 .comment-actions .comment-quote[open]::details-content { flex:1 0 100%; min-width:0; order:1; }
 .comment-actions .comment-quote form {
   box-sizing:border-box; flex:1 0 100%; min-width:0; order:1; margin:6px 0;
@@ -315,15 +314,36 @@ button.report-trigger:focus-visible, :is(#report-dialog,#report-menu) :is(button
 }
 .webmention-submission .webmention-form { margin-top:6px; }
 .webmention-form-row input[type="url"] { min-width:0; }
-#webmentions .webmention-reply, #reply .comment-reply-cancel {
+#comment-list .webmention { overflow-wrap:anywhere; }
+#comment-list .webmention :is(.gravatar, .comment-avatar) img {
+  object-fit:cover;
+  background-color:var(--color-footer-nav-bg,var(--band,var(--border,#eee)));
+}
+#comment-list .webmention .comment-reply-btn { padding-inline-start:0; justify-content:flex-start; }
+#reply .comment-reply-cancel {
   display:inline-flex; align-items:center; width:auto; min-height:40px; margin:0;
   background:none; border:0; color:inherit; padding:0 4px; cursor:pointer;
   font:inherit; font-size:15px; text-decoration:underline; text-underline-offset:3px;
 }
+#reply .comment-identity:has(.comment-reply-target:not([hidden])) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:0 .4rem;
+}
 #reply .comment-reply-target:not([hidden]) {
   display:flex; align-items:center; gap:.75rem; font-size:15px;
-  border-inline-start:2px solid currentColor; padding-inline-start:.75rem; overflow-wrap:anywhere;
+  margin:0 0 0 auto; padding:0; border:0; overflow-wrap:anywhere;
 }
 #reply .comment-reply-target[hidden] { display:none; }
 #reply .comment-reply-cancel { flex:none; min-width:44px; min-height:44px; margin-inline-start:auto; }
-.comment-reply-context { font-size: .9em; margin-block: .25em; overflow-wrap: anywhere; }
+#comment-list > [data-testid="comment-entry"], .comment-location { scroll-margin-block-start: 5rem; }
+#comment-list .comment-focused, #comment-list > [data-testid="comment-entry"]:target {
+  background-color: color-mix(in srgb, currentColor 5%, transparent);
+  box-shadow: -.25rem 0 var(--accent,var(--hyperlink,var(--color-accent,currentColor)));
+}
+.comment-location:not([hidden]) {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: .75em; line-height: 1.5; margin: 1rem 0 .65rem; font-size: min(.9rem, 16px);
+}
+.comment-location span { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 540px) { .comment-location:not([hidden]) { font-size: min(.9rem, 14px); } }
+.comment-location a { white-space: nowrap; }
+#comment-list a.mention { overflow-wrap: anywhere; font-weight: 500; }

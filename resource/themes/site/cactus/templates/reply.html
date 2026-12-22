@@ -29,9 +29,9 @@
       <div class="reply-byline"><img class="reply-avatar" src="{{or .Avatar (generatedAvatarURL (or .Comment.RemoteAuthorURL (derefString .Comment.AccountID)))}}" alt="" width="32" height="32" loading="lazy" referrerpolicy="no-referrer">
         {{if .AuthorURL}}<a class="reply-author" href="{{.AuthorURL}}"{{if .Remote}} target="_blank" rel="nofollow noopener noreferrer"{{end}}>{{emojiText .AuthorName .Comment.AuthorEmojis}}</a>{{else}}<span class="reply-author">{{emojiText .AuthorName .Comment.AuthorEmojis}}</span>{{end}}
         {{if .Remote}}<span class="comment-role role-fediverse">{{$.Tr.T "role_fediverse"}}</span>{{end}}
-        {{if .ParentName}}<span class="reply-action">{{$.Tr.T "reply_answering" .ParentName}}</span>{{end}}
+
         <time class="reply-date" datetime="{{iso8601 .Comment.CreatedAt}}">{{tf .Comment.CreatedAt "2006-01-02 15:04"}}</time></div>
-      <div class="reply-content comment-markdown">{{displayedComment .Comment.Content .Comment.Markdown .Comment.Source .Comment.RemoteEmojis}}</div>
+      <div class="reply-content comment-markdown">{{conversationBody .}}</div>
       <p class="reply-item-actions">{{template "site/report_comment" (dict "viewer" $.Account "comment" .Comment "tr" $.Tr)}}{{if $.Data.can_reply}}<a href="?reply_to={{.Comment.ID}}#reply-form">{{$.Tr.T "following_reply"}}</a>{{end}}{{if and $.Data.can_message .Remote .Comment.RemoteAuthorURL}}<a href="/following/private?to={{urlquery .Comment.RemoteAuthorURL}}#private-compose" data-testid="reply-conversation-message">{{$.Tr.T "following_message"}}</a>{{end}}{{if .Comment.RemoteURL}}<a href="{{externalLink .Comment.RemoteURL}}" target="_blank" rel="nofollow noopener noreferrer">{{$.Tr.T "following_open_original"}}</a>{{end}}</p>
     </li>{{end}}</ol>
   </section>{{end}}
@@ -50,26 +50,6 @@
   </section>
   {{/* The conversation happens in the fediverse, where only the site's authors have accounts. */}}
   {{else if and (not $post.DeletedAt) (not .Data.held)}}<p class="reply-sign-in" data-testid="reply-authors-only">{{.Tr.T "reply_authors_only"}}</p>{{end}}
-</main>
-{{template "site/footer" .}}
-{{end}}
-
-{{define "site/webmention_reply"}}
-{{template "site/header" .}}
-{{template "site/menu" .}}
-<main id="main-content" class="reply-page" data-testid="reply-page">
-  {{$reply := .Data.reply}}
-  <h1 class="sr-only">{{.Data.title}}</h1>
-  <article class="reply-entry h-entry" id="comment-{{$reply.ID}}">
-    <div class="reply-byline">
-      <a class="reply-author p-author h-card" href="{{profilePath $reply.Account}}"><img class="reply-avatar u-photo" src="{{generatedAvatarURL $reply.AccountID}}" alt="" width="40" height="40"><span class="p-name">{{$reply.PublicName}}</span></a>
-      <a class="reply-date u-url" href="/replies/{{$reply.ID}}"><time class="dt-published" datetime="{{iso8601 $reply.CreatedAt}}">{{tf $reply.CreatedAt "2006-01-02 15:04"}}</time></a>{{template "site/report_comment" (dict "viewer" .Account "comment" $reply "tr" .Tr)}}
-    </div>
-    {{/* Only the verified source receives a direct backlink. */}}
-    <p><a class="u-in-reply-to" href="{{$reply.ReplySource}}" rel="nofollow ugc noopener noreferrer" target="_blank">{{.Tr.T "reply_answering" $reply.ReplyAuthor}} ↗</a></p>
-    <div class="reply-content e-content comment-markdown">{{displayedComment $reply.Content $reply.Markdown $reply.Source $reply.RemoteEmojis}}</div>
-  </article>
-  <p><a href="{{.Data.thread}}">{{.Tr.T "reply_conversation"}} · {{.Data.title}}</a></p>
 </main>
 {{template "site/footer" .}}
 {{end}}

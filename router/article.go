@@ -30,6 +30,12 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 		}
 		return fmt.Errorf("failed to fetch article: %w", err)
 	}
+	return renderArticle(writer, httpRequest, a, "")
+}
+
+// A comment's stable Webmention source is a view of the same article. It
+// must use the same permissions, pagination, canonical URL and templates.
+func renderArticle(writer http.ResponseWriter, httpRequest *http.Request, a model.Article, verificationID string) error {
 	// BugFix: TemplateID 为 0 时 TemplateIndex 查不到映射，导致模板名变成 "site/" 而报错
 	if _, ok := solitudes.TemplateIndex[a.TemplateID]; !ok {
 		a.TemplateID = solitudes.ArticleTemplateID
@@ -43,7 +49,7 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 		return page404(writer, httpRequest)
 	}
 	// A fediverse server resolving a pasted article URL gets the object.
-	if wantsActivityJSON(httpRequest) && routeParam(httpRequest, "version") == "" {
+	if verificationID == "" && wantsActivityJSON(httpRequest) && routeParam(httpRequest, "version") == "" {
 		if federated, err := publicFederatedArticle(a.ID); err == nil {
 			obj := articleObject(federated)
 			if err := addInteractionTotals(solitudes.System.DB.WithContext(httpRequest.Context()), map[string]map[string]any{federated.ID: obj}); err != nil {
@@ -94,7 +100,11 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 		anonymousBody = a.PublicPreview()
 	}
 	// Apply the selected revision's own fragment rules, not the latest body's.
-	a.Content = a.ContentFor(currentAccount(writer, httpRequest), accessNoticeFor(writer, httpRequest))
+	viewer := currentAccount(writer, httpRequest)
+	if verificationID != "" {
+		viewer = nil
+	}
+	a.Content = a.ContentFor(viewer, accessNoticeFor(writer, httpRequest))
 	if !a.Public() {
 		writer.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		writer.Header().Set("Cache-Control", "private, no-store")
@@ -110,11 +120,16 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	a.SibilingArticle.Next.Title = noteTitle(a.SibilingArticle.Next.Title, a.SibilingArticle.Next.GeneratedNoteTitle, dateLayout)
 	a.GenTOC()
 
-	pg, navigation, thread, err := articleComments(writer, httpRequest, &a)
+	pg, navigation, err := articleComments(writer, httpRequest, &a)
 	if err != nil {
 		return err
 	}
 
+	if verificationID != "" {
+		if err := markVerificationComment(&a, verificationID); err != nil {
+			return err
+		}
+	}
 	desc := mdExcerpt(anonymousBody, 150)
 	if a.Public() && a.ContentWarning != "" {
 		desc = a.ContentWarning
@@ -135,21 +150,22 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	}
 
 	data := viewData{
-		"title":              title,
-		"desc":               desc,
-		"og_type":            ogType,
-		"keywords":           a.RawTags,
-		"article":            &a,
-		"reader_reply":       isReaderActor(currentAccount(writer, httpRequest)) && federatesAsArticle(&a) && isFederated(&a.Author) && a.Author.FederationPausedAt == nil,
-		"preview_content":    anonymousBody,
-		"can_read_history":   true, // The latest article's audience was checked above.
-		"comment_navigation": navigation,
-		"thread":             thread,
-		"comment_page":       pg,
-		"noindex":            isOldVersion || !a.Public() || pg.Page > 1 || thread != "",
+		"title":                title,
+		"desc":                 desc,
+		"og_type":              ogType,
+		"keywords":             a.RawTags,
+		"article":              &a,
+		"reader_reply":         isReaderActor(currentAccount(writer, httpRequest)) && federatesAsArticle(&a) && isFederated(&a.Author) && a.Author.FederationPausedAt == nil,
+		"preview_content":      anonymousBody,
+		"can_read_history":     true, // The latest article's audience was checked above.
+		"comment_navigation":   navigation,
+		"comment_page":         pg,
+		"noindex":              isOldVersion || !a.Public() || (pg.Page > 1 && queryValue(httpRequest, "thread") == ""),
+		"verification_comment": verificationID,
+		"focused_comment":      queryValue(httpRequest, "thread"),
 	}
 	if !isOldVersion && a.TemplateID == solitudes.ArticleTemplateID && !a.IsShortPost() && strings.Contains(a.Content, "/read/") && strings.Contains(a.Content, "/poll") {
-		blocks, err := articlePollBlocks(solitudes.System.DB, &a, currentAccount(writer, httpRequest))
+		blocks, err := articlePollBlocks(solitudes.System.DB, &a, viewer)
 		if err != nil {
 			return fmt.Errorf("failed to load article polls: %w", err)
 		}
@@ -162,19 +178,6 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 			return fmt.Errorf("failed to load webmentions: %w", err)
 		}
 		data["webmentions"] = mentions
-		// Use only the already visible responses. Hiding a parent must
-		// also remove its name and permalink from the local discussion.
-		authors := make(map[string]string)
-		for _, parent := range mentions.Responses {
-			if parent.Type == "reply" && parent.RemoteActorID == "" {
-				authors[parent.ID] = parent.AuthorName
-			}
-		}
-		for _, cm := range a.Comments {
-			if cm.WebmentionID != nil {
-				cm.WebmentionAuthor = authors[*cm.WebmentionID]
-			}
-		}
 		if !isOldVersion {
 			data["current_public_article"] = &a
 			if err := loadCommentInteractions(solitudes.System.DB, &a, currentAccount(writer, httpRequest)); err != nil {

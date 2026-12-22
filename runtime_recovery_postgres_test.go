@@ -42,6 +42,11 @@ func TestPostgresStartupRecoversPublicationData(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, article := range []model.Article{public, private} {
+		if err := db.Create(&model.Webmention{ArticleID: article.ID, Source: "https://reader.example/answer", Target: "https://site.example/" + article.Slug, Type: "reply", Status: model.WebmentionVerified}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	idx, err := bleve.NewMemOnly(bleve.NewIndexMapping())
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +73,7 @@ func TestPostgresStartupRecoversPublicationData(t *testing.T) {
 			if err := db.Take(&got, "id=?", p.ID).Error; err != nil {
 				t.Fatal(err)
 			}
-			expected := uint(2)
+			expected := uint(4)
 			if p.ID == private.ID {
 				expected = 0
 			}

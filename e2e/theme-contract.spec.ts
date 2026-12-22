@@ -1,3 +1,4 @@
+import { checkMentionCaret } from './mention-caret';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -312,22 +313,43 @@ test('pagination contract public archives, search, tags, profiles and replies', 
   expect(new URL(page.url()).searchParams.get('articles_page')).toBe('2');
   expect((await page.getByTestId('public-profile-comment').allTextContents()).some(value => comments.includes(value))).toBe(false);
   await page.goto('/paging-000');
-  expect(await page.getByTestId('comment-entry').count()).toBeLessThanOrEqual(23);
-  await page.getByTestId('pagination-next').click();
-  await expect(page.getByTestId('pagination-next')).toHaveCount(0);
-  await page.goto('/paging-000?thread='+process.env.E2E_PAGING_THREAD);
-  await expect(page.getByTestId('comment-entry')).toHaveCount(21);
-  const replies = await page.getByTestId('comment-entry').allTextContents();
-  await page.getByTestId('pagination-next').click();
-  await expect(page.getByTestId('comment-entry')).toHaveCount(4);
+  const entries = page.getByTestId('comment-entry');
+  const ids = () => entries.evaluateAll(nodes => nodes.map(node => node.id));
+  // Themes share the same schema; earlier runs have posted a newer comment.
+  const total = 46 + await entries.filter({hasText:'New comment remains reachable after pagination'}).count();
+  const pages: string[][] = [];
+  for (const count of [20,20,total-40]) {
+    if (pages.length) await page.getByTestId('pagination-next').click();
+    await expect(entries).toHaveCount(count);
+    await expect(page.getByTestId('article-comment-count')).toHaveText(String(total));
+    pages.push(await ids());
+  }
   await capturePagination(page,'replies');
-  const nextReplies = await page.getByTestId('comment-entry').allTextContents();
-  expect(nextReplies.slice(1).some(value => replies.slice(1).includes(value))).toBe(false);
   await expect(page.getByTestId('pagination-next')).toHaveCount(0);
-  await page.getByTestId('comments-back').click();
-  expect(new URL(page.url()).searchParams.has('thread')).toBe(false);
+  expect(new Set(pages.flat()).size).toBe(total);
+  const target = 'comment-'+process.env.E2E_PAGING_THREAD;
+  const located = pages.findIndex(rows => rows.includes(target));
+  expect(located).toBeGreaterThanOrEqual(0);
+  const last = pages[2]![0]!;
+  await page.goto('/paging-000#'+last);
+  await expect(page.locator('#'+last)).toHaveClass(/comment-focused/);
+  await expect(page.getByTestId('comment-location')).toBeInViewport();
+  await expect(page).toHaveURL(new RegExp('/paging-000#'+last+'$'));
+  expect(await ids()).toEqual(pages[2]);
+  await page.locator('#'+last).getByTestId('comment-reply').click();
+  await expect(page.getByTestId('comment-sign-in')).toBeFocused();
+  await page.goto('/paging-000?thread='+process.env.E2E_PAGING_THREAD+'#'+target);
+  await expect(page.locator('#'+target)).toBeVisible();
+  expect(await ids()).toEqual(pages[located]);
+  const jump = page.getByTestId('pagination-jump-input');
+  await expect(jump).toHaveValue(String(located+1));
+  await jump.fill(located===0 ? '3' : '1');
+  await jump.press('Enter');
+  await expect(page).toHaveURL(/\?comment_page=[13]#comments$/);
+  expect(await ids()).toEqual(pages[located===0 ? 2 : 0]);
   await signIn(page, readerEmail!, readerPassword!);
   await page.goto('/paging-000?thread='+process.env.E2E_PAGING_THREAD+'&replies_page=2');
+  expect(await ids()).toEqual(pages[located]);
   await page.getByTestId('comment-content').fill('New comment remains reachable after pagination '+siteTheme);
   let payload!: {id:string};
   // Read the real response before forwarding it: the browser immediately
@@ -343,6 +365,7 @@ test('pagination contract public archives, search, tags, profiles and replies', 
   expect(Object.keys(payload)).toEqual(['id']);
   await expect(page).toHaveURL(new RegExp('thread='+payload.id+'#comment-'+payload.id+'$'));
   await expect(page.locator('#comment-'+payload.id)).toContainText('New comment remains reachable');
+  await expect(page.getByTestId('article-comment-count')).toHaveText(String(total+1));
 });
 
 test('pagination contract account applications, passkeys and administrative lists', async ({page}) => {
@@ -2405,7 +2428,7 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   const firstReaderHomeComment = page.getByTestId('home-recent-comment').filter({ hasText: memberText });
   await expect(firstReaderHomeComment).toHaveCount(1);
-  await expect(firstReaderHomeComment.getByTestId('home-comment-link')).toHaveAttribute('href', /^\/visual-editor-post\?thread=[^#]+#comment-/);
+  await expect(firstReaderHomeComment.getByTestId('home-comment-link')).toHaveAttribute('href', /^\/visual-editor-post#comment-/);
   await expect(firstReaderHomeComment.getByTestId('home-comment-author')).toHaveCount(1);
   await expect(firstReaderHomeComment).not.toContainText(readerEmail!);
   await expect(page.getByTestId('home-recent-comments')).not.toContainText('private-guest@example.test');
@@ -2465,13 +2488,13 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
   const excerpt = readerActivity().locator('.circle-feed-excerpt');
   await expect(excerpt).toHaveText(commentText);
   await expect(excerpt.locator('*')).toHaveCount(0);
-  await expect(readerActivity().getByTestId('reader-circle-activity-link')).toHaveAttribute('href', /^\/visual-editor-post\?thread=[^#]+#comment-/);
+  await expect(readerActivity().getByTestId('reader-circle-activity-link')).toHaveAttribute('href', /^\/visual-editor-post#comment-/);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   const memberHomeComment = page.getByTestId('home-recent-comment').filter({ hasText: commentText });
   await expect(memberHomeComment).toHaveCount(1);
   await expect(memberHomeComment.locator('img')).toHaveCount(0);
   await expect(memberHomeComment.getByTestId('home-comment-author')).toHaveAttribute('href', readerProfile);
-  await expect(memberHomeComment.getByTestId('home-comment-link')).toHaveAttribute('href', /^\/visual-editor-post\?thread=[^#]+#comment-/);
+  await expect(memberHomeComment.getByTestId('home-comment-link')).toHaveAttribute('href', /^\/visual-editor-post#comment-/);
   await expect(page.getByTestId('home-recent-comments')).not.toContainText(readerEmail!);
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('account-workspace')).toHaveCount(0);
@@ -3058,19 +3081,17 @@ test('Cactus desktop menu opens at the viewport corner with compact links and se
   await expect(page.locator('#menu-icon')).toHaveAttribute('aria-expanded','true');
 });
 
-test('comment reply and thread links share a compact content-aligned action row', async ({page}) => {
+test('comment reply and like controls share a compact content-aligned action row', async ({page}) => {
   for (const width of [390,1280]) {
     await page.setViewportSize({width,height:900});
     await page.goto('/deep-chapter-3-1#comments');
-    const entry=page.getByTestId('comment-entry').filter({has:page.getByTestId('comment-thread-link')}).first();
+    const entry=page.getByTestId('comment-entry').filter({has:page.getByTestId('comment-parent-link')}).first();
     const actions=entry.locator('.comment-actions').first();
     const reply=actions.getByTestId('comment-reply');
-    const thread=actions.getByTestId('comment-thread-link');
     await expect(reply).toBeVisible();
-    await expect(thread).toBeVisible();
-    const a=(await reply.boundingBox())!, b=(await thread.boundingBox())!;
+    await expect(actions.locator('.comment-like')).toBeVisible();
+    const a=(await reply.boundingBox())!;
     if (siteTheme==='cactus') {
-      expect(Math.abs((a.y+a.height/2)-(b.y+b.height/2))).toBeLessThan(1);
       const content=(await entry.locator('p.comment-meta').last().boundingBox())!;
       // Mobile hit areas meet at their edges. Check the spacing between
       // the visible labels separately so padding counts towards the gap.
@@ -3078,15 +3099,14 @@ test('comment reply and thread links share a compact content-aligned action row'
       expect(Math.abs(like.x-content.x)).toBeLessThan(1);
       expect(Math.abs(like.y+like.height/2-a.y-a.height/2)).toBeLessThan(1);
       expect(like.x+like.width).toBeLessThanOrEqual(a.x);
-      expect(a.x+a.width).toBeLessThanOrEqual(b.x);
-      const labels=await actions.getByTestId(/^(comment-like-count|comment-reply|comment-thread-link)$/).evaluateAll(nodes =>
+      const labels=await actions.getByTestId(/^(comment-like-count|comment-reply)$/).evaluateAll(nodes =>
         nodes.map(node => {
           const range=document.createRange();
           range.selectNodeContents(node);
           const {left,right,width}=range.getBoundingClientRect();
           return {left,right,width};
         }));
-      expect(labels).toHaveLength(3);
+      expect(labels).toHaveLength(2);
       let previousRight: number | undefined;
       for (const label of labels) {
         expect(label.width).toBeGreaterThan(0);
@@ -3096,11 +3116,6 @@ test('comment reply and thread links share a compact content-aligned action row'
       expect(a.y).toBeGreaterThanOrEqual(content.y+content.height);
       expect(a.height).toBe(width<500 ? 44 : 28);
     }
-    await thread.click();
-    await expect(page).toHaveURL(/\?thread=.+#comments$/);
-    await expect(page.getByTestId('comments-back')).toBeVisible();
-    await page.getByTestId('comments-back').click();
-    await expect(page).toHaveURL(/\?comment_page=1#comments$/);
     // Signed out, Reply leads to the sign-in link: guest commenting was removed.
     await page.getByTestId('comment-reply').first().click();
     await expect(page.getByTestId('comment-sign-in')).toBeFocused();
@@ -3324,7 +3339,7 @@ test('standalone pages have their own layout, metadata and working comments', as
       await page.getByTestId('comment-content').fill(memberMessage);
       await page.getByTestId('comment-submit').click();
       // A missing badge alone passes before the redirect to the new comment.
-      const posted = page.locator('[id^="comment-"]').filter({ hasText: memberMessage }).first();
+      const posted = page.getByTestId('comment-entry').filter({ hasText: memberMessage });
       await expect(posted).toBeVisible();
       await expect(posted.getByTestId('comment-role')).toHaveCount(0);
     }
@@ -3542,7 +3557,7 @@ test('page width and start height contract stays consistent within each theme an
   }
 });
 
-test('three-level books and comment discussions stay navigable in both themes', async ({page}) => {
+test('three-level books and flat discussions keep direct replies navigable', async ({page}) => {
   test.skip(!readerEmail || !!process.env.E2E_PAGING_THREAD);
   test.setTimeout(120000);
   await page.emulateMedia({reducedMotion:'reduce'});
@@ -3571,23 +3586,29 @@ test('three-level books and comment discussions stay navigable in both themes', 
         await expect(page).toHaveURL(new RegExp(`/deep-chapter-${level}-${n}$`));
         await expect(page.getByTestId('book-parent')).toHaveAttribute('href',`/deep-book-${level}`);
         const comments = page.getByTestId('comment-entry');
-        await expect(comments).toHaveCount(3);
+        const total = 4 + await comments.filter({hasText:'A new reply to the deepest discussion'}).count();
+        await expect(comments).toHaveCount(total);
+        await expect(page.getByTestId('article-comment-count')).toHaveText(String(total));
+        await expect(comments).toContainText(['Another level 2 reply:', 'Level 3:', 'Level 2:', 'Level 1:']);
         const root = comments.filter({hasText:'Level 1:'});
         const reply = comments.filter({hasText:'Level 2:'});
+        const deep = comments.filter({hasText:'Level 3:'});
         await expect(root.getByTestId('comment-role')).toContainText('Guest');
-        await expect(reply.getByTestId('comment-thread-link')).toBeVisible();
-        await root.getByTestId('comment-thread-link').click();
-        const rootThread = new URL(page.url()).searchParams.get('thread');
-        await expect(page.getByTestId('comments-parent')).toHaveCount(0);
-        await page.getByTestId('comment-entry').filter({hasText:'Level 2:'}).getByTestId('comment-thread-link').click();
-        await expect(page.getByTestId('comment-entry').filter({hasText:'Level 3:'})).toBeVisible();
-        await expect(page.getByTestId('comments-parent')).toHaveAttribute('href',`?thread=${rootThread}#comments`);
+        await expect(root.getByTestId('comment-parent-link')).toHaveCount(0);
+        await expect(page.locator('#comment-list > [data-testid="comment-entry"]')).toHaveCount(total);
+        const columns = await comments.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().left));
+        expect(Math.max(...columns) - Math.min(...columns)).toBeLessThan(1);
+        const replyID = (await reply.getAttribute('id'))!.slice('comment-'.length);
+        const rootID = (await root.getAttribute('id'))!.slice('comment-'.length);
+        await deep.getByTestId('comment-parent-link').click();
+        await expect(page).toHaveURL(new RegExp(`#comment-${replyID}$`));
+        await expect(reply).toBeVisible();
+        await expect(comments).toHaveCount(total);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-        if (n===1) await capture('thread-level-'+level);
-        await page.getByTestId('comments-parent').click();
-        expect(new URL(page.url()).searchParams.get('thread')).toBe(rootThread);
-        await page.getByTestId('comments-back').click();
-        expect(new URL(page.url()).searchParams.has('thread')).toBe(false);
+        if (n===1) await capture('discussion-level-'+level);
+        await reply.getByTestId('comment-parent-link').click();
+        await expect(page).toHaveURL(new RegExp(`#comment-${rootID}$`));
+        await expect(root).toBeVisible();
         await page.getByTestId('book-parent').click();
         await expect(page).toHaveURL(new RegExp(`/deep-book-${level}$`));
       }
@@ -3599,13 +3620,18 @@ test('three-level books and comment discussions stay navigable in both themes', 
   }
   await signIn(page,readerEmail!,readerPassword!);
   await page.goto('/deep-chapter-3-1');
-  await page.getByTestId('comment-entry').filter({hasText:'Level 2:'}).getByTestId('comment-thread-link').click();
-  await page.getByTestId('comment-entry').filter({hasText:'Level 3:'}).getByTestId('comment-reply').click();
+  const previousTotal = await page.getByTestId('comment-entry').count();
+  const deepest = page.getByTestId('comment-entry').filter({hasText:'Level 3:'});
+  const parentID = (await deepest.getAttribute('id'))!.slice('comment-'.length);
+  await deepest.getByTestId('comment-reply').click();
+  await expect(page.locator('#id_reply_to')).toHaveValue(parentID);
   const message = 'A new reply to the deepest discussion '+siteTheme;
   await page.getByTestId('comment-content').fill(message);
   await page.getByTestId('comment-submit').click();
   await expect(page.getByTestId('comment-entry').filter({hasText:message})).toBeVisible();
-  await page.getByTestId('comments-parent').click();
+  await expect(page.getByTestId('article-comment-count')).toHaveText(String(previousTotal+1));
+  await page.getByTestId('comment-entry').filter({hasText:message}).getByTestId('comment-parent-link').click();
+  await expect(page).toHaveURL(new RegExp(`#comment-${parentID}$`));
   await expect(page.getByTestId('comment-entry').filter({hasText:'Level 3:'})).toBeVisible();
   await expect(page.getByTestId('comment-entry').filter({hasText:message})).toBeVisible();
 });
@@ -3671,6 +3697,84 @@ test('invalid application metadata cannot initiate authorization', async ({ page
   expect(response.status()).toBe(400);
   expect(response.headers()['location']).toBeUndefined();
   expect(await response.text()).not.toContain('javascript:');
+});
+
+test('mention popup follows the caret through wrapping, scrolling and IME composition', async ({page}) => {
+  await signIn(page, readerEmail!, readerPassword!);
+  await page.goto('/' + articleSlug);
+  await checkMentionCaret(page);
+});
+
+test('comment mentions pick real accounts at the caret without changing the reply', async ({ page }) => {
+  await signIn(page, readerEmail!, readerPassword!);
+  await page.goto('/' + articleSlug);
+  const field = page.getByTestId('comment-content');
+  const menu = page.getByTestId('comment-mentions');
+  const choice = page.locator('[data-testid="comment-mention-option"][data-handle="@follower_reader"]');
+  const searches: string[] = [];
+  page.on('request', request => {
+    if (request.url().includes('/api/comment/mentions')) searches.push(request.url());
+  });
+  // A popup is deliberately hidden when its caret is outside the viewport.
+  // Focus the field as a reader would, rather than filling an offscreen input.
+  await field.scrollIntoViewIfNeeded();
+  await field.click();
+  await field.fill('`@code` mail@example.org');
+  await expect(menu).toBeHidden();
+  await field.fill('谢谢@follower_');
+  await expect(choice).toBeVisible();
+  await expect(choice).toHaveAttribute('aria-selected', 'true');
+  await expect(choice).toContainText('Browser Follower');
+  await field.press('Enter');
+  await expect(field).toHaveValue('谢谢@follower_reader ');
+  await expect(menu).toBeHidden();
+  await expect(page.locator('#id_reply_to')).toHaveValue('');
+  await page.setViewportSize({width: 390, height: 780});
+  await field.scrollIntoViewIfNeeded();
+  await field.fill('before  after');
+  await field.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(7, 7));
+  await page.keyboard.insertText('@follower_reader');
+  await expect(choice).toBeInViewport();
+  await choice.click();
+  await expect(field).toHaveValue('before @follower_reader after');
+  await expect(field).toBeFocused();
+  await field.fill('Thanks @foll');
+  await expect(choice).toBeVisible();
+  await field.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(field).toHaveValue('Thanks @foll');
+  expect(searches.length).toBeGreaterThan(0);
+  expect(searches.every(url => !url.includes('example.org') && !url.includes('before') && !url.includes('resolve'))).toBeTruthy();
+  await field.fill('谢谢@follower_reader');
+  await expect(choice).toBeVisible();
+  await field.press('Tab');
+  await expect(field).toHaveValue('谢谢@follower_reader ');
+  const response = page.waitForResponse(r => r.url().endsWith('/api/comment') && r.request().method() === 'POST');
+  await page.getByTestId('comment-submit').click();
+  expect((await response).status()).toBe(200);
+  // The form navigates as soon as it decodes the body. Check the actual
+  // destination instead of racing that navigation for the response bytes.
+  await expect(page).toHaveURL(/\?thread=([a-f0-9-]{36})#comment-\1$/);
+  const id = new URL(page.url()).searchParams.get('thread');
+  const posted = page.locator('#comment-' + id);
+  await expect(posted.locator('a.mention')).toHaveAttribute('href', '/@follower_reader');
+  await expect(posted.locator('a.mention')).toHaveText('@Browser Follower');
+  await expect(posted.locator('a.mention')).toHaveAttribute('title', '@follower_reader');
+  await expect(posted.getByTestId('comment-permalink')).toHaveAttribute('href', '/' + articleSlug + '#comment-' + id);
+  await posted.getByTestId('comment-permalink').click();
+  await expect(page).toHaveURL(new RegExp('/' + articleSlug + '#comment-' + id + '$'));
+  await expect(posted).toHaveClass(/comment-focused/);
+  await expect(page.getByTestId('comment-back-to-article')).toHaveAttribute('href', '/' + articleSlug);
+  await page.goto('/replies/' + id);
+  await expect(page.getByTestId('site-article')).toContainText(articleTitle!);
+  await expect(page.locator('.h-entry')).toHaveCount(1);
+  await expect(page.locator('.h-entry .e-content a.mention')).toHaveText('@Browser Follower');
+  await expect(page.locator('.h-entry .u-in-reply-to')).toHaveAttribute('href', new RegExp('/' + articleSlug + '$'));
+  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href',new RegExp('/' + articleSlug + '$'));
+  await expect(posted).toHaveClass(/comment-focused/);
+  await expect(page.getByTestId('comment-location')).toBeInViewport();
+  await page.getByTestId('comment-back-to-article').click();
+  await expect(page).toHaveURL(new RegExp('/'+articleSlug+'$'));
 });
 
 test('article comment submission and reply use shared site selectors', async ({ page }) => {
@@ -3979,9 +4083,8 @@ test('notes keep compact comments inside the bubble and author metadata outside'
       await link.click();
       await expect(page).toHaveURL(new RegExp(target!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'));
       await expect(page.locator(new URL(page.url()).hash)).toBeVisible();
-      // A direct comment link opens that thread, not an unrelated first page.
-      // Return to the whole discussion before comparing every role badge.
-      await page.getByTestId('comments-back').click();
+      // A direct link keeps the entire flat page and its other role badges.
+      await expect(page.getByTestId('comment-entry')).toHaveCount(4);
       for (const badge of badgeColors) {
         await expect(page.getByTestId('comment-role').and(page.locator('.' + badge.role)).first(),
           'article comments preserve the readable role colors from the preview').toHaveCSS('color', badge.color);
@@ -4126,7 +4229,7 @@ test('public profiles show only public activity and comments distinguish every i
   const memberUIMessage = `Signed-in comment ${Date.now()}`;
   await page.getByTestId('comment-content').fill(memberUIMessage);
   await page.getByTestId('comment-submit').click();
-  const memberUI = page.locator('[id^="comment-"]').filter({ hasText: memberUIMessage }).first();
+  const memberUI = page.getByTestId('comment-entry').filter({ hasText: memberUIMessage });
   // Wait for the posted comment before checking the absence of a reader badge.
   await expect(memberUI).toBeVisible();
   await expect(memberUI.getByTestId('comment-role')).toHaveCount(0);
@@ -4139,7 +4242,10 @@ test('public profiles show only public activity and comments distinguish every i
     expect(response.status()).toBe(200);
     const created = await response.json();
     await page.goto('/'+articleSlug+'?thread='+created.id+'#comment-'+created.id, { waitUntil: 'domcontentloaded' });
-    return page.locator('[id^="comment-"]').filter({ hasText: message }).first();
+    const entry = page.locator('#comment-' + created.id);
+    await expect(entry).toHaveAttribute('data-testid', 'comment-entry');
+    await expect(entry).toContainText(message);
+    return entry;
   };
   const member = await postAs(`Member identity ${Date.now()}`);
   await expect(member.getByTestId('comment-role')).toHaveCount(0);
@@ -5730,6 +5836,39 @@ test('comments are Markdown with a live preview, proxied images and no raw HTML'
   await expect(posted.locator('strong')).toHaveText('Bold words');
   await expect(posted.locator('b')).toHaveCount(0);
   await expect(posted.locator('img')).toHaveAttribute('src', /^\/r\/img\?u=[A-Za-z0-9_-]+&s=[0-9a-f]+$/);
+
+  // A blog reply has different actions and provenance, not a separate layout.
+  const local = page.locator('#comment-' + payload.id);
+  const blog = page.locator('#comment-list > [data-testid="comment-entry"].webmention');
+  await expect(blog).toHaveCount(1);
+  await expect(blog.locator('[data-testid="comment-plain"].p-content')).toHaveText('A response without a photo.');
+  await expect(blog.locator('form, [data-comment-id], [data-report-kind]')).toHaveCount(0);
+  const metrics = (entry: Locator) => entry.evaluate(row => {
+    const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
+    const image = box('.gravatar img, .comment-avatar img');
+    const body = box('[data-testid="comment-markdown"], [data-testid="comment-plain"]');
+    return {
+      avatar: image.left, width: image.width, height: image.height,
+      author: box('[data-testid="comment-author-link"], [data-testid="webmention-author"]').left,
+      body: body.left, actions: box('.comment-actions').left,
+      replyHeight: box('.comment-reply-btn').height,
+    };
+  });
+  for (const width of [1100, 390, 320]) {
+    await page.setViewportSize({width, height: 844});
+    await page.evaluate(() => document.fonts.ready);
+    await expect.poll(() => metrics(blog)).toEqual(await metrics(local));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (siteTheme === 'cactus' && width >= 900) {
+      const submit = (await page.getByTestId('comment-submit').boundingBox())!;
+      const nav = (await page.locator('#header-post #nav').boundingBox())!;
+      expect(submit.x + submit.width).toBeLessThan(nav.x);
+    }
+  }
+  await blog.locator('.webmention-reply').click();
+  await expect(page.locator('.webmention + #reply')).toBeVisible();
+  await expect(page.locator('#comment_reply_target')).toHaveAttribute('data-webmention-id', (await blog.getAttribute('id'))!.slice('comment-'.length));
+  await expect(page.locator('#id_reply_to')).toHaveValue('');
 });
 
 test('responses without a photo use a local fallback on a visible backing', async ({ page }) => {
@@ -5743,7 +5882,7 @@ test('responses without a photo use a local fallback on a visible backing', asyn
   // The author box took its baseline from the avatar image, lifting the name
   // about 10px above the date beside it. A zero-height marker finds each
   // text baseline.
-  const offset = await page.locator('.response-byline').first().evaluate(line => {
+  const offset = await page.locator('#comment-list .webmention.h-cite').first().evaluate(line => {
     const baseline = (element: Element) => { const marker = document.createElement('span'); marker.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline'; element.prepend(marker); const y = marker.getBoundingClientRect().top; marker.remove(); return y; };
     return baseline(line.querySelector('time')!) - baseline(line.querySelector('.p-name')!);
   });
@@ -6526,23 +6665,24 @@ test('members follow other sites, reply, like and boost from the reading page', 
   await page.locator('#post-' + followingPostID).getByTestId('remote-post-boost-button').click();
   await expect(page.locator('#post-' + followingPostID).getByTestId('remote-post-boost-button')).toHaveAttribute('aria-pressed', 'true');
 
-  // The post's page shows its discussion as a thread: Kai's reply with
-  // Lin's answer under it, then the member's reply with Lin's thanks.
+  // Independent branches interleave by time. Each answer links to its own parent.
   await page.locator('#post-' + followingPostID).getByTestId('remote-post-reply').click();
   await expect(page).toHaveURL(new RegExp('/following/posts/' + followingPostID));
   const entries = page.getByTestId('discussion-entry');
   await expect(entries).toHaveCount(4);
-  const expected: [string, string][] = [['river walk', '1'], ['Going there tomorrow', '2'], ['spring', '1'], ['Thank you!', '2']];
-  for (const [index, [text, depth]] of expected.entries()) {
+  for (const [index, text] of ['river walk', 'spring', 'Going there tomorrow', 'Thank you!'].entries()) {
     await expect(entries.nth(index)).toContainText(text);
-    await expect(entries.nth(index)).toHaveAttribute('data-depth', depth);
+  }
+  for (const index of [2, 3]) {
+    const parent = await entries.nth(index - 2).getAttribute('id');
+    await expect(entries.nth(index).locator('.discussion-parent')).toHaveAttribute('href', '#' + parent);
   }
   for (const action of ['discussion-like', 'discussion-boost']) {
-    await expect(entries.nth(2).getByTestId(action)).toHaveCount(0);
+    await expect(entries.nth(1).getByTestId(action)).toHaveCount(0);
     await expect(entries.nth(3).getByTestId(action)).toBeVisible();
   }
-  const indent = async (index: number) => entries.nth(index).evaluate(node => node.getBoundingClientRect().left);
-  expect(await indent(1), 'an answer is indented under what it answers').toBeGreaterThan(await indent(0));
+  const offsets = await entries.evaluateAll(items => items.map(item => item.getBoundingClientRect().left));
+  expect(new Set(offsets).size, 'no indentation at any reply depth').toBe(1);
   // Cached replies stay visible while the public thread awaits a fetch worker.
   const pending = page.getByTestId('following-discussion-pending');
   await expect(pending).toBeVisible();
@@ -6574,16 +6714,16 @@ test('members follow other sites, reply, like and boost from the reading page', 
   await page.getByTestId('following-reply-submit').click();
   await expect(page).toHaveURL(new RegExp('/following/posts/' + followingPostID + '\\?focus_post=[0-9a-f-]{36}&focus=([0-9a-f-]{36})#d-\\1$'));
   await expect(entries).toHaveCount(5);
-  await expect(entries.nth(2)).toContainText('Which bridge?');
-  await expect(entries.nth(2)).toHaveAttribute('data-depth', '2');
-  await expectReplyHighlight(entries.nth(2));
+  await expect(entries.last()).toContainText('Which bridge?');
+  await expect(entries.last().locator('.discussion-parent')).toContainText('Kai Remote');
+  await expectReplyHighlight(entries.last());
   await expect(page.locator('#following-reply-title')).toContainText('Lin Remote');
 
   // Reply to the post itself; the reply also has a public page of its own.
   await page.getByTestId('following-reply-content').fill('So **pretty**. Where is this park?');
   await page.getByTestId('following-reply-submit').click();
   const mine = entries.filter({ hasText: 'Where is this park?' });
-  await expect(mine).toHaveAttribute('data-depth', '1');
+  await expect(mine.locator('.discussion-parent')).toHaveCount(0);
   await expectReplyHighlight(mine);
   await mine.locator('.discussion-date').click();
   await expect(page).toHaveURL(/\/replies\/[0-9a-f-]{36}$/);

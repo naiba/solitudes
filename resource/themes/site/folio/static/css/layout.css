@@ -32,12 +32,9 @@ body > .folio-header, body > .folio-footer { flex: none; }
 /* Independently stacked settings columns avoid stretched, empty grid cells. */
 .page-content { display: flow-root; font-size: 1rem; line-height: 1.8; }
 .page-content > :first-child { margin-top: 0; }
-.comment-navigation { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: .75rem 0 1rem; }
 /* Under a thread whose comments were closed: the reason there is no form. */
 .comments-closed { margin: 1rem 0 0; font-size: .875rem; color: var(--muted); }
 .comment-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; }
-.comment-navigation a, .comment-thread-link { display: inline-flex; align-items: center; min-height: 36px; font-size: .85rem; }
-@media (max-width: 500px) { .comment-children { margin-left: .75rem; padding-left: .75rem; } }
 
 .revision-compare-link { display: inline-flex; align-items: center; min-height: 36px; margin-top: .5rem; font-size: .8rem; }
 .article-updated-by { font-size: .75rem; color: var(--muted); }

@@ -197,27 +197,19 @@ html:has(body[data-workspace="/account"]) { scrollbar-gutter: stable; }
 .discussion-list { list-style: none; padding: 0; }
 .discussion-entry { padding: .75rem 0; scroll-margin-top: 1rem; }
 .discussion-entry + .discussion-entry { border-top: 1px solid var(--border-color); }
-.discussion-entry:not([data-depth="1"]) { padding-left: .75rem; box-shadow: inset 2px 0 var(--border-color); }
-.discussion-entry[data-depth="2"] { margin-left: 1.125rem; }
-.discussion-entry[data-depth="3"] { margin-left: 2.25rem; }
-.discussion-entry[data-depth="4"] { margin-left: 3.375rem; }
 .discussion-byline { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .5rem; }
 .discussion-avatar { width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--bg-tertiary); object-fit: cover; }
 .discussion-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .375rem; min-width: 0; }
-.discussion-handle, .discussion-parent { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.discussion-handle { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discussion-author { font-size: .8125rem; font-weight: 600; color: var(--text-primary); text-decoration: none; }
 .discussion-author:hover { color: var(--text-primary); }
-.discussion-handle, .discussion-parent { font-size: .8125rem; color: var(--text-secondary); }
+.discussion-handle { font-size: .8125rem; color: var(--text-secondary); }
 .discussion-date { font-size: .8125rem; color: var(--text-secondary); text-decoration: none; white-space: nowrap; }
 .discussion-date:hover { color: var(--text-primary); }
 .discussion-content { margin-top: .375rem; font-size: 1rem; line-height: 1.6; }
+.discussion-content .discussion-parent { overflow-wrap:anywhere; font-weight:600; color:var(--text-primary); }
 .discussion-deleted { margin-top: .375rem; font-size: .75rem; color: var(--text-secondary); }
 .discussion-actions { margin-top: .1875rem; }
-@media (max-width: 34rem) {
-  .discussion-entry[data-depth="2"] { margin-left: .5rem; }
-  .discussion-entry[data-depth="3"] { margin-left: 1rem; }
-  .discussion-entry[data-depth="4"] { margin-left: 1.5rem; }
-}
 .discussion-entry:target {
   background: var(--bg-tertiary);
   padding-inline: .8rem;

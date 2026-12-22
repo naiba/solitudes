@@ -23,6 +23,8 @@ import (
 
 	"github.com/blevesearch/bleve/v2"
 	"github.com/hashicorp/go-uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/lib/pq"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/driver/postgres"
@@ -39,23 +41,27 @@ func newPostgresIdentityTestDB(t testing.TB) *gorm.DB {
 	if dsn == "" {
 		t.Skip("set SOLITUDES_TEST_POSTGRES_DSN to a dedicated PostgreSQL test database")
 	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	model.KeepTextValid(db)
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB.SetMaxOpenConns(1)
-	sqlDB.SetMaxIdleConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
 	random, err := uuid.GenerateUUID()
 	if err != nil {
 		t.Fatal(err)
 	}
 	schema := "solitudes_test_" + strings.ReplaceAll(random, "-", "")
+	// Cancelling an in-flight suggestion can retire the pgx connection.
+	// Every replacement must still use this fixture's schema, never public.
+	config, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.RuntimeParams["search_path"] = schema
+	sqlDB := stdlib.OpenDB(*config)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	sqlDB.SetMaxOpenConns(1)
+	sqlDB.SetMaxIdleConns(1)
+	db, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	model.KeepTextValid(db)
 	quoted := pq.QuoteIdentifier(schema)
 	if err := db.Exec("CREATE SCHEMA " + quoted).Error; err != nil {
 		t.Fatal(err)
@@ -65,11 +71,6 @@ func newPostgresIdentityTestDB(t testing.TB) *gorm.DB {
 			t.Errorf("remove temporary test schema %s: %v", schema, err)
 		}
 	})
-	// Never fall back to public: existing application tables would hide missing
-	// fixture migrations and could expose non-test data to a test query.
-	if err := db.Exec("SET search_path TO " + quoted).Error; err != nil {
-		t.Fatal(err)
-	}
 	// uuid-ossp is database-wide and may already belong to another test's
 	// temporary schema. Keep this fixture self-contained instead.
 	if err := db.Exec(`CREATE FUNCTION uuid_generate_v4() RETURNS uuid LANGUAGE SQL AS 'SELECT gen_random_uuid()'`).Error; err != nil {
@@ -83,6 +84,11 @@ func newPostgresIdentityTestDB(t testing.TB) *gorm.DB {
 
 func TestPostgresIdentityFixtureIsIsolated(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxIdleConns(0)
 	var isolated bool
 	if err := db.Raw(`SELECT cardinality(current_schemas(false)) = 1
  AND current_schema() LIKE 'solitudes_test_%'`).Scan(&isolated).Error; err != nil {

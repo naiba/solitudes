@@ -434,12 +434,6 @@ func composeRecipientsJSON(recipients []composeRecipient) string {
 	return string(encoded)
 }
 
-// likeEscaper makes typed text literal in a LIKE pattern.
-var likeEscaper = strings.NewReplacer(likeEscape, likeEscape+likeEscape, "%", likeEscape+"%", "_", likeEscape+"_")
-
-// likeEscape is the escape character of LIKE patterns.
-const likeEscape = string(rune(92))
-
 // maxRecipientSuggestions bounds the suggestions of one search.
 const maxRecipientSuggestions = 8
 
@@ -456,35 +450,21 @@ func messageRecipientSuggestions(writer http.ResponseWriter, httpRequest *http.R
 	if query == "" || utf8.RuneCountInString(query) > 200 {
 		return writeJSON(writer, http.StatusOK, suggestions)
 	}
-	user, host, _ := strings.Cut(query, "@")
-	like := func(text string) string {
-		return likeEscaper.Replace(strings.ToLower(text))
-	}
-	db := solitudes.System.DB
-	search := db.Model(&model.RemoteActor{}).Where("inbox <> ''")
-	if host != "" {
-		search = search.Where("lower(preferred_username) LIKE ? AND lower(split_part(id, '/', 3)) LIKE ?", like(user)+"%", like(host)+"%")
-	} else {
-		search = search.Where("lower(preferred_username) LIKE ? OR lower(name) LIKE ? OR lower(split_part(id, '/', 3)) LIKE ?",
-			like(user)+"%", "%"+like(user)+"%", like(user)+"%")
-	}
+	// The private picker keeps its existing remote-only directory. Unlike a
+	// public composer it can rank accounts from private correspondence.
+	const recipients = `WITH profiles AS (
+        SELECT id, preferred_username AS username, name, icon, split_part(id, '/', 3) AS host
+        FROM remote_actors WHERE inbox<>'' AND preferred_username<>''
+    )` + accountMatches + ` SELECT id, username AS preferred_username, name, icon
+    FROM matches WHERE quality IS NOT NULL ORDER BY quality, CASE
+        WHEN EXISTS (SELECT 1 FROM followed_sources f WHERE f.account_id=@viewer AND f.kind='fediverse' AND f.target=matches.id) THEN 0
+        WHEN EXISTS (SELECT 1 FROM fediverse_followers r WHERE r.account_id=@viewer AND NOT r.pending AND r.actor_id=matches.id) THEN 1
+        WHEN id IN (SELECT p.author_id FROM remote_post_recipients x JOIN remote_posts p ON p.id=x.post_id WHERE x.account_id=@viewer AND NOT x.held_as_spam) THEN 2
+        ELSE 3 END, lower(name), id LIMIT @limit`
+	args := accountMatchParameters(account, strings.ToLower(query))
+	args["limit"] = maxRecipientSuggestions * 2
 	var actors []model.RemoteActor
-	// The closest first, then by name, in one ordering clause: a second
-	// Order call for the name replaced it, and the ranking was ignored.
-	// Those who wrote to the member are one set, looked up once: checked
-	// for each candidate, every candidate's posts were read again, over
-	// 25 ms for a few hundred known accounts. A message held for the
-	// member does not count: its sender went to the top of the list.
-	//
-	// An exact match comes before all: ranked by closeness, typing a full
-	// address showed another account first whose address began the same
-	// way ("kai" before "kaiser" was not guaranteed).
-	closeness := clause.OrderBy{Expression: clause.Expr{SQL: `CASE WHEN lower(preferred_username) = ? AND (? = '' OR lower(split_part(id, '/', 3)) = ?) THEN 0 ELSE 1 END, CASE
-		WHEN EXISTS (SELECT 1 FROM followed_sources f WHERE f.account_id = ? AND f.kind='fediverse' AND f.target = remote_actors.id) THEN 0
-		WHEN EXISTS (SELECT 1 FROM fediverse_followers r WHERE r.account_id = ? AND NOT r.pending AND r.actor_id = remote_actors.id) THEN 1
-		WHEN remote_actors.id IN (SELECT p.author_id FROM remote_post_recipients x JOIN remote_posts p ON p.id = x.post_id WHERE x.account_id = ? AND NOT x.held_as_spam) THEN 2
-		ELSE 3 END, lower(name), id`, Vars: []any{strings.ToLower(user), strings.ToLower(host), strings.ToLower(host), account.ID, account.ID, account.ID}}}
-	if err := search.Clauses(closeness).Limit(maxRecipientSuggestions * 2).Find(&actors).Error; err != nil {
+	if err := solitudes.System.DB.Raw(recipients, args).Scan(&actors).Error; err != nil {
 		return err
 	}
 	for i := range actors {

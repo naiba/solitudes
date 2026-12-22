@@ -36,7 +36,7 @@ func TestPostgresCommentInteractions(t *testing.T) {
 	checkSaved := func(token string, visible bool) {
 		t.Helper()
 		code, body, _ := s.page(t, "GET", savedPostsPath, token, nil)
-		if code != 200 || strings.Contains(body, c.Content) != visible || strings.Contains(body, "?thread="+c.ID+"#comment-"+c.ID) != visible {
+		if code != 200 || strings.Contains(body, c.Content) != visible || strings.Contains(body, articlePathOf(&s.post)+"#comment-"+c.ID) != visible {
 			t.Fatalf("saved comment visibility for %s, want %v, status %d", token, visible, code)
 		}
 	}
@@ -110,7 +110,7 @@ func TestPostgresCommentInteractions(t *testing.T) {
 			t.Fatalf("lost quoting post: %v", err)
 		}
 		card, err := localQuotedPost(s.db, *q.OutgoingQuote)
-		if err != nil || (card != nil) != visible || card != nil && (card.Text != c.Content || card.QuoteURL() != articlePathOf(&s.post)+"?thread="+c.ID+"#comment-"+c.ID) {
+		if err != nil || (card != nil) != visible || card != nil && (card.Text != c.Content || card.QuoteURL() != articlePathOf(&s.post)+"#comment-"+c.ID) {
 			t.Fatalf("wrong quote card: %+v %v", card, err)
 		}
 	}

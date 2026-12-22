@@ -34,6 +34,8 @@ func TestPostgresCommentEmailReceipt(t *testing.T) {
 			if err := model.MigrateNotifications(s.db); err != nil {
 				t.Fatal(err)
 			}
+			bindNoticeAccount(t, s, &s.reader, 22, nil)
+			telegram := captureTelegram(t)
 			var mailBody string
 			port, received := startMailCatcherBeforeAck(t, func(raw string) {
 				msg, err := mail.ReadMessage(strings.NewReader(raw))
@@ -82,6 +84,21 @@ func TestPostgresCommentEmailReceipt(t *testing.T) {
 				t.Fatalf("comment response %d: %s", result.Code, result.Body)
 			}
 			deliverNotifications()
+			location := "?thread=" + answer["id"] + "#comment-" + answer["id"]
+			link := articlePathOf(&s.post) + location
+			notices, err := readerNotifications(s.db, &s.reader)
+			var replies []string
+			for _, notice := range notices {
+				if notice.Kind == "reply" {
+					replies = append(replies, notice.Link)
+				}
+			}
+			if err != nil || len(replies) != 1 || replies[0] != link {
+				t.Fatalf("in-app reply links: %v, want %q (%v)", replies, link, err)
+			}
+			if len(*telegram) != 1 || !strings.HasSuffix((*telegram)[0], "\n"+publicBaseURL()+link) {
+				t.Fatalf("Telegram reply link: %v, want %q", *telegram, link)
+			}
 			check := func(want string) string {
 				t.Helper()
 				var reply model.Comment
@@ -112,12 +129,13 @@ func TestPostgresCommentEmailReceipt(t *testing.T) {
 			if err := s.db.Model(&s.post).UpdateColumn("slug", "文章?%#").Error; err != nil {
 				t.Fatal(err)
 			}
-			if code, _, loc := s.page(t, "GET", "/r/"+token, "", nil); code != 302 || loc != "/"+url.PathEscape("文章?%#") {
-				t.Fatalf("renamed article: %d %s", code, loc)
+			wantLink := "/" + url.PathEscape("文章?%#") + location
+			if code, _, loc := s.page(t, "GET", "/r/"+token, "", nil); code != 302 || loc != wantLink {
+				t.Fatalf("tracking redirect after rename: %d %q, want %q", code, loc, wantLink)
 			}
 			check("read")
-			if strings.Contains(mailBody, "A reply") || strings.Contains(mailBody, s.reader.Email) || strings.Contains(mailBody, s.author.Email) {
-				t.Fatal("private email contained the reply or an address")
+			if strings.Contains(mailBody, "A reply") || strings.Contains(mailBody, s.reader.Email) || strings.Contains(mailBody, s.author.Email) || strings.Contains(mailBody, answer["id"]) {
+				t.Fatal("private email contained the reply, its identifier or an address")
 			}
 			if err := s.db.Model(&s.post).UpdateColumn("visibility", "private").Error; err != nil {
 				t.Fatal(err)

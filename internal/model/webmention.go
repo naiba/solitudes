@@ -27,8 +27,11 @@ type Webmention struct {
 	// source without a path ("https://host?1") gave "host?1", and such
 	// notifications never counted against their host.
 	SourceHost string `gorm:"type:varchar(255);not null;default:'';index:idx_webmentions_queued_source_host,where:needs_check"`
-	Target     string `gorm:"not null;uniqueIndex:idx_webmention_article_source_target"`
-	Status     string `gorm:"type:varchar(16);not null;default:pending;index"`
+	// A backlink to one particular local comment must not be reinterpreted
+	// as a reply to the whole article if the comment is hidden or removed.
+	TargetCommentID *string `gorm:"type:uuid;index:idx_webmention_comment,where:target_comment_id IS NOT NULL" json:"-" form:"-"`
+	Target          string  `gorm:"not null;uniqueIndex:idx_webmention_article_source_target"`
+	Status          string  `gorm:"type:varchar(16);not null;default:pending;index"`
 	// Attempts counts failed fetches of the source, so an unreachable site is
 	// retried a few times and then dropped instead of being polled forever.
 	Attempts int `gorm:"not null;default:0"`

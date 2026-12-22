@@ -1,0 +1,9 @@
+{{define "admin/publication_mentions"}}
+{{if .PersonalFederated}}
+<link rel="stylesheet" href="/static/site/shared/comment-mentions.css?v=compact">
+<div class="comment-mentions publication-mentions" hidden data-testid="publication-mentions">
+    <div role="listbox" id="publication-mention-list" aria-label="{{.Tr.T "publication_mentions"}}"></div>
+</div>
+<script type="module" src="/static/admin/default/publication-mentions.js"></script>
+{{end}}
+{{end}}

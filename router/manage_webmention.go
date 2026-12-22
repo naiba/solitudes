@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
@@ -111,7 +112,11 @@ func moderateWebmentionByID(rawID, action string, record moderationRecord) error
 	return solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
 		// Changed only from the other state: hiding a hidden response
 		// was recorded as a change that never was.
-		result := tx.Model(&model.Webmention{}).Where("id = ? AND is_spam = ?", id.String(), !hidden).Update("is_spam", hidden)
+		if err := lockWebmentionArticle(tx, id.String()); err != nil {
+			return err
+		}
+		var mention model.Webmention
+		result := tx.Model(&mention).Clauses(clause.Returning{}).Where("id = ? AND is_spam = ?", id.String(), !hidden).Update("is_spam", hidden)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -125,7 +130,7 @@ func moderateWebmentionByID(rawID, action string, record moderationRecord) error
 			}
 			return errBatchUnchanged
 		}
-		if err := syncWebmentionReplies(tx, "comments.webmention_id=?", id.String(), !hidden); err != nil {
+		if err := syncModeratedWebmention(tx, &mention, !hidden); err != nil {
 			return err
 		}
 		return record.writeIn(tx)
@@ -148,23 +153,40 @@ func deleteWebmentionByID(rawID string, record moderationRecord) error {
 	if err != nil {
 		return newHTTPError(http.StatusNotFound)
 	}
-	var photos []string
+	var mention model.Webmention
 	if err := solitudes.System.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Raw("DELETE FROM webmentions WHERE id = ? RETURNING author_photo", id.String()).Scan(&photos).Error; err != nil {
+		if err := lockWebmentionArticle(tx, id.String()); err != nil {
 			return err
 		}
-		if len(photos) == 0 {
+		if err := tx.Raw("DELETE FROM webmentions WHERE id = ? RETURNING id, article_id, type, author_photo", id.String()).Scan(&mention).Error; err != nil {
+			return err
+		}
+		if mention.ID == "" {
 			return newHTTPError(http.StatusNotFound)
 		}
-		if err := syncWebmentionReplies(tx, "comments.webmention_id=?", id.String(), false); err != nil {
+		if err := syncModeratedWebmention(tx, &mention, false); err != nil {
 			return err
 		}
 		return record.writeIn(tx)
 	}); err != nil {
 		return err
 	}
-	forgetCachedImages(photos)
+	forgetCachedImages([]string{mention.AuthorPhoto})
 	return nil
+}
+
+// Take the same lock order as verification and replies: article, then response.
+func lockWebmentionArticle(tx *gorm.DB, id string) error {
+	return tx.Exec("SELECT id FROM articles WHERE id=(SELECT article_id FROM webmentions WHERE id=?) FOR UPDATE", id).Error
+}
+
+func syncModeratedWebmention(tx *gorm.DB, mention *model.Webmention, publish bool) error {
+	if mention.Type == "reply" {
+		if err := recountArticleComments(tx, mention.ArticleID); err != nil {
+			return err
+		}
+	}
+	return syncWebmentionReplies(tx, "comments.webmention_id=?", mention.ID, publish)
 }
 
 // updateByUUID updates one row named by a UUID; a missing row, or one

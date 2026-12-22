@@ -129,13 +129,28 @@ BEGIN
   IF parent_id IS NOT NULL AND parent_id IS DISTINCT FROM NEW.account_id THEN
    PERFORM queue_personal_notice(parent_id,CASE WHEN NEW.article_id IS NULL THEN 'discussion' ELSE 'article' END,NEW.id::text,'reply');
   END IF;
+  -- The same recipient may be the author, the parent and be named twice.
+  -- A direct reply takes priority over a comment, then a mention.
+  IF NEW.article_id IS NOT NULL AND NEW.mention_targets IS NOT NULL AND (NEW.account_id IS NOT NULL OR NEW.source='activitypub') THEN
+   PERFORM queue_personal_notice(target.id,'article',NEW.id::text,'mention')
+    FROM (SELECT DISTINCT value::uuid AS id FROM jsonb_each_text(NEW.mention_targets)
+          WHERE value ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') target
+    WHERE target.id IS DISTINCT FROM NEW.account_id AND target.id IS DISTINCT FROM parent_id AND target.id IS DISTINCT FROM owner_id;
+  END IF;
  WHEN 'article_likes','article_actions','webmentions' THEN
   SELECT author_id INTO owner_id FROM articles WHERE id=NEW.article_id AND visibility='public';
   IF owner_id IS NULL THEN RETURN NULL; END IF;
   IF TG_TABLE_NAME='webmentions' THEN
    IF NEW.status='verified' AND NOT NEW.is_spam AND NOT NEW.held_while_closed AND NEW.type<>'bookmark'
     AND (TG_OP='INSERT' OR OLD.status<>'verified' OR OLD.is_spam OR OLD.held_while_closed) THEN
-    PERFORM queue_personal_notice(owner_id,'reaction',NEW.id::text,CASE WHEN NEW.type IN ('like','repost') THEN NEW.type ELSE 'webmention' END);
+    event_kind:=CASE WHEN NEW.type IN ('like','repost') THEN NEW.type ELSE 'webmention' END;
+    PERFORM queue_personal_notice(owner_id,'reaction',NEW.id::text,event_kind);
+    IF NEW.target_comment_id IS NOT NULL THEN
+     SELECT account_id INTO parent_id FROM comments WHERE id=NEW.target_comment_id AND article_id=NEW.article_id;
+     IF parent_id IS NOT NULL AND parent_id<>owner_id THEN
+      PERFORM queue_personal_notice(parent_id,'reaction',NEW.id::text,event_kind);
+     END IF;
+    END IF;
    END IF;
   ELSIF owner_id<>NEW.account_id THEN
    IF TG_TABLE_NAME='article_likes' THEN

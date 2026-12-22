@@ -1,8 +1,8 @@
 package router
 
 import (
-	"errors"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -12,104 +12,110 @@ import (
 	"github.com/naiba/solitudes/pkg/pagination"
 )
 
-// Page direct replies, not an unbounded recursive tree. Every thread remains
-// navigable, including deep replies; ancestors must belong to this article and
-// be visible before any reply content is returned.
-func articleComments(writer http.ResponseWriter, httpRequest *http.Request, article *model.Article) (*pagination.Paginator, pageNavigation, string, error) {
-	page, err := listPage(queryValue(httpRequest, "comment_page"))
+const articleDiscussion = `WITH RECURSIVE discussion_articles AS (
+ SELECT id, visibility FROM articles WHERE id=?
+), ` + model.ArticleDiscussionCTE
+
+// Rank only IDs and dates. Resolve the permalink, total and page in the same
+// snapshot, then join the bodies and reply contexts for that window only.
+// The LEFT JOIN preserves the count even for an empty or out-of-range page.
+func discussionPage(db *gorm.DB, article *model.Article, page, limit int, focus *string) (*pagination.Paginator, error) {
+	var rows []struct {
+		model.Comment
+		Total, Page                                                      int
+		EntryID, ParentName, BlogAuthor                                  string
+		ParentAccountID, ParentRemoteActor, ParentHandle, VerifiedSource string
+		Published                                                        time.Time
+
+		Webmention                         bool
+		SourceURL, Permalink, ResponseText string
+		AuthorName, AuthorURL, AuthorPhoto string
+		RemoteActorID                      string
+		TargetCommentID                    *string
+	}
+	err := db.Raw(articleDiscussion+`, ranked AS (
+ SELECT id, webmention, published, (row_number() OVER (ORDER BY published DESC, id DESC, webmention)-1)/? + 1 AS page
+ FROM discussion
+), requested AS (
+ SELECT count(*) AS total, CASE WHEN ?::uuid IS NULL THEN ? ELSE coalesce(min(page) FILTER (WHERE id=?),0) END AS page FROM ranked
+)
+SELECT c.*, requested.total, requested.page, r.id AS entry_id, r.published, r.webmention,
+ coalesce(nullif(author.nickname,''), parent.nickname) AS parent_name, parent.account_id AS parent_account_id,
+ parent.remote_author_url AS parent_remote_actor, CASE WHEN NOT author.directory_hidden AND author.disabled_at IS NULL THEN '@' || author.username END AS parent_handle,
+ answered.author_name AS blog_author, answered.source AS verified_source,
+ w.source AS source_url, w.url AS permalink, w.author_name, w.author_url, w.author_photo,
+ w.remote_actor_id, w.content AS response_text, w.target_comment_id
+FROM requested LEFT JOIN ranked r ON r.page=requested.page
+LEFT JOIN comments c ON NOT r.webmention AND c.id=r.id
+LEFT JOIN webmentions w ON r.webmention AND w.id=r.id
+LEFT JOIN comments parent ON parent.id=coalesce(c.reply_to,w.target_comment_id)
+LEFT JOIN accounts author ON author.id=parent.account_id
+LEFT JOIN webmentions answered ON answered.id=c.webmention_id AND answered.remote_actor_id=''
+ AND EXISTS (SELECT 1 FROM discussion d WHERE d.webmention AND d.id=answered.id)
+ORDER BY r.published DESC,r.id DESC,r.webmention`, article.ID, limit, focus, page, focus).Scan(&rows).Error
 	if err != nil {
-		return nil, pageNavigation{}, "", err
+		return nil, err
 	}
-	thread := queryValue(httpRequest, "thread")
-	key := "comment_page"
-	query := visibleComments(solitudes.System.DB).Preload("Account", publicCommentAuthor).Where("article_id = ?", article.ID)
-	var parent model.Comment
-	if thread != "" {
-		if _, err := uuid.Parse(thread); err != nil {
-			return nil, pageNavigation{}, "", newHTTPError(http.StatusBadRequest)
-		}
-		page, err = listPage(queryValue(httpRequest, "replies_page"))
-		if err != nil {
-			return nil, pageNavigation{}, "", err
-		}
-		key = "replies_page"
-		if err := query.Session(&gorm.Session{}).Where(`id = ? AND NOT EXISTS (
-			WITH RECURSIVE ancestors AS (
-			 SELECT id, reply_to, is_spam, held_while_closed, article_id FROM comments WHERE id = ?
-			 UNION SELECT p.id, p.reply_to, p.is_spam, p.held_while_closed, p.article_id FROM comments p JOIN ancestors a ON p.id = a.reply_to
-			) SELECT 1 FROM ancestors WHERE is_spam = true OR held_while_closed = true OR article_id <> ?
-		)`, thread, thread, article.ID).Take(&parent).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, pageNavigation{}, "", newHTTPError(http.StatusNotFound)
-			}
-			return nil, pageNavigation{}, "", err
-		}
-		query = query.Where("reply_to = ?", thread)
-	} else {
-		query = query.Where("reply_to IS NULL")
+	if len(rows) == 0 || rows[0].Page == 0 {
+		return nil, newHTTPError(http.StatusNotFound)
 	}
-	var comments []*model.Comment
-	order := "created_at DESC, id DESC"
-	if thread != "" {
-		order = "created_at ASC, id ASC"
+	comments := make([]*model.Comment, 0, len(rows))
+	for i := range rows {
+		r := &rows[i]
+		if r.EntryID == "" {
+			continue
+		}
+		c := &r.Comment
+		if r.Webmention {
+			c.ID, c.CreatedAt, c.Nickname, c.Content = r.EntryID, r.Published, r.AuthorName, r.ResponseText
+			c.ReplyTo, c.Source = r.TargetCommentID, "webmention"
+			c.WebmentionReply = &model.Webmention{ID: r.EntryID, Type: "reply", CreatedAt: r.Published,
+				Source: r.SourceURL, URL: r.Permalink, AuthorName: r.AuthorName, AuthorURL: r.AuthorURL,
+				AuthorPhoto: r.AuthorPhoto, Content: r.ResponseText, RemoteActorID: r.RemoteActorID, TargetCommentID: r.TargetCommentID}
+		}
+		c.Article, c.ReplyAuthor, c.WebmentionAuthor = article, r.ParentName, r.BlogAuthor
+		c.ReplyAccountID, c.ReplyRemoteActor, c.ReplyHandle, c.BlogSource = r.ParentAccountID, r.ParentRemoteActor, r.ParentHandle, r.VerifiedSource
+		comments = append(comments, c)
 	}
-	pg, err := pagination.Paging(&pagination.Param{DB: query, Page: page, Limit: 20, OrderBy: []string{order}}, &comments)
-	if err != nil {
-		return nil, pageNavigation{}, "", err
-	}
-	if thread == "" {
-		// Preview up to three direct replies per root using one bounded query.
-		ids := make([]string, 0, len(comments))
-		parents := make(map[string]*model.Comment)
-		for _, comment := range comments {
-			ids = append(ids, comment.ID)
-			parents[comment.ID] = comment
-		}
-		if len(ids) > 0 {
-			var previews []*model.Comment
-			if err := solitudes.System.DB.Raw(`SELECT * FROM (
-			 SELECT comments.*, ROW_NUMBER() OVER (PARTITION BY reply_to ORDER BY created_at, id) AS position
-			 FROM comments WHERE article_id = ? AND is_spam = false AND held_while_closed = false AND reply_to IN ?
-			) AS ranked WHERE position <= 3 ORDER BY created_at, id`, article.ID, ids).Scan(&previews).Error; err != nil {
-				return nil, pageNavigation{}, "", err
-			}
-			if err := loadCommentAccounts(previews); err != nil {
-				return nil, pageNavigation{}, "", err
-			}
-			for _, reply := range previews {
-				parents[*reply.ReplyTo].ChildComments = append(parents[*reply.ReplyTo].ChildComments, reply)
-			}
-		}
-	} else {
-		parent.ChildComments = comments
-		comments = []*model.Comment{&parent}
-	}
-	var all []*model.Comment
-	for _, comment := range comments {
-		all = append(all, comment)
-		all = append(all, comment.ChildComments...)
-	}
-	ids := make([]string, 0, len(all))
-	for _, comment := range all {
-		comment.Article = article
-		ids = append(ids, comment.ID)
-	}
-	if len(ids) > 0 {
-		var counts []struct {
-			ReplyTo string
-			Count   int64
-		}
-		if err := solitudes.System.DB.Model(&model.Comment{}).Select("reply_to, count(*) AS count").Where("article_id = ? AND is_spam = false AND held_while_closed = false AND reply_to IN ?", article.ID, ids).Group("reply_to").Scan(&counts).Error; err != nil {
-			return nil, pageNavigation{}, "", err
-		}
-		countMap := make(map[string]int64)
-		for _, count := range counts {
-			countMap[count.ReplyTo] = count.Count
-		}
-		for _, comment := range all {
-			comment.ReplyCount = countMap[comment.ID]
-		}
+	if err := loadCommentAccountsFrom(db, comments); err != nil {
+		return nil, err
 	}
 	article.Comments = comments
-	return pg, withPageJump(pageNavigationFor(writer, httpRequest, key, page, page < pg.TotalPage, "comments"), httpRequest, key, pg.TotalPage, "comments"), thread, nil
+	article.CommentNum = uint(rows[0].Total)
+	return pagination.NewPaginator(rows[0].Page, limit, rows[0].Total, &article.Comments), nil
+}
+
+func articleComments(writer http.ResponseWriter, req *http.Request, article *model.Article) (*pagination.Paginator, pageNavigation, error) {
+	page, err := listPage(queryValue(req, "comment_page"))
+	if err != nil {
+		return nil, pageNavigation{}, err
+	}
+	var focus *string
+	if thread := queryValue(req, "thread"); thread != "" {
+		id, err := uuid.Parse(thread)
+		if err != nil {
+			return nil, pageNavigation{}, newHTTPError(http.StatusBadRequest)
+		}
+		if _, err := listPage(queryValue(req, "replies_page")); err != nil {
+			return nil, pageNavigation{}, err
+		}
+		canonical := id.String()
+		focus = &canonical
+	}
+	db := solitudes.System.DB.WithContext(req.Context())
+	pg, err := discussionPage(db, article, page, 20, focus)
+	if err != nil {
+		return nil, pageNavigation{}, err
+	}
+	if err := loadCommentMentionProfiles(db, article.Comments); err != nil {
+		return nil, pageNavigation{}, err
+	}
+	// A legacy thread identifies a location, not a filter. Carrying it into
+	// navigation would force every subsequent jump back to the same page.
+	navigation := req.Clone(req.Context())
+	values := navigation.URL.Query()
+	values.Del("thread")
+	values.Del("replies_page")
+	navigation.URL.RawQuery = values.Encode()
+	return pg, paginatorNavigation(writer, navigation, "comment_page", pg, "comments"), nil
 }

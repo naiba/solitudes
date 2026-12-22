@@ -950,6 +950,17 @@ func (r *deliveryRefusals) allowQueuedDelivery(d *model.FediverseDelivery) bool 
 			if err != nil || c.Private || c.DirectTo != "" || c.Account.ID != d.AccountID || publishedCommentID(c, a) != d.ObjectID || obj.String("id") != d.ObjectID {
 				return false
 			}
+			// Blocks can change while a mention is queued. Rebuild from the
+			// saved identities, never the text or a fresh WebFinger lookup.
+			if a != nil && len(c.MentionTargets) != 0 {
+				obj, err = commentObject(c, a)
+				if err != nil {
+					return false
+				}
+				envelope["object"], envelope["cc"] = obj, obj["cc"]
+				cc := activitypub.IDs(obj["cc"])
+				d.NamedRecipients = slices.DeleteFunc(d.NamedRecipients, func(id string) bool { return !slices.Contains(cc, id) })
+			}
 			if err = addCommentCollections(db, c, a, obj); err != nil {
 				return false
 			}

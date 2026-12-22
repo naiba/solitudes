@@ -208,6 +208,12 @@ func TestPostgresPublishedCommentAddresses(t *testing.T) {
 			t.Fatal(err)
 		}
 		ref := obj["url"].(string)
+		if kind == "article" {
+			want := publicBaseURL() + articlePathOf(&s.post) + "#comment-" + cm.ID
+			if ref != want || obj["id"] != commentObjectID(cm.ID) || obj["inReplyTo"] != articleObjectIDOf(&s.post) {
+				t.Fatalf("wrong published comment addresses: %+v", obj)
+			}
+		}
 		n := r.note("bob", kind, "reply to "+kind, true)
 		n["inReplyTo"] = ref
 		s.inbox(t, r, "bob", map[string]any{"id": r.actor("bob") + "/" + kind, "type": "Create", "actor": r.actor("bob"), "object": n})
@@ -220,8 +226,100 @@ func TestPostgresPublishedCommentAddresses(t *testing.T) {
 			if a, c, err := localObjectFor(bad); err != nil || a != nil || c != nil {
 				t.Errorf("mismatched fragment %s: %v", bad, err)
 			}
+			invalid := r.note("bob", kind+"-invalid", "Invalid comment target", true)
+			invalid["inReplyTo"] = bad
+			s.inbox(t, r, "bob", map[string]any{"id": r.actor("bob") + "/" + kind + "-invalid", "type": "Create", "actor": r.actor("bob"), "object": invalid})
+			var count int64
+			if err := s.db.Model(&model.Comment{}).Where("remote_id=?", invalid["id"]).Count(&count).Error; err != nil || count != 0 {
+				t.Fatalf("invalid target %s stored %d replies: %v", bad, count, err)
+			}
 		}
 	}
+}
+
+func TestPostgresArticleCommentAnchorTargets(t *testing.T) {
+	s := newFediverseTestSite(t)
+	post := model.Article{AuthorID: &s.author.ID, Slug: "提问?%#", TemplateID: s.post.TemplateID, ObjectType: "Question", Visibility: model.VisibilityPublic}
+	if err := s.db.Create(&post).Error; err != nil {
+		t.Fatal(err)
+	}
+	parent := model.Comment{AccountID: &s.author.ID, ArticleID: &post.ID, Content: "Original comment", FederationGeneration: 2}
+	if err := s.db.Create(&parent).Error; err != nil {
+		t.Fatal(err)
+	}
+	reply := model.Comment{AccountID: &s.author.ID, Account: &s.author, ArticleID: &post.ID, ReplyTo: &parent.ID, Content: "Public answer"}
+	if err := s.db.Omit("Account").Create(&reply).Error; err != nil {
+		t.Fatal(err)
+	}
+	path := "/" + url.PathEscape(post.Slug)
+	articleURL := publicBaseURL() + path
+	anchor := "#comment-" + reply.ID
+	ref := articleURL + anchor
+	obj, err := commentObject(&reply, &post)
+	if err != nil || obj["url"] != ref || obj["id"] != commentObjectID(reply.ID) || obj["inReplyTo"] != commentObjectID(parent.ID)+"/g2" {
+		t.Fatalf("reply addresses: %+v, %v", obj, err)
+	}
+	if code, _, h := s.get(t, "/ap/comments/"+reply.ID, "text/html"); code != http.StatusFound || h.Get("Location") != path+anchor {
+		t.Fatalf("HTML redirect: %d %q", code, h.Get("Location"))
+	}
+	legacy := articleURL + "?thread=" + reply.ID
+	for _, target := range []string{ref, legacy, legacy + anchor, publicBaseURL() + "/replies/" + reply.ID} {
+		a, c, err := localObjectFor(target)
+		if err != nil || a == nil || a.ID != post.ID || c == nil || c.ID != reply.ID {
+			t.Errorf("failed to locate %s: article=%v comment=%v err=%v", target, a, c, err)
+		}
+	}
+	reject := func(target string) {
+		t.Helper()
+		if a, c, err := localObjectFor(target); err != nil || a != nil || c != nil {
+			t.Errorf("invalid target %s: article=%v comment=%v err=%v", target, a, c, err)
+		}
+	}
+	for _, target := range []string{
+		publicBaseURL() + articlePathOf(&s.post) + anchor, "https://foreign.test" + path + anchor,
+		articleURL + "#comment-", articleURL + "#comment-" + s.author.ID, ref + "/other",
+		articleURL + "#comment-" + strings.ReplaceAll(reply.ID, "-", ""), articleURL + "?" + anchor,
+		articleURL + "?focus=" + reply.ID + anchor, legacy + "#comment-" + parent.ID, legacy + "&thread=" + reply.ID + anchor,
+		publicBaseURL() + "/replies/" + parent.ID + anchor,
+	} {
+		reject(target)
+	}
+	t.Run("article lookup failure", func(t *testing.T) {
+		failReadsMentioning(t, s.db, "articles", post.Slug)
+		if a, c, err := localObjectFor(ref); err == nil || a != nil || c != nil {
+			t.Errorf("failed article lookup should be retried: article=%v comment=%v err=%v", a, c, err)
+		}
+	})
+	for _, change := range []struct {
+		comment *model.Comment
+		field   string
+		hidden  any
+		visible any
+	}{
+		{&reply, "private", true, false},
+		{&reply, "is_spam", true, false},
+		{&reply, "held_while_closed", true, false},
+		{&reply, "local_only", true, false},
+		{&reply, "private_to", "https://remote.test/actor", ""},
+		{&parent, "is_spam", true, false},
+		{&parent, "article_id", s.post.ID, post.ID},
+		{&parent, "private_to", "https://remote.test/actor", ""},
+	} {
+		if err := s.db.Model(change.comment).UpdateColumn(change.field, change.hidden).Error; err != nil {
+			t.Fatal(err)
+		}
+		reject(ref)
+		if err := s.db.Model(change.comment).UpdateColumn(change.field, change.visible).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a, c, err := localObjectFor(ref); err != nil || a == nil || a.ID != post.ID || c == nil || c.ID != reply.ID {
+		t.Fatalf("restored reply: article=%v comment=%v err=%v", a, c, err)
+	}
+	if err := s.db.Model(&post).UpdateColumn("visibility", model.VisibilityPrivate).Error; err != nil {
+		t.Fatal(err)
+	}
+	reject(ref)
 }
 
 func TestPostgresSentenceEndingBacklink(t *testing.T) {

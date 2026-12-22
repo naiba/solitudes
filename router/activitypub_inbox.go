@@ -746,12 +746,25 @@ func storeRemoteReplyOnce(ctx context.Context, activity activitypub.Object, send
 			return err
 		}
 		comment.HeldWhileClosed = locked.DisableComment
+		comment.MentionTargets, err = addressedCommentMentions(tx, note, sender.ID)
+		if err != nil {
+			return err
+		}
 		result := tx.Omit("Account").Clauses(clause.OnConflict{DoNothing: true}).Create(&comment)
 		if result.Error != nil || result.RowsAffected == 0 {
 			return result.Error
 		}
 		if err := refreshArticleWebmentions(tx, locked, &comment); err != nil {
 			return err
+		}
+		// If the same post arrived as a Webmention first, replacing that
+		// entry may leave the visible total unchanged, even on a hold.
+		var overlaps bool
+		if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM webmentions WHERE article_id=? AND type='reply' AND source IN (?,?))`, article.ID, remoteID, comment.RemoteURL).Row().Scan(&overlaps); err != nil {
+			return err
+		}
+		if overlaps {
+			return recountArticleComments(tx, article.ID)
 		}
 		if comment.CountsTowardArticle() {
 			return tx.Model(&model.Article{}).Where("id = ?", article.ID).UpdateColumn("comment_num", gorm.Expr("comment_num + 1")).Error
@@ -934,7 +947,7 @@ func saveRemoteEdit(comment *model.Comment, content string, sender *model.Remote
 				return err
 			}
 		}
-		row, err := lockComment(tx, comment.ID, "is_spam", "reply_to", "held_while_closed", "remote_updated_at", "content", "private")
+		row, err := lockComment(tx, comment.ID, "is_spam", "reply_to", "held_while_closed", "remote_updated_at", "content", "private", "mention_targets")
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			saved = true
 			return nil
@@ -953,6 +966,27 @@ func saveRemoteEdit(comment *model.Comment, content string, sender *model.Remote
 		if edit != nil {
 			if _, present := edit.object["tag"]; present {
 				updates["remote_emojis"] = emojiTags(edit.object)
+				// An edit may remove a pending mention but cannot use an old
+				// delivery to add another recipient. Keep partial edits intact.
+				if row.ArticleID != nil && len(row.MentionTargets) > 0 && edit.object.HasAudience() {
+					current, err := addressedCommentMentions(tx, edit.object, sender.ID)
+					if err != nil {
+						return err
+					}
+					for handle, id := range current {
+						if row.MentionTargets[handle] != id {
+							delete(current, handle)
+						}
+					}
+					updates["mention_targets"] = nil
+					if len(current) != 0 {
+						encoded, err := json.Marshal(current)
+						if err != nil {
+							return err
+						}
+						updates["mention_targets"] = string(encoded)
+					}
+				}
 			}
 		}
 		hides := spam && !row.IsSpam
@@ -966,8 +1000,8 @@ func saveRemoteEdit(comment *model.Comment, content string, sender *model.Remote
 		if err := refreshArticleWebmentions(tx, nil, &row); err != nil {
 			return err
 		}
-		if hides && row.CountsTowardArticle() && row.ArticleID != nil {
-			if err := updateArticleCommentCount(tx, *row.ArticleID, -1); err != nil {
+		if hides && row.ArticleID != nil {
+			if err := recountArticleComments(tx, *row.ArticleID); err != nil {
 				return err
 			}
 		}

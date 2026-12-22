@@ -51,6 +51,14 @@ func storePublicMentions(note activitypub.Object, sender *model.RemoteActor) err
 	if strings.HasPrefix(parent, articleObjectID("")) || strings.HasPrefix(parent, commentObjectID("")) {
 		return nil
 	}
+	// A local discussion can also be addressed through a permalink or a
+	// remote parent ID. Its comment row owns the moderation decision.
+	if parent != "" {
+		var exists bool
+		if err := solitudes.System.DB.Raw(`SELECT EXISTS(SELECT 1 FROM comments WHERE remote_id=? AND remote_author_url=? AND article_id IS NOT NULL)`, note.String("id"), sender.ID).Row().Scan(&exists); err != nil || exists {
+			return err
+		}
+	}
 	post, ok := remotePostFromObject(note, sender)
 	if !ok {
 		return nil

@@ -95,20 +95,40 @@ func TestPostgresScopedPublicFeeds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, c := range []model.Comment{{ArticleID: &s.post.ID, AccountID: &s.author.ID, Content: "reply here"}, {ArticleID: &s.post.ID, Content: "forbidden", Private: true}, {ArticleID: &s.post.ID, Content: "forbidden", IsSpam: true}, {ArticleID: &s.post.ID, Content: "forbidden", HeldWhileClosed: true}} {
-		if err := s.db.Create(&c).Error; err != nil {
+	reply := model.Comment{ArticleID: &s.post.ID, AccountID: &s.author.ID, Content: "reply here"}
+	noteReply := model.Comment{ArticleID: &note.ID, AccountID: &s.author.ID, Content: "photo reply"}
+	for _, c := range []*model.Comment{
+		&reply, &noteReply,
+		{ArticleID: &s.post.ID, Content: "forbidden", Private: true},
+		{ArticleID: &s.post.ID, Content: "forbidden", IsSpam: true},
+		{ArticleID: &s.post.ID, Content: "forbidden", HeldWhileClosed: true},
+	} {
+		if err := s.db.Create(c).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, tc := range []struct{ path, include, exclude string }{
 		{"/@ada.rss", "Travelogue", "reply here"}, {"/tags/travel.rss", "Travelogue", "Hello fediverse"},
-		{"/@ada/with_replies.json", "reply here", "forbidden"}, {"/@ada/media.atom", "Travelogue", "Hello fediverse"}, {"/@ada/tagged/travel.rss", "Travelogue", "Hello fediverse"},
+		{"/@ada/media.atom", "Travelogue", "Hello fediverse"}, {"/@ada/tagged/travel.rss", "Travelogue", "Hello fediverse"},
 		{"/feed/posts/json", "Hello fediverse", "Travelogue"}, {"/feed/notes/atom", "Travelogue", "Hello fediverse"},
-		{"/feed/books/" + s.post.ID + "/rss", "Travelogue", "reply here"}, {"/feed/comments/" + s.post.ID + "/json", "reply here", "Travelogue"},
+		{"/feed/books/" + s.post.ID + "/rss", "Travelogue", "reply here"},
 	} {
 		code, b, _ := s.get(t, tc.path, "")
 		if code != 200 || !strings.Contains(string(b), tc.include) || strings.Contains(string(b), tc.exclude) || strings.Contains(string(b), "forbidden") {
 			t.Errorf("wrong or restricted feed %s: %d", tc.path, code)
+		}
+	}
+	link := publicBaseURL() + articlePathOf(&s.post) + "#comment-" + reply.ID
+	noteLink := publicBaseURL() + articlePathOf(&note) + "#comment-" + noteReply.ID
+	for _, format := range []string{"rss", "atom", "json"} {
+		for _, path := range []string{"/@ada/with_replies." + format, "/feed/comments/" + s.post.ID + "/" + format} {
+			code, b, _ := s.get(t, path, "")
+			body := string(b)
+			withNotes := strings.HasPrefix(path, "/@")
+			if code != 200 || !strings.Contains(body, "reply here") || !strings.Contains(body, "urn:uuid:"+reply.ID) || !strings.Contains(body, link) ||
+				strings.Contains(body, "?thread=") || strings.Contains(body, "forbidden") || strings.Contains(body, "Travelogue") != withNotes || strings.Contains(body, noteLink) != withNotes {
+				t.Errorf("wrong comment feed %s: %d %s", path, code, body)
+			}
 		}
 	}
 	if err := s.db.Model(&s.post).Update("visibility", model.VisibilityPrivate).Error; err != nil {

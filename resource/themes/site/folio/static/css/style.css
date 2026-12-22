@@ -763,13 +763,6 @@ blockquote.pullquote {
   margin: .2rem 0 0 var(--comment-indent);
 }
 
-/* Replies continue the correspondent's column. */
-.comment-children {
-  margin-left: calc(36px + .7rem);
-  padding-left: 1rem;
-  border-left: 1px solid var(--border);
-}
-
 @media (max-width: 500px) {
   .comment-item { --comment-indent: 0px; }
 }
@@ -1771,4 +1764,3 @@ body.mobile-menu-open {
 .list-pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.5rem 1.5rem; margin:1.5rem 0; font-size:.85rem; font-variant-numeric:tabular-nums; }
 .list-pagination a { display:inline-flex; align-items:center; min-height:44px; color:var(--accent); }
 .list-pagination [aria-current="page"] { color:var(--muted); }
-.comment-thread-link { margin:.5rem 0; }

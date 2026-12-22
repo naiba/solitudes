@@ -70,6 +70,16 @@ func TestPostgresCommentCollections(t *testing.T) {
 	if err := s.db.Create(&child).Error; err != nil {
 		t.Fatal(err)
 	}
+	// HTML includes both levels plus the blog reply. None of that changes
+	// the ActivityPub direct replies or adds a non-Note to its context.
+	blog := model.Webmention{ArticleID: s.post.ID, Source: "https://blog.example/reply", Target: publicBaseURL() + articlePathOf(&s.post), Type: "reply", Status: model.WebmentionVerified}
+	if err := s.db.Create(&blog).Error; err != nil {
+		t.Fatal(err)
+	}
+	post := s.post
+	if pg, err := discussionPage(s.db, &post, 1, 20, nil); err != nil || pg.TotalRecord != 3 {
+		t.Fatalf("HTML discussion: %+v %v", pg, err)
+	}
 	actor := model.RemoteActor{ID: "https://social.example/users/someone"}
 	target := publishedCommentID(&cm, &s.post)
 	root := articleObjectIDOf(&s.post)

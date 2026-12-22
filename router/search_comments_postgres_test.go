@@ -50,7 +50,7 @@ func TestPostgresSearchPublicComments(t *testing.T) {
 			member := add(model.Comment{Content: "**ORCHARD** [花园](https://example.test/secretpath) 100%", Nickname: "Old name", Markdown: true, AccountID: &s.reader.ID, ReplyTo: &guest.ID, CreatedAt: now.Add(time.Hour)})
 			remote := add(model.Comment{Content: "Orchard 1000", Source: "activitypub", Nickname: "Visitor", CreatedAt: now.Add(-2 * time.Hour)})
 			add(model.Comment{Content: "Orchard", DirectTo: "https://example.test/user", Private: true})
-			link := func(c model.Comment) string { return "/" + post.Slug + "?thread=" + c.ID + "#comment-" + c.ID }
+			link := func(c model.Comment) string { return "/" + post.Slug + "#comment-" + c.ID }
 			find := func(query, token string, want ...string) *goquery.Document {
 				t.Helper()
 				status, body, _ := s.page(t, "GET", "/search/?"+query, token, nil)

@@ -34,6 +34,26 @@ async function openEditor(page: Page, route = '/account/publish') {
   await page.waitForFunction(() => typeof vditor !== 'undefined' && !!vditor.vditor?.lute);
 }
 
+for (const [route, selector] of [['/account/publish', '#editSection textarea.vditor-sv'], ['/account/note', '#noteContent .vditor-ir [contenteditable=true]']] as const) {
+  test(`author can pick a complete federated address on ${route}`, async ({page}) => {
+    await openEditor(page, route);
+    const field = page.locator(selector).first();
+    await field.click();
+    const search = page.waitForResponse(response => response.url().includes('/account/api/mentions?') && new URL(response.url()).searchParams.get('q') === 'garden', {timeout: 5000});
+    await page.keyboard.type('Hi @garden');
+    expect((await search).status()).toBe(200);
+    const menu = page.getByTestId('publication-mentions');
+    const option = menu.getByRole('option');
+    await expect(option).toHaveCount(1);
+    await expect(option).toHaveText(/Garden writer@gardener@garden.example/);
+    await expect(option).toBeInViewport();
+    await page.keyboard.press('Enter');
+    await expect(menu).toBeHidden();
+    await expect.poll(() => page.evaluate(() => vditor.getValue().trim())).toBe('Hi @gardener@garden.example');
+    if (route === '/account/publish') expect(await page.evaluate(() => SolitudesPublishGuard.changed())).toBe(true);
+  });
+}
+
 async function beginArticle(page: Page) {
   await openEditor(page);
   await page.evaluate(() => vditor.setValue('Introduction.\n\nAfterword.'));
@@ -584,14 +604,14 @@ test('Indie keeps the current section in reach while reading past a poll', async
 test('answer a verified blog reply on a poll and switch destinations without losing the draft', async ({page}) => {
   await signIn(page, 'reader');
   await page.goto('/survey-1');
-  const reply = page.locator('#webmentions .webmention-reply');
+  const reply = page.locator('#comment-list .webmention-reply');
   const parent = await reply.getAttribute('data-webmention-id');
   const field = page.getByTestId('comment-content');
   const choice = page.locator('#comment_reply_target');
   await reply.click();
   await expect(field).toBeFocused();
   await expect(choice).toContainText('Tea journal');
-  await expect(page.locator('#webmentions li:not(.h-cite) > #reply')).toBeVisible();
+  await expect(page.locator('[data-testid=comment-entry]:has(.webmention-reply) + #reply')).toBeVisible();
   await field.fill('Would you like lemon?');
   const request = page.waitForRequest(r => r.url().endsWith('/api/comment'));
   await page.getByTestId('comment-submit').click();
@@ -605,7 +625,9 @@ test('answer a verified blog reply on a poll and switch destinations without los
   await expect(page.locator('#id_reply_to')).not.toHaveValue('');
   await expect(page.locator('[data-testid=comment-entry] + #reply')).toBeVisible();
   await expect(field).toBeFocused();
-  await expect(field).toHaveValue('@Reader One more thought');
+  // A reader without a public handle is a valid reply target, not an @nickname.
+  await expect(answer.getByTestId('comment-reply')).toHaveAttribute('data-comment-handle', '');
+  await expect(field).toHaveValue('One more thought');
   await reply.click();
   await expect(page.locator('#id_reply_to')).toHaveValue('');
   await expect(field).toHaveValue('One more thought');
@@ -615,9 +637,15 @@ test('answer a verified blog reply on a poll and switch destinations without los
   await expect(page.locator('#reply-list > #reply + #comment-list')).toBeVisible();
   await expect(choice).not.toHaveAttribute('data-webmention-id');
   await expect(field).toHaveValue('One more thought');
-  await answer.locator('.comment-reply-context a').click();
+  await expect(answer.getByTestId('comment-parent-link')).toHaveText('@Tea journal');
+  await expect(answer.getByTestId('comment-parent-link')).toHaveAttribute('href','/survey-1#comment-'+parent);
+  await expect(answer.locator('.comment-reply-context')).toHaveCount(0);
+  const replyID = (await answer.getAttribute('id'))!.slice('comment-'.length);
+  await page.goto('/replies/'+replyID);
+  await expect(page.getByTestId('site-article')).toContainText('Drinks survey 1');
+  await expect(page.locator('.h-entry')).toHaveCount(1);
   await expect(page.locator('.h-entry .u-in-reply-to')).toHaveAttribute('href', 'https://writer.example/tea');
-  await expect(page.locator('.h-entry .e-content')).toHaveText('Would you like lemon?');
+  await expect(page.locator('.h-entry .e-content')).toHaveText('@Tea journal Would you like lemon?');
 });
 
 test('readers report a public poll privately and only administrators record a decision', async ({page}) => {
@@ -683,7 +711,7 @@ test('save a comment privately, undo a boost and quote the comment in a public n
   const target = new URL(page.url());
   await page.goto('/following/saved');
   const saved = page.getByTestId('saved-comment');
-  await expect(saved.locator('a')).toHaveAttribute('href', target.pathname + target.search + target.hash);
+  await expect(saved.locator('a')).toHaveAttribute('href', target.pathname + target.hash);
   await saved.locator('button[value=unsave_comment]').click();
   await expect(page).toHaveURL(/\/following\/saved$/);
   await expect(saved).toHaveCount(0);
@@ -701,7 +729,7 @@ test('save a comment privately, undo a boost and quote the comment in a public n
   await actions.locator('button[value=quote_comment]').click();
   await expect(page.locator('#article-body')).toContainText('Here is my public response');
   await expect(page.locator('.quoted-post')).toContainText('A comment on the poll');
-  await expect(page.locator('.quoted-post a').last()).toHaveAttribute('href', target.pathname + target.search + target.hash);
+  await expect(page.locator('.quoted-post a').last()).toHaveAttribute('href', target.pathname + target.hash);
   await page.goto(target.href);
   await expect(actions.getByTestId('comment-quote-count')).toHaveText('1');
 });

@@ -218,14 +218,15 @@ func loadCommentInteractions(db *gorm.DB, a *model.Article, viewer *model.Accoun
 	}
 	var ids, writers []string
 	entries := map[string]*model.Comment{}
-	for _, root := range a.Comments {
-		for _, c := range append([]*model.Comment{root}, root.ChildComments...) {
-			ids = append(ids, c.ID)
-			entries[c.ID] = c
-			c.ShowLikes, c.CanLike, c.CanSave = federatesAsArticle(a), viewer != nil && federatesAsArticle(a), viewer != nil
-			if c.AccountID != nil && c.Source == "" && !c.LocalOnly {
-				writers = append(writers, *c.AccountID)
-			}
+	for _, c := range a.Comments {
+		if c.WebmentionReply != nil {
+			continue
+		}
+		ids = append(ids, c.ID)
+		entries[c.ID] = c
+		c.ShowLikes, c.CanLike, c.CanSave = federatesAsArticle(a), viewer != nil && federatesAsArticle(a), viewer != nil
+		if c.AccountID != nil && c.Source == "" && !c.LocalOnly {
+			writers = append(writers, *c.AccountID)
 		}
 	}
 	if len(ids) == 0 {

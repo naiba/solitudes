@@ -49,7 +49,7 @@
 {{end}}
 {{template "site/menu" .}}
 <main id="main-content" class="article-page">
-    <article class="post h-entry" data-testid="site-article">
+    <article class="post{{if not .Data.verification_comment}} h-entry{{end}}" data-testid="site-article">
         <header class="article-header">
             <h1 class="posttitle p-name">{{.Data.article.Title}}</h1>
             <div class="article-byline" data-testid="article-byline">
@@ -106,7 +106,7 @@
         <div class="article-reading">
             {{template "site/reading_toc" (dict "Items" $outline "Count" $headings "Tr" .Tr)}}
         {{end}}
-        <div class="content e-content" data-reading-content data-author-markdown id="article-body">
+        <div class="content{{if not .Data.verification_comment}} e-content{{end}}" data-reading-content data-author-markdown id="article-body">
             {{/* Keep both Markdown paths in the same author-only rendering scope. */}}
             {{with .Data.article_blocks}}
                 {{range .}}{{if .Poll}}{{template "site/note_poll" (dict "article" .Poll "tr" $.Tr "reference" .)}}{{else}}{{.HTML|localEmojiHTML}}{{end}}{{end}}
@@ -156,7 +156,7 @@
         {{end}}
     {{template "site/discussion" .}}
 </main>
-    <script defer src="/static/site/shared/comment-reply.js?v=inline"></script>
+    <script defer src="/static/site/shared/comment-reply.js?v=inline-mentions"></script>
     <script>
         (function () {
             const nickname = document.querySelector("#id_nickname");
@@ -205,8 +205,8 @@
                             return;
                         }
                         window.location.href = result.id
-                            ? location.pathname + '?thread=' + encodeURIComponent(result.id) + '#comment-' + encodeURIComponent(result.id)
-                            : location.pathname + '?comment_page=1#comments';
+                            ? '/'+encodeURIComponent(data.slug) + '?thread=' + encodeURIComponent(result.id) + '#comment-' + encodeURIComponent(result.id)
+                            : '/'+encodeURIComponent(data.slug) + '?comment_page=1#comments';
                     });
                 }
                 resp.text().then(str => {

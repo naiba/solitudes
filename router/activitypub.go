@@ -809,6 +809,11 @@ func articleBodyObject(article *model.Article) map[string]any {
 // articlePathOf is the page of an article on this site.
 func articlePathOf(article *model.Article) string { return siteurl.ArticlePath(article.Slug) }
 
+// Public links identify a comment independently of its current discussion page.
+func publishedArticleCommentPath(article *model.Article, id string) string {
+	return articlePathOf(article) + "#comment-" + id
+}
+
 func articleHashtags(article *model.Article) []any {
 	var tags []any
 	for _, tag := range article.Tags {
@@ -929,10 +934,15 @@ func visibleCommentAncestors(db *gorm.DB, cm *model.Comment) (bool, error) {
 		return true, nil
 	}
 	var visible bool
+	// An article reply must reach a visible root on that same article. A
+	// followed-post conversation or private message has no such constraint.
 	err := db.Raw(`WITH RECURSIVE parents AS (
- SELECT id,reply_to,is_spam,held_while_closed,private FROM comments WHERE id=?
- UNION SELECT p.id,p.reply_to,p.is_spam,p.held_while_closed,p.private FROM comments p JOIN parents a ON p.id=a.reply_to
- ) SELECT coalesce(bool_and(NOT is_spam AND NOT held_while_closed AND (NOT private OR ?)) AND bool_or(reply_to IS NULL),false) FROM parents`, *cm.ReplyTo, cm.Private).Row().Scan(&visible)
+ SELECT id,reply_to,is_spam,held_while_closed,private,article_id,remote_post_id,direct_to,private_to FROM comments WHERE id=?
+ UNION SELECT p.id,p.reply_to,p.is_spam,p.held_while_closed,p.private,p.article_id,p.remote_post_id,p.direct_to,p.private_to
+ FROM comments p JOIN parents a ON p.id=a.reply_to
+ ) SELECT coalesce(bool_and(NOT is_spam AND NOT held_while_closed AND (NOT private OR ?)
+ AND (? OR (article_id IS NOT DISTINCT FROM ? AND remote_post_id IS NULL AND direct_to='' AND private_to='')))
+ AND bool_or(reply_to IS NULL),false) FROM parents`, *cm.ReplyTo, cm.Private, cm.ArticleID == nil, cm.ArticleID).Row().Scan(&visible)
 	return visible, err
 }
 
@@ -1066,7 +1076,7 @@ func commentObject(comment *model.Comment, article *model.Article) (map[string]a
 		"attributedTo": actorID(comment.Account.ID),
 		"inReplyTo":    inReplyTo,
 		"content":      fediverseCommentContent(comment),
-		"url":          publicBaseURL() + siteurl.ArticlePath(article.Slug) + "?thread=" + comment.ID + "#comment-" + comment.ID,
+		"url":          publicBaseURL() + publishedArticleCommentPath(article, comment.ID),
 		"published":    comment.CreatedAt.UTC().Format(time.RFC3339),
 		"to":           []string{activitypub.PublicAudience},
 		"cc":           cc,
@@ -1078,6 +1088,9 @@ func commentObject(comment *model.Comment, article *model.Article) (map[string]a
 	articleQuotePolicy(object, policy)
 	if replyMention != nil && replyMention.handle != "" {
 		object["tag"] = []any{replyMention.tag()}
+	}
+	if err := linkFederatedCommentMentions(comment, article, object); err != nil {
+		return nil, err
 	}
 	if comment.Markdown {
 		object["source"] = map[string]any{"content": comment.Content, "mediaType": "text/markdown"}
@@ -1119,7 +1132,7 @@ func fediverseComment(writer http.ResponseWriter, httpRequest *http.Request) err
 		if article == nil {
 			return redirectResponse(writer, httpRequest, replyPagePath(comment), http.StatusFound)
 		}
-		return redirectResponse(writer, httpRequest, siteurl.ArticlePath(article.Slug)+"?thread="+comment.ID+"#comment-"+comment.ID, http.StatusFound)
+		return redirectResponse(writer, httpRequest, publishedArticleCommentPath(article, comment.ID), http.StatusFound)
 	}
 	if comment.Private {
 		writer.Header().Set("Cache-Control", "private, no-store")
@@ -1192,20 +1205,30 @@ func generationText(generation int) string {
 	return "g" + strconv.Itoa(generation)
 }
 
-// Only accept the public URL emitted by commentObject or replyPagePath.
-// A mismatched thread or focus must not fall back to replying to the article.
+// Article anchors, legacy thread links and reply pages all name a specific
+// comment. A malformed or conflicting address must never target the article.
 func publishedCommentAt(u *url.URL) (*model.Article, *model.Comment, error) {
 	root, conversation := strings.CutPrefix(u.EscapedPath(), "/replies/")
-	id := u.Query().Get("thread")
-	key := "thread"
-	if conversation {
-		key = "focus"
-		id = u.Query().Get(key)
-		if u.RawQuery == "" {
-			id = root
+	var id string
+	switch {
+	case u.RawQuery != "" || u.ForceQuery:
+		key := "thread"
+		if conversation {
+			key = "focus"
 		}
+		id = u.Query().Get(key)
+		if u.RawQuery != key+"="+id || u.Fragment != "" && commentFragmentID(u) != id {
+			return nil, nil, nil
+		}
+		if parsed, err := uuid.Parse(id); err != nil || parsed.String() != id {
+			return nil, nil, nil
+		}
+	case conversation:
+		id = replyPermalinkID(u)
+	default:
+		id = commentFragmentID(u)
 	}
-	if u.RawQuery != "" && (u.RawQuery != key+"="+id || u.Fragment != "" && u.Fragment != "comment-"+id) || u.RawQuery == "" && u.Fragment != "" {
+	if id == "" {
 		return nil, nil, nil
 	}
 	cm, a, err := federatedComment(id, false)
@@ -1215,10 +1238,13 @@ func publishedCommentAt(u *url.URL) (*model.Article, *model.Comment, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if cm.Private {
+	if cm.Private || cm.PrivateTo != "" || cm.DirectTo != "" {
 		return nil, nil, nil
 	}
 	if conversation {
+		if a != nil && cm.ArticleID != nil && u.RawQuery == "" && id == cm.ID {
+			return a, cm, nil
+		}
 		if cm.RemotePostID == nil {
 			return nil, nil, nil
 		}
@@ -1280,16 +1306,20 @@ func localObjectFor(ref string) (*model.Article, *model.Comment, error) {
 			}
 		}
 	case strings.HasPrefix(ref, base+"/"):
+		u, err := url.Parse(ref)
+		if err != nil {
+			return nil, nil, nil
+		}
+		if strings.HasPrefix(u.Fragment, "comment-") || strings.HasPrefix(u.EscapedPath(), "/replies/") || u.Query().Has("thread") {
+			return publishedCommentAt(u)
+		}
 		var remote model.Comment
-		err := solitudes.System.DB.Take(&remote, "remote_id = ?", ref).Error
+		err = solitudes.System.DB.Take(&remote, "remote_id = ?", ref).Error
 		if err == nil {
 			break
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil, err
-		}
-		if u, err := url.Parse(ref); err == nil && (strings.HasPrefix(u.EscapedPath(), "/replies/") || u.Query().Has("thread")) {
-			return publishedCommentAt(u)
 		}
 		target, ok, err := webmentionTargetArticle(ref)
 		if err != nil {

@@ -1040,6 +1040,7 @@
     {"locale": "zh", "key": "private_from_post", "trans": "来自关注的帖子下的讨论"},
     {"locale": "zh", "key": "private_compose_title", "trans": "写私信"},
     {"locale": "zh", "key": "private_recipients", "trans": "收件人"},
+    {"locale": "zh", "key": "publication_mentions", "trans": "提及联邦账号"},
     {"locale": "zh", "key": "private_recipient_remove", "trans": "移除"},
     {"locale": "zh", "key": "private_failed_recipient", "trans": "没能发给 {0}，其他收件人也还没发出。"},
     {"locale": "zh", "key": "private_mode", "trans": "发给多人时"},
@@ -1101,7 +1102,6 @@
     {"locale": "zh", "key": "following_error_rate_limit", "trans": "操作太频繁，请稍后再试。"},
     {"locale": "zh", "key": "following_error_not_sent", "trans": "这次没能发出，也没有做任何改动，请稍后再试。"},
     {"locale": "zh", "key": "following_error_unavailable", "trans": "对方网站暂时无法访问，请稍后再试。"},
-    {"locale": "zh", "key": "reply_answering", "trans": "回复 {0}"},
     {"locale": "zh", "key": "my_following", "trans": "我的关注"},
     {"locale": "zh", "key": "my_articles", "trans": "我的文章"},
     {"locale": "zh", "key": "personal_workspace", "trans": "个人工作台"}

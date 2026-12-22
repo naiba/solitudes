@@ -16,7 +16,7 @@
     {{if .Data.activity}}<ol class="circle-feed-list">{{range .Data.activity}}
       <li class="circle-feed-item" data-testid="reader-circle-activity">
       <div class="circle-feed-byline"><a href="{{profilePath .}}" data-testid="reader-circle-activity-author"><img class="reader-avatar" src="{{generatedAvatarURL .AccountID}}" alt="" width="26" height="26" loading="lazy">{{.Nickname}}</a>{{if ne .Role "user"}}<span class="comment-role role-{{.Role}}">{{if eq .Role "admin"}}{{$.Tr.T "role_admin"}}{{else if eq .Role "editor"}}{{$.Tr.T "role_editor"}}{{end}}</span>{{end}}<span class="circle-feed-kind">{{if eq .Kind "comment"}}{{$.Tr.T "circle_commented"}}{{else}}{{$.Tr.T "circle_published"}} {{template "site/publication_type" (dict "type" .PublicationType "Tr" $.Tr)}}{{end}}</span><time datetime="{{iso8601 .HappenedAt}}">{{tf .HappenedAt "01-02 15:04"}}</time></div>
-      <a class="circle-feed-title" href="/{{pathEscape .ArticleSlug}}{{if eq .Kind "comment"}}?thread={{.CommentID}}#comment-{{.CommentID}}{{end}}" data-testid="reader-circle-activity-link">{{noteTitle .ArticleTitle .GeneratedNoteTitle ($.Tr.T "date_format")}}</a>
+      <a class="circle-feed-title" href="/{{pathEscape .ArticleSlug}}{{if eq .Kind "comment"}}#comment-{{.CommentID}}{{end}}" data-testid="reader-circle-activity-link">{{noteTitle .ArticleTitle .GeneratedNoteTitle ($.Tr.T "date_format")}}</a>
       {{if .Tags}}<span class="circle-topics">{{range .Tags}}<a href="/tags/{{pathEscape .}}/">#{{.}}</a>{{end}}</span>{{end}}
         {{if .Excerpt}}<p class="circle-feed-excerpt">{{.Excerpt}}</p>{{end}}
       </li>{{end}}</ol>{{else}}<p>{{.Tr.T "active_readers_empty"}}</p>{{end}}

@@ -1652,14 +1652,14 @@ func replyPage(writer http.ResponseWriter, httpRequest *http.Request) error {
 	// reads it among their messages, administrators in the comment review.
 	// Only a reply that is not here is 404: a read that failed was 404
 	// too, which tells search engines and servers the page is gone.
-	if err := db.Take(&root, "id = ? AND (remote_post_id IS NOT NULL OR webmention_id IS NOT NULL)", id).Error; err != nil {
+	if err := db.Take(&root, "id = ? AND (remote_post_id IS NOT NULL OR article_id IS NOT NULL) AND direct_to=''", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return newHTTPError(http.StatusNotFound)
 		}
 		return err
 	}
-	if root.WebmentionID != nil {
-		return webmentionReplyPage(writer, httpRequest, id)
+	if root.ArticleID != nil {
+		return articleCommentPage(writer, httpRequest, id)
 	}
 	viewer := currentAccount(writer, httpRequest)
 	moderator := viewer != nil && viewer.Role.IsAdmin()

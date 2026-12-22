@@ -61,7 +61,7 @@ func TestPostgresPublicCommentExcerptEmoji(t *testing.T) {
 			home := load("/")
 			for _, link := range []string{"home-comment-link", "note-comment-link"} {
 				rows := home.Find(`[data-testid="` + link + `"]`)
-				checkLocal(link, rows.Filter(`[href="/beep?thread=`+local.ID+`#comment-`+local.ID+`"]`))
+				checkLocal(link, rows.Filter(`[href="/beep#comment-`+local.ID+`"]`))
 				other := rows.Filter(`[href$="#comment-` + remote.ID + `"]`)
 				img := other.Find("img.custom-emoji")
 				if other.Length() != 1 || strings.TrimSpace(other.Text()) != shark || img.Length() != 1 || img.AttrOr("alt", "") != fox ||
@@ -71,7 +71,7 @@ func TestPostgresPublicCommentExcerptEmoji(t *testing.T) {
 			}
 			checkLocal("profile", load("/@morgan").Find(`[data-testid="public-profile-comment"]`))
 			// The feed also contains article excerpts. Assert this comment by its permalink.
-			circleComment := load("/readers/").Find(`[href="/beep?thread=` + local.ID + `#comment-` + local.ID + `"]`).Closest(".circle-feed-item")
+			circleComment := load("/readers/").Find(`[href="/beep#comment-` + local.ID + `"]`).Closest(".circle-feed-item")
 			checkLocal("reader circle", circleComment.Find(".circle-feed-excerpt"))
 		})
 	}

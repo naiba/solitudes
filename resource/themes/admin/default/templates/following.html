@@ -225,10 +225,10 @@
   <h2 id="following-discussion-title">{{.Tr.T "following_discussion"}}{{if .Data.post.Replies}} <span class="following-count">{{.Data.post.Replies}}</span>{{end}}</h2>
   {{if .Data.discussion_pending}}<p class="following-hint discussion-pending" role="status" data-testid="following-discussion-pending">{{.Tr.T "following_discussion_pending"}}</p>{{end}}
   {{if .Data.discussion}}<ol class="discussion-list">{{range .Data.discussion}}
-    <li id="{{.Anchor}}" class="discussion-entry" data-depth="{{.Depth}}" data-testid="discussion-entry">
+    <li id="{{.Anchor}}" class="discussion-entry" data-testid="discussion-entry">
       <div class="discussion-byline">
         <img class="discussion-avatar" src="{{or .Avatar (generatedAvatarURL .AvatarSeed)}}" alt="" width="28" height="28" loading="lazy" decoding="async" referrerpolicy="no-referrer">
-        <span class="discussion-who">{{if .AuthorURL}}<a class="discussion-author" href="{{.AuthorURL}}"{{if .External}} target="_blank" rel="nofollow noopener noreferrer"{{end}}>{{emojiText .AuthorName .AuthorEmojis}}</a>{{else}}<span class="discussion-author">{{emojiText .AuthorName .AuthorEmojis}}</span>{{end}}{{if .Handle}} <span class="discussion-handle">{{.Handle}}</span>{{end}}{{if .Private}} <span class="discussion-private" data-testid="discussion-private">{{$.Tr.T "following_discussion_private"}}</span>{{end}}{{if .ParentName}} <span class="discussion-parent">{{$.Tr.T "reply_answering" .ParentName}}</span>{{end}}</span>
+        <span class="discussion-who">{{if .AuthorURL}}<a class="discussion-author" href="{{.AuthorURL}}"{{if .External}} target="_blank" rel="nofollow noopener noreferrer"{{end}}>{{emojiText .AuthorName .AuthorEmojis}}</a>{{else}}<span class="discussion-author">{{emojiText .AuthorName .AuthorEmojis}}</span>{{end}}{{if .Handle}} <span class="discussion-handle">{{.Handle}}</span>{{end}}{{if .Private}} <span class="discussion-private" data-testid="discussion-private">{{$.Tr.T "following_discussion_private"}}</span>{{end}}</span>
         {{if .Link}}<a class="discussion-date" href="{{.Link}}"{{if .External}} target="_blank" rel="nofollow noopener noreferrer" title="{{$.Tr.T "following_open_original"}}"{{end}}><time datetime="{{iso8601 .PublishedAt}}">{{tf .PublishedAt "2006-01-02 15:04"}}</time></a>{{else}}<span class="discussion-date"><time datetime="{{iso8601 .PublishedAt}}">{{tf .PublishedAt "2006-01-02 15:04"}}</time></span>{{end}}
       </div>
       {{if .Deleted}}<p class="discussion-deleted">{{$.Tr.T "following_discussion_deleted"}}</p>{{else}}

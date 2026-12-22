@@ -175,7 +175,8 @@ func TestPostgresFollowedPostDiscussion(t *testing.T) {
 		last = at
 	}
 	nestedEntry := byObject[nested["id"].(string)]
-	if !strings.Contains(body, `id="d-`+nestedEntry.ID+`" class="discussion-entry" data-depth="2"`) ||
+	carolEntry := byObject[carolReply["id"].(string)]
+	if !strings.Contains(body, `id="d-`+nestedEntry.ID+`" class="discussion-entry"`) || !strings.Contains(body, `data-testid="comment-parent-link" href="#d-`+carolEntry.ID+`"`) ||
 		strings.Count(body, `data-testid="discussion-entry"`) != 4 {
 		t.Fatalf("discussion entries: %s", body)
 	}
@@ -191,7 +192,6 @@ func TestPostgresFollowedPostDiscussion(t *testing.T) {
 
 	// Answering an entry: the form names it, the reply goes to it, and the
 	// member returns to the discussion.
-	carolEntry := byObject[carolReply["id"].(string)]
 	_, body, _ = site.page(t, http.MethodGet, "/following/posts/"+post.ID+"?reply_post="+carolEntry.ID, "reader-session", nil)
 	if !strings.Contains(body, `action="/following/posts/`+carolEntry.ID+`/reply"`) || !strings.Contains(body, `data-testid="following-reply-cancel"`) {
 		t.Fatalf("reply form for an entry: %s", body)
@@ -230,7 +230,7 @@ func TestPostgresFollowedPostDiscussion(t *testing.T) {
 		t.Fatalf("Like delivered as %+v", likes)
 	}
 	_, body, _ = site.page(t, http.MethodGet, "/following/posts/"+post.ID, "reader-session", nil)
-	if !strings.Contains(body, `id="d-`+answer.ID+`" class="discussion-entry" data-depth="2"`) || !strings.Contains(body, "Which beans?") ||
+	if !strings.Contains(body, `id="d-`+answer.ID+`" class="discussion-entry"`) || !strings.Contains(body, `data-testid="comment-parent-link" href="#d-`+carolEntry.ID+`"`) || !strings.Contains(body, "Which beans?") ||
 		!strings.Contains(body, `aria-pressed="true" data-testid="discussion-like"`) {
 		t.Fatalf("the member's answer or like is not in the discussion: %s", body)
 	}
@@ -265,7 +265,7 @@ func TestPostgresFollowedPostDiscussion(t *testing.T) {
 	if err := site.db.Take(&bobComment, "remote_id = ?", bobAnswer["id"]).Error; err != nil {
 		t.Errorf("query: %v", err)
 	}
-	if duplicates != 1 || strings.Count(body, "Runner beans.") != 1 || !strings.Contains(body, `id="d-`+bobComment.ID+`" class="discussion-entry" data-depth="3"`) ||
+	if duplicates != 1 || strings.Count(body, "Runner beans.") != 1 || !strings.Contains(body, `id="d-`+bobComment.ID+`" class="discussion-entry"`) || !strings.Contains(body, `data-testid="comment-parent-link" href="#d-`+answer.ID+`"`) ||
 		strings.Contains(body, `id="d-`+early.ID+`"`) {
 		t.Fatalf("the answer is kept %d times as a post, %d times on the page: %s", duplicates, strings.Count(body, "Runner beans."), body)
 	}

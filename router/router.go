@@ -578,6 +578,8 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Post("/api/note-vote", serveEndpoint(requireAccount, voteOnNote))
 		site.Post("/api/comment", serveEndpoint(commentHandler))
 		site.Post("/api/comment/preview", serveEndpoint(commentPreview))
+		site.Get("/api/comment/mentions", serveEndpoint(commentMentionCandidates))
+		site.Post("/api/comment/mentions/resolve", serveEndpoint(commentMentionCandidates))
 		site.Post("/api/count", serveEndpoint(count))
 		site.Get("/r/{token}", serveEndpoint(trackEmailReadRedirect))
 		site.Get("/static/i/{token}", serveEndpoint(trackEmailRead))
@@ -634,6 +636,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 			personal.Post("/account/upload", serveEndpoint(upload))
 			personal.Get("/account/articles", serveEndpoint(manageArticle))
 			personal.Delete("/account/articles", serveEndpoint(deleteArticle))
+			personal.Get("/account/api/mentions", serveEndpoint(publicationMentionCandidates))
 			personal.Get("/account/api/search-tags", serveEndpoint(searchTags))
 			personal.Get("/account/api/search-books", serveEndpoint(searchBooks))
 			personal.Get("/account/api/polls", serveEndpoint(articlePollChoices))
@@ -1131,15 +1134,18 @@ func setFuncMap(engine *html.Engine) {
 		"profileBio":      profileBio,
 		"bioSummary":      bioSummary,
 
-		"displayedComment":      displayedComment,
-		"displayedPlainComment": displayedPlainComment,
-		"localEmojiHTML":        localEmojiHTML,
-		"localEmojiText":        localEmojiText,
-		"emojiText":             emojiText,
-		"emojiHTML":             emojiHTML,
-		"hasPickerEmojis":       hasPickerEmojis,
-		"commentText":           commentText,
-		"commentExcerpt":        commentExcerpt,
+		"displayedComment":        displayedComment,
+		"conversationBody":        conversationBody,
+		"displayedArticleComment": displayedArticleComment,
+		"commentHandle":           commentHandle,
+		"displayedPlainComment":   displayedPlainComment,
+		"localEmojiHTML":          localEmojiHTML,
+		"localEmojiText":          localEmojiText,
+		"emojiText":               emojiText,
+		"emojiHTML":               emojiHTML,
+		"hasPickerEmojis":         hasPickerEmojis,
+		"commentText":             commentText,
+		"commentExcerpt":          commentExcerpt,
 
 		"egressConfigured": egress.Configured,
 		"byteSize":         byteSize,

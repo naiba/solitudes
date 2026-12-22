@@ -48,7 +48,12 @@ func hiddenNotificationActors(a *model.Account) any {
 // with a parent, muted, withdrawn or attached to a non-public article.
 func notificationReactions(db *gorm.DB, a *model.Account) *gorm.DB {
 	hidden := hiddenNotificationActors(a)
-	return db.Model(&model.Webmention{}).Joins("JOIN articles a ON a.id=webmentions.article_id").Where("a.author_id=? AND a.visibility='public' AND "+visibleArticleReaction+" AND NOT (coalesce(remote_actor_id,'')=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden)
+	return db.Model(&model.Webmention{}).Joins("JOIN articles a ON a.id=webmentions.article_id").
+		Where("a.author_id=? OR EXISTS (SELECT 1 FROM comments t WHERE t.id=webmentions.target_comment_id AND t.article_id=a.id AND t.account_id=?)", a.ID, a.ID).
+		Where("a.visibility='public' AND "+visibleArticleReaction).
+		Where("webmentions.type<>'reply' OR "+model.DistinctBlogReply).
+		Where("NOT (coalesce(remote_actor_id,'')=ANY(coalesce(?::text[],ARRAY[]::text[])))", hidden).
+		Where("webmentions.target_comment_id IS NULL OR NOT EXISTS (SELECT 1 FROM article_actions m WHERE m.kind='mute' AND m.account_id=? AND m.article_id=a.id)", a.ID)
 }
 
 func localArticleLikes(db *gorm.DB, a *model.Account) *gorm.DB {
@@ -56,9 +61,12 @@ func localArticleLikes(db *gorm.DB, a *model.Account) *gorm.DB {
 		Where("a.author_id=? AND a.visibility='public' AND a.template_id=?", a.ID, solitudes.ArticleTemplateID)
 }
 
+// Stored UUIDs keep the notification tied to the account through renames.
+const mentionedInComment = `(comments.mention_targets IS NOT NULL AND jsonb_path_query_array(comments.mention_targets, '$.*') @> jsonb_build_array(?::text) AND (comments.account_id IS NOT NULL OR comments.source='activitypub'))`
+
 func notificationReplies(db *gorm.DB, a *model.Account) *gorm.DB {
 	hidden := hiddenNotificationActors(a)
-	return publicCommentRows(db).Joins("JOIN articles a ON a.id=comments.article_id LEFT JOIN comments parent ON parent.id=comments.reply_to AND parent.article_id=comments.article_id").Where("NOT EXISTS (SELECT 1 FROM article_actions m WHERE m.kind='mute' AND m.account_id=? AND m.article_id=a.id)", a.ID).Where("a.visibility='public' AND (a.author_id=? OR parent.account_id=?) AND comments.account_id IS DISTINCT FROM ? AND NOT (coalesce(?||comments.account_id::text,comments.remote_author_url,'')=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, a.ID, a.ID, actorID(""), hidden)
+	return publicCommentRows(db).Joins("JOIN articles a ON a.id=comments.article_id LEFT JOIN comments parent ON parent.id=comments.reply_to AND parent.article_id=comments.article_id").Where("NOT EXISTS (SELECT 1 FROM article_actions m WHERE m.kind='mute' AND m.account_id=? AND m.article_id=a.id)", a.ID).Where("a.visibility='public' AND (a.author_id=? OR parent.account_id=? OR "+mentionedInComment+") AND comments.account_id IS DISTINCT FROM ? AND NOT (coalesce(?||comments.account_id::text,comments.remote_author_url,'')=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, a.ID, a.ID, a.ID, actorID(""), hidden)
 }
 
 // Derive the badge and list from the same bounded snapshot. Only the fields
@@ -84,9 +92,12 @@ func matchingNotifications(db *gorm.DB, a *model.Account, delivery *model.Notifi
 			q = q.Where(column+"=?", delivery.EventID)
 			switch origin {
 			case "article":
-				if delivery.Kind == "reply" {
+				switch delivery.Kind {
+				case "reply":
 					q = q.Where("parent.account_id=?", a.ID)
-				} else {
+				case "mention":
+					q = q.Where(mentionedInComment, a.ID)
+				default:
 					q = q.Where("a.author_id=?", a.ID)
 				}
 			case "mention":
@@ -110,9 +121,13 @@ func matchingNotifications(db *gorm.DB, a *model.Account, delivery *model.Notifi
 			Where("a.author_id=? AND a.visibility='public' AND article_actions.kind='announce' AND sharer.id<>? AND sharer.disabled_at IS NULL", a.ID, a.ID).
 			Where("NOT (?||sharer.id::text=ANY(coalesce(?::text[],ARRAY[]::text[])))", actorID(""), hiddenNotificationActors(a)).
 			Select("article_actions.created_at AS happened_at, article_actions.id::text AS event_id, 'boost' AS origin, 'repost' AS kind, sharer.nickname AS name, a.slug AS target"))
-		add("reaction", "webmentions.id", notificationReactions(db, a).
-			Select("webmentions.created_at AS happened_at, webmentions.id::text AS event_id, 'reaction' AS origin, webmentions.type AS kind, webmentions.author_name AS name, a.slug AS target"))
 	}
+	reactions := notificationReactions(db, a)
+	if !a.Role.CanPublish() {
+		reactions = reactions.Where("webmentions.target_comment_id IS NOT NULL")
+	}
+	add("reaction", "webmentions.id", reactions.
+		Select("webmentions.created_at AS happened_at, webmentions.id::text AS event_id, 'reaction' AS origin, webmentions.type AS kind, webmentions.author_name AS name, a.slug AS target"))
 	// A public reaction is a notification for the comment writer, including a
 	// reader without publishing privileges. Duplicate activity IDs must not
 	// create extra badges, and a hidden ancestor hides its whole discussion.
@@ -124,11 +139,11 @@ func matchingNotifications(db *gorm.DB, a *model.Account, delivery *model.Notifi
 		Select("cl.created_at AS happened_at, cl.id::text AS event_id, 'comment_like' AS origin, CASE WHEN cl.kind='announce' THEN 'repost' ELSE 'comment_like' END AS kind, coalesce(liker.nickname,nullif(cl.author_name,''),cl.remote_actor_id) AS name, a.slug||'/'||comments.id::text AS target"))
 	replies := notificationReplies(db, a)
 	if !a.Role.CanPublish() {
-		replies = replies.Where("parent.account_id=?", a.ID)
+		replies = replies.Where("parent.account_id=? OR "+mentionedInComment, a.ID, a.ID)
 	}
 	const replyAuthor = "LEFT JOIN accounts writer ON writer.id=comments.account_id"
 	add("article", "comments.id", replies.Joins(replyAuthor).Select(
-		"comments.created_at AS happened_at, comments.id::text AS event_id, 'article' AS origin, CASE WHEN parent.account_id=? THEN 'reply' ELSE 'comment' END AS kind, coalesce(nullif(writer.nickname,''),comments.nickname) AS name, a.slug AS target", a.ID))
+		"comments.created_at AS happened_at, comments.id::text AS event_id, 'article' AS origin, CASE WHEN parent.account_id=? THEN 'reply' WHEN a.author_id=? THEN 'comment' ELSE 'mention' END AS kind, coalesce(nullif(writer.nickname,''),comments.nickname) AS name, a.slug AS target", a.ID, a.ID))
 	if federated || isReaderActor(a) {
 		add("comment_quote", "g.id", publicCommentRows(db).Joins("JOIN articles a ON a.id=comments.article_id JOIN quote_grants g ON g.target=?||"+commentObjectSuffix, commentObjectID("")).
 			Where("comments.account_id=? AND g.account_id=? AND a.visibility='public' AND g.state='approved' AND g.public AND g.actor<>?", a.ID, a.ID, actorID(a.ID)).
@@ -187,6 +202,9 @@ func matchingNotifications(db *gorm.DB, a *model.Account, delivery *model.Notifi
 			}
 		case "reaction":
 			n.Key, n.Link = "reaction:"+id, siteurl.ArticlePath(row.Target)
+			if row.Kind == "reply" {
+				n.Link += "?thread=" + id + "#comment-" + id
+			}
 		case "article":
 			n.Key, n.Link = "reply:"+id, siteurl.ArticlePath(row.Target)+"?thread="+id+"#comment-"+id
 		case "follow":

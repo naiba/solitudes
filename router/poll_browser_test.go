@@ -37,6 +37,13 @@ func TestBrowserPollPublishing(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	const gardener = "https://garden.example/users/gardener"
+	if err := db.Create(&model.RemoteActor{ID: gardener, PreferredUsername: "gardener", Name: "Garden writer", Inbox: gardener + "/inbox", FetchedAt: now}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.FollowedSource{AccountID: author.ID, Kind: model.FollowKindFediverse, Target: gardener, Name: "Garden writer", State: model.FollowStateActive}).Error; err != nil {
+		t.Fatal(err)
+	}
 	var archive []model.Article
 	for i := range 106 {
 		created := now.Add(-time.Duration(i+1) * time.Hour)

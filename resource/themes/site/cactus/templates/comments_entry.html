@@ -1,46 +1,56 @@
 {{define "site/comments_entry"}}
 {{/* Article slugs are single URL path segments, not query strings or fragments. */}}
 {{range .comments}}
-<div class="row comment-entry" id="comment-{{.ID}}" data-testid="comment-entry">
+{{$blog := .WebmentionReply}}
+<div class="row comment-entry{{if $blog}} webmention p-comment h-cite{{else if .VerificationTarget}} h-entry{{end}}" id="comment-{{.ID}}" data-testid="comment-entry">
     <div class="gravatar">
-        {{if proxiedImage .RemoteAvatar}}
-        <img src="{{proxiedImage .RemoteAvatar}}" alt="{{.PublicName}}" loading="lazy" referrerpolicy="no-referrer">
+        {{if $blog}}
+            {{template "site/webmention_avatar" $blog}}
+        {{else if proxiedImage .RemoteAvatar}}
+            <img src="{{proxiedImage .RemoteAvatar}}" alt="{{.PublicName}}" loading="lazy" referrerpolicy="no-referrer">
         {{else if and .Email (not .AccountID)}}
-        <img src="https://gravatar.loli.net/avatar/{{.Email|md5}}.jpg?s=100&amp;d=mm&amp;r=g" alt="{{.PublicName}}" loading="lazy">
+            <img src="https://gravatar.loli.net/avatar/{{.Email|md5}}.jpg?s=100&amp;d=mm&amp;r=g" alt="{{.PublicName}}" loading="lazy">
         {{else}}
-        <img src="{{if .AccountID}}{{generatedAvatarURL .AccountID}}{{else}}{{generatedAvatarURL .Nickname}}{{end}}" alt="{{.PublicName}}" loading="lazy">
+            <img src="{{if .AccountID}}{{generatedAvatarURL .AccountID}}{{else}}{{generatedAvatarURL .Nickname}}{{end}}" alt="{{.PublicName}}" loading="lazy">
         {{end}}
     </div>
     <div>
         <p class="comment-meta title{{if eq .PublicRole "admin"}} admin{{end}}">
-            {{if .Account}}<a href="{{profilePath .Account}}" data-testid="comment-author-link">{{emojiText .PublicName .AuthorEmojis}}</a>{{else if .Website}}<a href="{{.Website | externalLink}}" target="_blank" rel="nofollow noopener">{{emojiText .PublicName .AuthorEmojis}}</a>{{else}}<b>{{emojiText .PublicName .AuthorEmojis}}</b>{{end}}
-            {{if ne .PublicRole "user"}}<span class="comment-role role-{{.PublicRole}}" data-testid="comment-role">{{if eq .PublicRole "admin"}}{{$.tr.T "role_admin"}}{{else if eq .PublicRole "editor"}}{{$.tr.T "role_editor"}}{{else if eq .PublicRole "fediverse"}}{{$.tr.T "role_fediverse"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>{{end}}
-            <time datetime="{{iso8601 .CreatedAt}}" title="{{tf .CreatedAt ($.tr.T "date_format")}}">{{tf .CreatedAt "2006-01-02"}}</time>
-            <a href="https://{{$.Conf.Site.Domain}}/{{pathEscape .Article.Slug}}/v{{.Version}}"><small>·v{{.Version}}</small></a>
+            {{if $blog}}
+                <a id="webmention-{{.ID}}" class="p-author h-card u-url" href="{{externalLink (or $blog.AuthorURL $blog.URL $blog.Source)}}" target="_blank" rel="nofollow ugc noopener noreferrer" data-testid="webmention-author"><span class="p-name">{{.PublicName}}</span></a>
+            {{else if .Account}}
+                <a href="{{profilePath .Account}}" {{if .VerificationTarget}}class="p-author h-card"{{end}} data-testid="comment-author-link">{{emojiText .PublicName .AuthorEmojis}}</a>
+            {{else if .Website}}
+                <a href="{{.Website | externalLink}}" target="_blank" rel="nofollow noopener">{{emojiText .PublicName .AuthorEmojis}}</a>
+            {{else}}
+                <b>{{emojiText .PublicName .AuthorEmojis}}</b>
+            {{end}}
+            {{$role := .PublicRole}}{{if $blog}}{{$role = "webmention"}}{{end}}
+            {{if ne $role "user"}}
+                <span class="comment-role role-{{$role}}" data-testid="comment-role">{{if $blog}}{{$.tr.T "webmention_replied"}}{{else if eq $role "admin"}}{{$.tr.T "role_admin"}}{{else if eq $role "editor"}}{{$.tr.T "role_editor"}}{{else if eq $role "fediverse"}}{{$.tr.T "role_fediverse"}}{{else}}{{$.tr.T "role_guest"}}{{end}}</span>
+            {{end}}
+            {{if $blog}}
+                <a class="u-url" href="{{externalLink (or $blog.URL $blog.Source)}}" target="_blank" rel="nofollow ugc noopener noreferrer" data-testid="webmention-permalink">
+            {{else if .VerificationTarget}}
+                <a class="u-url" href="/replies/{{.ID}}" data-testid="comment-source">
+            {{else}}
+                <a href="/{{pathEscape .Article.Slug}}#comment-{{.ID}}" data-testid="comment-permalink">
+            {{end}}<time {{if or $blog .VerificationTarget}}class="dt-published"{{end}} datetime="{{iso8601 .CreatedAt}}" title="{{tf .CreatedAt ($.tr.T "date_format")}}">{{tf .CreatedAt "2006-01-02"}}</time></a>
+            {{if .VerificationTarget}}<a class="u-in-reply-to" href="{{.VerificationTarget}}" rel="nofollow ugc noopener noreferrer" aria-label="{{$.tr.T "comment_parent"}}">↗</a>{{end}}
+            {{if not $blog}}<a href="https://{{$.Conf.Site.Domain}}/{{pathEscape .Article.Slug}}/v{{.Version}}"><small>·v{{.Version}}</small></a>{{end}}
         </p>
-        {{if .WebmentionAuthor}}<div class="comment-reply-context"><a href="/replies/{{.ID}}">{{$.tr.T "reply_answering" .WebmentionAuthor}}</a></div>{{end}}
-        {{if .Markdown}}<div class="comment-meta comment-markdown" data-testid="comment-markdown">{{displayedComment .Content .Markdown .Source .RemoteEmojis}}</div>{{else}}<p class="comment-meta" data-testid="comment-plain">{{displayedPlainComment .Content .Source .RemoteEmojis}}</p>{{end}}
+        {{if .Markdown}}<div class="comment-meta comment-markdown{{if .VerificationTarget}} e-content{{end}}" data-testid="comment-markdown">{{displayedArticleComment . ($.tr.T "comment_parent")}}</div>{{else}}<p class="comment-meta{{if $blog}} p-content{{else if .VerificationTarget}} e-content{{end}}" data-testid="comment-plain">{{displayedArticleComment . ($.tr.T "comment_parent")}}</p>{{end}}
         <div class="comment-actions">
-        {{template "site/comment_interactions" (dict "comment" . "closed" $.closed "tr" $.tr)}}
-        {{/* Closed comments keep the thread but offer no reply: the button once
-             stayed and led to a form that was not there. */}}{{if not $.closed}}<button type="button" class="comment-reply-btn" data-testid="comment-reply" data-comment-id="{{.ID}}" data-comment-nickname="{{.PublicName}}" data-reply-label="{{$.tr.T "reply_answering" .PublicName}}">{{$.tr.T "reply"}}</button>{{end}}
-        {{template "site/report_comment" (dict "viewer" $.viewer "comment" . "tr" $.tr)}}
-        {{if and .ReplyCount (ne .ID $.thread)}}<a href="/{{pathEscape .Article.Slug}}?thread={{.ID}}#comments" class="comment-thread-link" data-testid="comment-thread-link">{{$.tr.T "view_replies" (printf "%d" .ReplyCount)}}</a>{{end}}
+        {{if $blog}}
+            {{if and $.webmention_form (not $.closed) (not $blog.RemoteActorID)}}<button type="button" class="comment-reply-btn webmention-reply" data-webmention-id="{{.ID}}" data-reply-label="{{$.tr.T "webmention_reply_notice" .PublicName}}">{{$.tr.T "reply"}}</button>{{end}}
+        {{else}}
+            {{template "site/comment_interactions" (dict "comment" . "closed" $.closed "tr" $.tr)}}
+            {{if not $.closed}}<button type="button" class="comment-reply-btn" data-testid="comment-reply" data-comment-id="{{.ID}}" data-comment-handle="{{commentHandle .}}" data-reply-label="{{$.tr.T "reply_answering" .PublicName}}">{{$.tr.T "reply"}}</button>{{end}}
+            {{template "site/report_comment" (dict "viewer" $.viewer "comment" . "tr" $.tr)}}
+        {{end}}
         </div>
     </div>
 </div>
-<div class="child-node">
-    {{template "site/comments_entry" (dict "viewer" $.viewer "comments" .ChildComments "tr" $.tr "Conf" $.Conf "thread" $.thread "closed" $.closed)}}
-</div>
-{{end}}
-{{end}}
-
-{{define "site/comment_navigation"}}
-{{if .Data.thread}}
-<nav class="comment-navigation" aria-label="{{.Tr.T "comments"}}">
-  <a href="?comment_page=1#comments" data-testid="comments-back">{{.Tr.T "all_comments"}}</a>
-  {{with index .Data.article.Comments 0}}{{if .ReplyTo}}<a href="?thread={{.ReplyTo}}#comments" data-testid="comments-parent">{{$.Tr.T "comment_parent"}}</a>{{end}}{{end}}
-</nav>
 {{end}}
 {{end}}
 

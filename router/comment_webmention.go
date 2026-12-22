@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/naiba/solitudes"
@@ -49,7 +50,13 @@ func refreshArticleWebmentions(tx *gorm.DB, article *model.Article, cm *model.Co
 		}).Error
 }
 
-const replyableWebmention = "webmentions.status='verified' AND webmentions.type='reply' AND webmentions.remote_actor_id='' AND NOT webmentions.is_spam AND NOT webmentions.held_while_closed"
+// A reply addressed to a hidden comment must not surface through another
+// view, a notification, or a verification page for a further reply.
+const visibleWebmentionTarget = `(webmentions.target_comment_id IS NULL OR EXISTS (
+ SELECT 1 FROM comments WHERE comments.id=webmentions.target_comment_id AND comments.article_id=webmentions.article_id
+ AND comments.account_id IS NOT NULL AND comments.remote_post_id IS NULL AND comments.direct_to='' AND ` + publicCommentCondition + `))`
+
+const replyableWebmention = visibleWebmentionTarget + " AND webmentions.status='verified' AND webmentions.type='reply' AND webmentions.remote_actor_id='' AND NOT webmentions.is_spam AND NOT webmentions.held_while_closed"
 
 // Lock the verified response after its article. Neither the form nor a
 // source page's claimed author/permalink may choose the delivery target.
@@ -105,26 +112,98 @@ func syncWebmentionReplies(tx *gorm.DB, scope string, id string, publish bool) e
 	return storeOutgoingWebmentions(tx, rows)
 }
 
-func webmentionReplyPage(writer http.ResponseWriter, req *http.Request, id string) error {
-	var reply struct {
-		model.Comment
-		ReplySource, ReplyAuthor, Slug, Title string
-		GeneratedNoteTitle                    bool
+// A verification URL identifies a local comment, not a page of comments.
+// Keep consent and moderation identical on the page and on intake, including
+// the withdrawal of a direct backlink when a verified blog reply disappears.
+func publicArticleCommentPages(db *gorm.DB) *gorm.DB {
+	return publicCommentRows(db).
+		Joins("JOIN articles ON articles.id=comments.article_id AND articles.visibility='public'").
+		Joins("LEFT JOIN webmentions ON webmentions.id=comments.webmention_id AND webmentions.article_id=comments.article_id").
+		Where("comments.account_id IS NOT NULL AND comments.source='' AND comments.remote_id IS NULL AND comments.remote_post_id IS NULL AND comments.direct_to=''").
+		Where("comments.webmention_id IS NULL OR (comments.reply_to IS NULL AND " + replyableWebmention + ")")
+}
+
+func replyPermalinkID(u *url.URL) string {
+	id, ok := strings.CutPrefix(u.EscapedPath(), "/replies/")
+	if !ok || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return ""
 	}
-	err := publicWebmentionReplies(solitudes.System.DB).Where("comments.id=?", id).
-		Select("comments.*, webmentions.source AS reply_source, webmentions.author_name AS reply_author, articles.slug, articles.title, articles.generated_note_title").Take(&reply).Error
+	parsed, err := uuid.Parse(id)
+	if err != nil || parsed.String() != id {
+		return ""
+	}
+	return id
+}
+
+// A public comment fragment is meaningful even though a browser omits it
+// on GET. Other article fragments remain ordinary section references.
+func commentFragmentID(u *url.URL) string {
+	id, ok := strings.CutPrefix(u.EscapedFragment(), "comment-")
+	if !ok {
+		return ""
+	}
+	parsed, err := uuid.Parse(id)
+	if err != nil || parsed.String() != id {
+		return ""
+	}
+	return id
+}
+
+func commentTargetID(target string) string {
+	u, err := url.Parse(target)
+	if err != nil {
+		return ""
+	}
+	return firstNonEmpty(replyPermalinkID(u), commentFragmentID(u))
+}
+
+func articleCommentPage(writer http.ResponseWriter, req *http.Request, id string) error {
+	// The route owns the target. Never let a query, a previous slug or the
+	// viewer's privileges choose a different reply for verification.
+	db := solitudes.System.DB.WithContext(req.Context())
+	target := publicArticleCommentPages(db).Select("comments.article_id").Where("comments.id=?", id)
+	var a model.Article
+	err := db.Preload("Author").Preload("UpdatedBy").Where("id IN (?) AND visibility='public'", target).Take(&a).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return newHTTPError(http.StatusNotFound)
 	}
 	if err != nil {
 		return err
 	}
-	if err := loadCommentAccounts([]*model.Comment{&reply.Comment}); err != nil {
+	path, err := url.Parse(siteurl.ArticlePath(a.Slug))
+	if err != nil {
 		return err
 	}
-	writer.Header().Set("Cache-Control", "no-store")
-	return renderPage(writer, req, http.StatusOK, "site/webmention_reply", injectSiteData(writer, req, viewData{
-		"title": noteTitle(reply.Title, reply.GeneratedNoteTitle, translatedOr(req, "date_format", "2006-01-02")), "noindex": true, "reply": &reply,
-		"thread": siteurl.ArticlePath(reply.Slug) + "?thread=" + id + "#comment-" + id,
-	}))
+	r := req.Clone(req.Context())
+	r.URL.Path, r.URL.RawPath = path.Path, path.RawPath
+	r.URL.RawQuery = url.Values{"thread": {id}}.Encode()
+	r.RequestURI = r.URL.RequestURI()
+	writer.Header().Set("Cache-Control", "private, no-store")
+	return renderArticle(writer, r, a, id)
+}
+
+// Only this comment is the h-entry on the verification URL. Resolve the
+// backlink from the very same visible page as the body, not from a request
+// parameter or a source's claimed profile URL.
+func markVerificationComment(a *model.Article, id string) error {
+	for _, cm := range a.Comments {
+		if cm.ID != id || cm.Account == nil || cm.Source != "" {
+			continue
+		}
+		switch {
+		case cm.WebmentionID != nil:
+			if cm.BlogSource == "" || validateFetchURL(cm.BlogSource) != nil {
+				return newHTTPError(http.StatusNotFound)
+			}
+			cm.VerificationTarget = cm.BlogSource
+		case cm.ReplyTo != nil && cm.ReplyAccountID != "":
+			cm.VerificationTarget = publicBaseURL() + "/replies/" + *cm.ReplyTo
+		case cm.ReplyTo != nil:
+			cm.VerificationTarget = publicBaseURL() + articlePathOf(a) + "#comment-" + *cm.ReplyTo
+		default:
+			cm.VerificationTarget = publicBaseURL() + articlePathOf(a)
+		}
+		return nil
+	}
+	return newHTTPError(http.StatusNotFound)
 }

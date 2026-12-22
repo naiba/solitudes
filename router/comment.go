@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -137,14 +138,19 @@ func commentHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 		// A later promotion or site-wide re-enable must never publish a
 		// local reply retroactively. Recompute the decision on each retry.
 		cm.ReaderReply, cm.LocalOnly = false, false
+		if article.AuthorID != nil && (isReaderActor(writer) && federatesAsArticle(article) || strings.Contains(cm.Content, "@")) {
+			if err := solitudes.System.DB.Take(&article.Author, "id=?", *article.AuthorID).Error; err != nil {
+				return err
+			}
+		}
 		if writer.Role == model.RoleUser {
 			if isReaderActor(writer) && federatesAsArticle(article) && article.AuthorID != nil {
-				if err := solitudes.System.DB.Take(&article.Author, "id=?", *article.AuthorID).Error; err != nil {
-					return err
-				}
 				cm.ReaderReply = isFederated(&article.Author) && article.Author.FederationPausedAt == nil
 			}
 			cm.LocalOnly = !cm.ReaderReply
+		}
+		if err := prepareCommentMentions(httpRequest.Context(), &cm, article); err != nil {
+			return err
 		}
 		work := &outgoingWork{}
 		work.dependsOn(writerState, state)
@@ -322,10 +328,14 @@ func visibleComments(db *gorm.DB) *gorm.DB {
 }
 
 func publicCommentAuthor(db *gorm.DB) *gorm.DB {
-	return db.Select("id, nickname, role, username, disabled_at")
+	return db.Select("id, nickname, role, username, disabled_at, directory_hidden")
 }
 
 func loadCommentAccounts(comments []*model.Comment) error {
+	return loadCommentAccountsFrom(solitudes.System.DB, comments)
+}
+
+func loadCommentAccountsFrom(db *gorm.DB, comments []*model.Comment) error {
 	ids := make([]string, 0, len(comments))
 	for _, cm := range comments {
 		if cm.AccountID != nil {
@@ -336,7 +346,7 @@ func loadCommentAccounts(comments []*model.Comment) error {
 		return nil
 	}
 	var accounts []model.Account
-	if err := solitudes.System.DB.Select("id, nickname, role, username, disabled_at").Where("id IN ?", ids).Find(&accounts).Error; err != nil {
+	if err := publicCommentAuthor(db).Where("id IN ?", ids).Find(&accounts).Error; err != nil {
 		return err
 	}
 	byID := make(map[string]*model.Account, len(accounts))

@@ -27,6 +27,8 @@ body.max-width { box-sizing: border-box; width: 100%; max-width: var(--site-widt
 /* If the outer margin cannot hold the fixed menu, reserve only the missing
    space. Otherwise the actions and TOC cover the ends of article lines. */
 @media (min-width: 900px) {
+  /* Leave the fixed navigation clear when jumping to a comment. */
+  #reply > button.base-button { width: auto; min-width: 5.5rem; padding-inline: 1rem; }
   body.max-width:has(#menu-icon[aria-expanded="true"]) {
     --outer-margin: max(0px, (100% - var(--site-width)) / 2);
     padding-right: max(var(--site-gutter), 2rem + var(--action-width) + .5rem - var(--outer-margin));
@@ -108,20 +110,17 @@ body.max-width { box-sizing: border-box; width: 100%; max-width: var(--site-widt
 .book-neighbors a { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; align-content: center; min-height: 32px; gap: .6rem; overflow-wrap: anywhere; font-size: .9rem; line-height: 1.5; }
 .book-neighbors .book-direction { font-size: .8rem; color: var(--color-muted); white-space: nowrap; }
 @media (pointer: coarse), (max-width: 500px) { .book-neighbors a { min-height: 44px; } }
-.comment-navigation { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: .75rem 0 1rem; }
 .discussion-heading h2 { font-size: 1.5rem; line-height: 1.4; font-weight: 700; color: var(--color-accent); }
-.comment-navigation a { display: inline-flex; align-items: center; min-height: 32px; font-size: .8rem; }
 #reply-list .comment-entry { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px; }
 #reply-list .comment-entry .gravatar { float: none; margin-right: 0; }
 #reply-list .comment-entry .gravatar img { aspect-ratio: 1; }
 /* Under a thread whose comments were closed: the reason there is no form. */
 .comments-closed { margin: 1rem 0 0; font-size: .85rem; color: var(--color-muted); }
 .comment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; margin-top: .25rem; }
-.comment-actions :is(.comment-reply-btn, .comment-thread-link) { display: inline-flex; align-items: center; min-height: 28px; margin: 0; padding: 0; border: 0; background: none; color: var(--color-text); font: inherit; font-size: .8rem; line-height: 1.5; text-decoration: none; }
-.comment-actions :is(.comment-reply-btn, .comment-thread-link):hover { color: var(--color-accent-text); text-decoration: underline; text-underline-offset: 3px; }
-.comment-actions :is(.comment-reply-btn, .comment-thread-link):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
-@media (pointer: coarse), (max-width: 500px) { .comment-actions :is(.comment-reply-btn, .comment-thread-link) { min-height: 44px; } }
-@media (max-width: 500px) { #reply-list .child-node { margin-left: 1rem; border-left: 1px solid var(--color-muted); padding-left: .5rem; } }
+.comment-actions .comment-reply-btn { display: inline-flex; align-items: center; min-height: 28px; margin: 0; padding: 0; border: 0; background: none; color: var(--color-text); font: inherit; font-size: .8rem; line-height: 1.5; text-decoration: none; }
+.comment-actions .comment-reply-btn:hover { color: var(--color-accent-text); text-decoration: underline; text-underline-offset: 3px; }
+.comment-actions .comment-reply-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+@media (pointer: coarse), (max-width: 500px) { .comment-actions .comment-reply-btn { min-height: 44px; } }
 
 .revision-compare-link { display: inline-flex; align-items: center; min-height: 36px; margin-top: .5rem; font-size: .8rem; }
 .article-updated-by { font-size: .75rem; color: var(--color-muted); }

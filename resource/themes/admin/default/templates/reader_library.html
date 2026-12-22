@@ -48,7 +48,7 @@
       <input name="comment" type="hidden" value="{{.ID}}">
       <input name="comment_generation" type="hidden" value="{{.CommentGeneration}}">
       <input name="library" type="hidden" value="1">
-      <a href="/{{pathEscape .Slug}}?thread={{.ID}}#comment-{{.ID}}"><strong>{{.Nickname}}</strong> · {{commentExcerpt .Content .Markdown .Source .RemoteEmojis 120}}</a>
+      <a href="/{{pathEscape .Slug}}#comment-{{.ID}}"><strong>{{.Nickname}}</strong> · {{commentExcerpt .Content .Markdown .Source .RemoteEmojis 120}}</a>
       <button name="action" value="unsave_comment">{{$.Tr.T "unsave_reading"}}</button>
     </form>
     {{end}}
