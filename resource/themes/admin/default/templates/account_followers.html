@@ -1,0 +1,27 @@
+{{define "admin/account_followers"}}
+{{template "admin/header" .}}
+<div id="main-content" class="following-page" data-testid="account-followers">
+  <header class="account-subheading">
+    <a href="/account">← {{.Tr.T "my_account"}}</a>
+    <h1 class="page-title">{{.Tr.T "fediverse_followers"}} · {{.Data.total}}</h1>
+  </header>
+  {{template "admin/following_notice" .}}
+  {{if .Data.followers}}
+  <ul class="connection-list">
+    {{range .Data.followers}}
+    <li class="workspace-follower">
+      <a class="connection-person" href="{{externalLink .URL}}" target="_blank" rel="nofollow noopener noreferrer">
+        {{with proxiedImage .Icon}}<img class="connection-avatar" src="{{.}}" alt="" width="44" height="44" loading="lazy">
+        {{else}}<svg class="connection-avatar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>{{end}}
+        <span><strong>{{.Name}}</strong>{{if .Handle}}<small>{{.Handle}}</small>{{end}}</span>
+      </a>
+      <time datetime="{{iso8601 .CreatedAt}}" title="{{$.Tr.T "fediverse_followed_at"}}">{{tf .CreatedAt "2006-01-02"}}</time>
+      {{template "admin/connection_actions" (dict "Actions" .Actions "Page" $.Data.navigation.Page "Tr" $.Tr)}}
+    </li>
+    {{end}}
+  </ul>
+  {{else}}<p>{{.Tr.T "fediverse_no_followers"}}</p>{{end}}
+  {{template "admin/pagination" (dict "nav" .Data.navigation "tr" .Tr "class" "list-pagination following-pagination" "label" (.Tr.T "fediverse_followers"))}}
+</div>
+{{template "admin/footer" .}}
+{{end}}

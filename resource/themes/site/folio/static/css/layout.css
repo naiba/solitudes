@@ -36,5 +36,4 @@ body > .folio-header, body > .folio-footer { flex: none; }
 .comments-closed { margin: 1rem 0 0; font-size: .875rem; color: var(--muted); }
 .comment-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; }
 
-.revision-compare-link { display: inline-flex; align-items: center; min-height: 36px; margin-top: .5rem; font-size: .8rem; }
 .article-updated-by { font-size: .75rem; color: var(--muted); }

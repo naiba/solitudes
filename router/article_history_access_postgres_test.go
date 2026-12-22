@@ -199,7 +199,7 @@ func TestPostgresHistoryInheritsLatestAudienceAndHistoricalFragments(t *testing.
 				}
 			}
 			// The public history entry must not claim author/admin-only access
-			// in either theme's supported languages.
+			// in any theme or supported language.
 			viewer = nil
 			if err := db.Model(&a).Updates(map[string]interface{}{"visibility": model.VisibilityPublic, "template_id": solitudes.ArticleTemplateID}).Error; err != nil {
 				t.Fatal(err)
@@ -208,8 +208,14 @@ func TestPostgresHistoryInheritsLatestAudienceAndHistoricalFragments(t *testing.
 				t.Run("history-label/"+locale.language, func(t *testing.T) {
 					language = locale.language
 					body, _ := request(t, "", http.StatusOK)
-					if !strings.Contains(body, "<summary>"+locale.label+` <span class="revision-count">· 1</span></summary>`) || !strings.Contains(body, `href="/revision-access/v1"`) {
-						t.Fatalf("missing unrestricted %s history entry", locale.language)
+					doc, err := goquery.NewDocumentFromReader(strings.NewReader(body))
+					if err != nil {
+						t.Fatal(err)
+					}
+					history := doc.Find("[data-testid=article-history]")
+					link := history.Find(`nav a[href="/revision-access/v1"]`)
+					if history.Find("#article-history-title").Text() != locale.label || link.Text() != "v1" || link.ParentsFiltered("details").Length() != 0 {
+						t.Fatalf("missing visible %s history entry", locale.language)
 					}
 					for _, obsolete := range []string{"仅作者和管理员可见", "author and administrators only"} {
 						if strings.Contains(body, obsolete) {

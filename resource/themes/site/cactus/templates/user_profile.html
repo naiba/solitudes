@@ -13,14 +13,56 @@
       <h1 class="page-title p-name">{{.Data.profile.Nickname}}</h1>
       {{if and .Account (ne .Account.ID .Data.profile.ID)}}{{template "site/report_button" (dict "kind" "user" "context" .Data.profile.Nickname "id" .Data.profile.ID "label" (.Tr.T "user_report"))}}{{end}}
       <p class="public-profile-meta">{{if ne .Data.profile.Role "user"}}<span class="comment-role role-{{.Data.profile.Role}}">{{if eq .Data.profile.Role "admin"}}{{.Tr.T "role_admin"}}{{else if eq .Data.profile.Role "editor"}}{{.Tr.T "role_editor"}}{{end}}</span>{{end}}<span>{{.Tr.T "joined_at"}} <time datetime="{{iso8601 .Data.profile.CreatedAt}}">{{tf .Data.profile.CreatedAt (.Tr.T "date_format")}}</time></span><a href="/readers/" data-testid="profile-reader-circle">{{.Tr.T "reader_circle"}}</a>{{if and .Account (eq .Account.ID .Data.profile.ID)}}<a href="/account/profile" data-testid="profile-edit-link">{{.Tr.T "edit_profile"}}</a>{{end}}</p>
+      {{with .Data.connections}}
+      <div class="profile-connections">
+        {{if .Following}}
+          {{if .Public}}<a href="{{profilePath $.Data.profile}}?tab=following"{{if eq .Tab "following"}} aria-current="page"{{end}}>{{end}}<span data-testid="profile-following-count">{{$.Tr.T "profile_following" .Following}}</span>{{if .Public}}</a>{{end}}
+        {{end}}
+        {{if .Followers}}
+          {{if .Public}}<a href="{{profilePath $.Data.profile}}?tab=followers"{{if eq .Tab "followers"}} aria-current="page"{{end}}>{{end}}<span data-testid="profile-follower-count">{{if eq .Followers "1"}}{{$.Tr.T "profile_one_follower"}}{{else}}{{$.Tr.T "profile_followers" .Followers}}{{end}}</span>{{if .Public}}</a>{{end}}
+        {{end}}
+      </div>
+      {{end}}
     </div>
   </header>
+  {{if and .Data.connections .Data.connections.Tab}}
+    {{with .Data.connections}}
+    {{$following := eq .Tab "following"}}
+    {{$title := $.Tr.T "profile_followers_title"}}{{if $following}}{{$title = $.Tr.T "profile_following_title"}}{{end}}
+    <section class="profile-connection-list" aria-labelledby="connection-title" data-tab="{{.Tab}}">
+      <div class="connection-heading">
+        <h2 id="connection-title">{{$title}}</h2>
+        <a href="{{profilePath $.Data.profile}}">← {{$.Tr.T "profile_back"}}</a>
+      </div>
+      {{if .Entries}}
+      <ul class="connection-list">
+        {{range .Entries}}
+        <li>
+          {{if .URL}}<a class="connection-person" href="{{externalLink .URL}}" target="_blank" rel="nofollow noopener noreferrer">{{else}}<div class="connection-person">{{end}}
+            {{if .Feed}}<svg class="connection-avatar feed" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2" fill="currentColor"/><path d="M4 11a9 9 0 0 1 9 9M4 5a15 15 0 0 1 15 15" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
+            {{else if proxiedImage .Icon}}<img class="connection-avatar" src="{{proxiedImage .Icon}}" alt="" width="44" height="44" loading="lazy">
+            {{else}}<svg class="connection-avatar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>{{end}}
+            <span class="connection-identity">
+              <strong>{{.Name}}</strong>
+              <span class="connection-kind">{{if .Feed}}RSS{{else}}ActivityPub{{end}}</span>
+              {{if .Handle}}<small>{{.Handle}}</small>{{end}}
+            </span>
+          {{if .URL}}</a>{{else}}</div>{{end}}
+        </li>
+        {{end}}
+      </ul>
+      {{else}}<p class="public-profile-empty">{{if $following}}{{$.Tr.T "profile_following_empty"}}{{else}}{{$.Tr.T "profile_followers_empty"}}{{end}}</p>{{end}}
+      {{if not $following}}<p class="connection-note">{{$.Tr.T "profile_rss_anonymous"}}</p>{{end}}
+      {{template "site/pagination" (dict "nav" .Navigation "tr" $.Tr "class" "list-pagination public-profile-pagination" "label" $title)}}
+    </section>
+    {{end}}
+  {{else}}
   {{if .Data.profile.Bio}}<div class="public-profile-introduction p-note" data-testid="public-profile-bio">{{.Data.introduction_html}}</div>{{end}}
   {{if .Data.profile_links}}<section class="public-profile-elsewhere" aria-labelledby="profile-elsewhere-title"><h2 id="profile-elsewhere-title">{{.Tr.T "profile_elsewhere"}}</h2>
     <ul class="public-profile-links" data-testid="public-profile-links">{{range .Data.profile_links}}<li><a href="{{.}}" class="u-url" rel="me nofollow noopener" target="_blank">{{profileLinkLabel .}}</a></li>{{end}}</ul>
   </section>{{end}}
   {{/* Written by the site, not by the person: set apart from their bio. */}}
-  {{if .Data.fediverse_handle}}<section class="public-profile-follow" aria-labelledby="profile-follow-title"><h2 id="profile-follow-title"><i class="fa-solid fa-globe" aria-hidden="true"></i> {{.Tr.T "follow_on_fediverse"}}{{with .Data.follower_count}} · <span data-testid="profile-follower-count">{{if eq . "1"}}{{$.Tr.T "profile_one_follower"}}{{else}}{{$.Tr.T "profile_followers" .}}{{end}}</span>{{end}}</h2>
+  {{if .Data.fediverse_handle}}<section class="public-profile-follow" aria-labelledby="profile-follow-title"><h2 id="profile-follow-title"><i class="fa-solid fa-globe" aria-hidden="true"></i> {{.Tr.T "follow_on_fediverse"}}</h2>
     <p>{{.Tr.T "follow_on_fediverse_hint" .Data.profile.Nickname}}</p>
     <p class="public-profile-handle"><code data-testid="public-profile-handle">{{.Data.fediverse_handle}}</code><button type="button" data-copy-text="{{.Data.fediverse_handle}}" aria-live="polite" data-copy-failed-label="{{.Tr.T "copy_handle_manually"}}" data-copied-label="{{.Tr.T "copied"}}">{{.Tr.T "copy"}}</button></p>
   </section>{{end}}
@@ -36,6 +78,7 @@
     {{template "site/pagination" (dict "nav" .Data.comments_navigation "tr" .Tr "class" "list-pagination public-profile-pagination" "label" (.Tr.T "recent_comments"))}}
   </section>
   </div>
+  {{end}}
 </main>
 {{template "site/footer" .}}
 {{end}}

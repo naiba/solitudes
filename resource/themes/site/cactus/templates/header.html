@@ -22,7 +22,7 @@
         })();
     </script>
     <link rel="stylesheet" href="/static/site/cactus/css/color-scheme.css?v=2.3.0">
-    <link rel="stylesheet" href="/static/site/cactus/css/main.css?v=article-links">
+    <link rel="stylesheet" href="/static/site/cactus/css/main.css?v=article-byline">
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="preconnect" href="https://unpkg.com">
     <link rel="preload" as="image" href="/logo.png?20211213">
@@ -61,19 +61,20 @@
     <meta name="twitter:description" content="{{.Desc}}">
     {{if eq .OgType "article"}}<meta name="twitter:image" content="{{firstImage .Data.preview_content (printf "https://%s/logo.png" .Conf.Site.Domain)}}">
     {{else}}<meta name="twitter:image" content="https://{{.Conf.Site.Domain}}/logo.png">{{end}}
-    <link rel="stylesheet" href="/static/site/cactus/css/reading.css?v=classic-layout">
-    <link rel="stylesheet" href="/static/site/cactus/css/layout.css?v=discussion-controls">
+    <link rel="stylesheet" href="/static/site/cactus/css/reading.css?v=article-byline">
+    <link rel="stylesheet" href="/static/site/cactus/css/layout.css?v=article-byline">
     <link rel="stylesheet" href="/static/site/cactus/css/community.css?v=publication-discovery">
-    <link rel="stylesheet" href="/static/site/cactus/css/signature.css?v=classic-layout">
+    <link rel="stylesheet" href="/static/site/cactus/css/signature.css?v=article-byline">
     {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/cactus/css/compare.css?v=2.3.0">{{end}}
     {{/* Other sites discover where to send replies (W3C Webmention). The
          article handler also sends this as an HTTP Link header. */}}
     {{if .Data.webmention_endpoint}}<link rel="webmention" href="{{.Data.webmention_endpoint}}">{{end}}
     {{if .Data.profile}}<link rel="stylesheet" href="/static/site/shared/profile-pin.css">{{end}}
+    {{if .Data.connections}}<link rel="stylesheet" href="/static/site/shared/profile-connections.css">{{end}}
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
     <link rel="stylesheet" href="/static/site/shared/content-warning.css">
     <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
-    <link rel="stylesheet" href="/static/site/shared/reader-interactions.css?v=discussion-layout">
+    <link rel="stylesheet" href="/static/site/shared/reader-interactions.css?v=article-actions">
 </head>
 
 <body class="max-width mx-auto px3 ltr">

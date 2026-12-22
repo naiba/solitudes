@@ -282,6 +282,13 @@ func TestBrowserThemeMatrix(t *testing.T) {
 	config.Email.Host = "127.0.0.1"
 	config.Email.Port = smtpPort
 	config.Email.User = "browser-test@localhost"
+	// Exercise native binding forms without contacting Telegram.
+	config.TGBotToken = "browser-test-bot"
+	previousBot := notificationBot
+	t.Cleanup(func() { notificationBot = previousBot })
+	notificationBot = func(context.Context, string, string, string) (string, error) {
+		return "browser_test_bot", nil
+	}
 	solitudes.System = (&solitudes.SysVariable{DB: db, Search: search,
 		Cache: cache.New(time.Minute, time.Minute), SafeCache: new(singleflight.Group)}).WithConfig(config)
 	var pagingThread string
@@ -329,7 +336,7 @@ func TestBrowserThemeMatrix(t *testing.T) {
 				// Every theme starts from the same federation data: the admin
 				// test blocks the follower's server, which removed the follower
 				// for the themes that ran after it.
-				if err := resetFediverseAdminFixture(db, admin, longArticle.ID); err != nil {
+				if err := resetFediverseAdminFixture(db, admin, follower, longArticle.ID); err != nil {
 					t.Fatal(err)
 				}
 				if err := resetFollowingFixture(db, follower); err != nil {
@@ -529,11 +536,11 @@ func TestBrowserThemeMatrixPagination(t *testing.T) {
 
 // seedFediverseAdminFixture fills the federation admin pages: a follower,
 // a waiting and a failed delivery, a blocked server and sent Webmentions.
-func seedFediverseAdminFixture(db *gorm.DB, admin model.Account, articleID string) error {
+func seedFediverseAdminFixture(db *gorm.DB, admin, publisher model.Account, articleID string) error {
 	actor := "https://remote.example/users/follower"
 	rows := []any{
 		&model.RemoteActor{ID: actor, PreferredUsername: "follower", Name: "Remote Follower", URL: "https://remote.example/@follower", Inbox: actor + "/inbox", FetchedAt: time.Now()},
-		&model.FediverseFollower{AccountID: admin.ID, ActorID: actor, Inbox: actor + "/inbox", FollowID: actor + "#follow/1"},
+		&model.FediverseFollower{AccountID: publisher.ID, ActorID: actor, Inbox: actor + "/inbox", FollowID: actor + "#follow/1"},
 		&model.FediverseDelivery{AccountID: admin.ID, Inbox: "https://remote.example/inbox", Payload: "{\"type\":\"Create\",\"object\":{\"type\":\"Article\"}}", NextAttemptAt: time.Now().Add(time.Hour), Attempts: 2, LastStatus: 503, LastError: "Service Unavailable"},
 		&model.FediverseDelivery{AccountID: admin.ID, Inbox: "https://gone.example/inbox", Payload: "{\"type\":\"Accept\",\"object\":{\"type\":\"Follow\"}}", NextAttemptAt: time.Now(), Attempts: 8, Failed: true, LastStatus: 410, LastError: "Gone"},
 		&model.FediverseBlock{Kind: model.FediverseBlockDomain, Target: "spam.example", Reason: "Unsolicited replies"},
@@ -556,7 +563,7 @@ func seedFediverseAdminFixture(db *gorm.DB, admin model.Account, articleID strin
 
 // resetFediverseAdminFixture removes what seedFediverseAdminFixture made, and
 // every block, then seeds it again.
-func resetFediverseAdminFixture(db *gorm.DB, admin model.Account, articleID string) error {
+func resetFediverseAdminFixture(db *gorm.DB, admin, publisher model.Account, articleID string) error {
 	actor := "https://remote.example/users/follower"
 	for _, step := range []*gorm.DB{
 		db.Where("actor_id = ?", actor).Delete(&model.FediverseFollower{}),
@@ -570,7 +577,7 @@ func resetFediverseAdminFixture(db *gorm.DB, admin model.Account, articleID stri
 			return step.Error
 		}
 	}
-	return seedFediverseAdminFixture(db, admin, articleID)
+	return seedFediverseAdminFixture(db, admin, publisher, articleID)
 }
 
 // The following fixture uses fixed post and reply ids so the

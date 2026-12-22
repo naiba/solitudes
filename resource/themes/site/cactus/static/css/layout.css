@@ -122,5 +122,4 @@ body.max-width { box-sizing: border-box; width: 100%; max-width: var(--site-widt
 .comment-actions .comment-reply-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 @media (pointer: coarse), (max-width: 500px) { .comment-actions .comment-reply-btn { min-height: 44px; } }
 
-.revision-compare-link { display: inline-flex; align-items: center; min-height: 36px; margin-top: .5rem; font-size: .8rem; }
 .article-updated-by { font-size: .75rem; color: var(--color-muted); }

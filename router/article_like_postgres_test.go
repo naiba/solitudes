@@ -108,7 +108,7 @@ func TestPostgresArticleLikes(t *testing.T) {
 				if doc.Find("[data-report-kind]").Length() != 0 || doc.Find("#report-dialog").Length() != 0 {
 					t.Error("guest sees report controls")
 				}
-				if name == "indie" && (!strings.Contains(facts.Text(), "1 view") || strings.Contains(facts.Text(), "1 views") || doc.Find(".article-facts time:not(.dt-updated)").Length() != 0) {
+				if !strings.Contains(facts.Text(), "1 view") || strings.Contains(facts.Text(), "1 views") || doc.Find(".article-header time.dt-published").Length() != 1 {
 					t.Errorf("expected a singular view count without a second publication date: %q", facts.Text())
 				}
 			}

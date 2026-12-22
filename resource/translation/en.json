@@ -82,6 +82,7 @@
     {"locale": "en", "key": "private_conversation_title", "trans": "Messages with {0}"},
     {"locale": "en", "key": "outgoing_webmentions", "trans": "Sent"},
     {"locale": "en", "key": "following_title", "trans": "Following"},
+    {"locale": "en", "key": "fediverse_followers", "trans": "Followers"},
     {"locale": "en", "key": "following_private_title", "trans": "Messages"},
     {"locale": "en", "key": "source_ungrouped", "trans": "Ungrouped"},
     {"locale": "en", "key": "source_all", "trans": "All sources"},

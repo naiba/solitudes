@@ -10,12 +10,7 @@
 {{$mentions := .Data.webmentions}}
 {{if or .Data.webmention_form (and $mentions $mentions.Count)}}
 <section class="webmentions" id="webmentions" data-testid="webmentions" aria-labelledby="webmentions-title">
-    {{$empty := not (and $mentions $mentions.Count)}}
-    {{if $empty}}
-    <details class="webmention-submission"><summary id="webmentions-title">{{.Tr.T "webmentions"}}</summary>
-    {{else}}
     <h2 class="section-title" id="webmentions-title">{{.Tr.T "webmentions"}} <a class="section-anchor" href="#webmentions" aria-hidden="true" tabindex="-1">#</a></h2>
-    {{end}}
     {{template "site/webmention_faces" (dict "kind" "likes" "label" (.Tr.T "liked_by") "items" $mentions.Likes)}}
     {{template "site/webmention_faces" (dict "kind" "reposts" "label" (.Tr.T "reposted_by") "items" $mentions.Reposts)}}
     {{template "site/webmention_faces" (dict "kind" "bookmarks" "label" (.Tr.T "bookmarked_by") "items" $mentions.Bookmarks)}}
@@ -41,7 +36,6 @@
         <p class="webmention-status" role="status" aria-live="polite" data-testid="webmention-status"></p>
     </form>
     {{end}}
-    {{if $empty}}</details>{{end}}
 </section>
 {{end}}
 {{end}}

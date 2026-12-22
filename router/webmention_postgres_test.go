@@ -425,12 +425,19 @@ func TestPostgresArticlePagesAdvertiseAndShowWebmentions(t *testing.T) {
 				t.Fatalf("<link rel=webmention> = %q", href)
 			}
 			section := document.Find(`[data-testid="webmentions"]`)
+			if section.Find("details").Length() != 0 || section.Find(".webmention-list .webmention").Length() != 1 {
+				t.Errorf("%s: a verified mention should appear directly in the list", theme)
+			}
+			mentions := document.Find("[data-testid=article-byline] a[href='#webmentions']")
+			if mentions.Length() != 1 || mentions.Text() != "1 条站外引用" {
+				t.Errorf("the byline should count mentions separately from replies and likes, got %q", mentions.Text())
+			}
 			// A reader must know which of the two addresses to submit and
 			// that the source needs a link back to this article.
 			form := section.Find("[data-testid=webmention-form]")
 			link := document.Find("#article-like a[href='#webmention-source']")
-			if link.Length() != 1 || !strings.Contains(link.Text(), "链接") || link.ParentsFiltered("details").Length() != 0 || form.Find("#webmention-source").Length() != 1 {
-				t.Errorf("%s: missing direct link from the article to the external reply field", theme)
+			if link.Length() != 0 || form.Find("#webmention-source").Length() != 1 || form.ParentsFiltered("details").Length() != 0 {
+				t.Errorf("%s: expected a visible submission field without a duplicate toolbar link", theme)
 			}
 			if ids := document.Find("#article-like, #webmentions, #comments, #reply, #comment-list").Map(func(_ int, el *goquery.Selection) string { return el.AttrOr("id", "") }); strings.Join(ids, ",") != "article-like,webmentions,comments,reply,comment-list" {
 				t.Errorf("%s: discussion order %v", theme, ids)

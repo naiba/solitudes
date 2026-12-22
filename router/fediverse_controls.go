@@ -380,7 +380,7 @@ func applyFediverseBlock(block *model.FediverseBlock) error {
 		// Reuse this pass's domain checks for each personal Reject. The
 		// delivery worker still checks for newer blocks before sending.
 		err := untilUnchanged(func() error {
-			return removeFollowerOnce(follower.AccountID, follower.ActorID, nil, blocks.blockedHostsAmong)
+			return removeFollowerOnce(follower.AccountID, follower.ActorID, nil, blocks.blockedHostsAmong, nil)
 		})
 		var gone *httpError
 		if err != nil && !(errors.As(err, &gone) && gone.Code == http.StatusNotFound) {

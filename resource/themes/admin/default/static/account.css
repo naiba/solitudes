@@ -186,7 +186,6 @@ html:has(body[data-workspace="/account"]) { scrollbar-gutter: stable; }
 .following-source-actions form { margin: 0; }
 .following-source-actions button { min-height: 2rem; padding: .125rem .5625rem; border: 1px solid var(--border-hover); border-radius: 4px; background: none; color: var(--text-primary); font-size: .8125rem; cursor: pointer; }
 .following-source-actions button:hover { border-color: var(--text-primary); }
-@media (max-width: 34rem) { .following-sources > li { grid-template-columns: auto minmax(0, 1fr); } .following-source-actions { grid-column: 2; justify-content: start; } }
 .following-reply-form { display: grid; gap: .45rem; }
 .following-reply-form > button { justify-self: start; }
 .following-post-page .remote-post { margin-top: 1.125rem; }
@@ -620,3 +619,56 @@ html:has(body[data-workspace="/account"]) { scrollbar-gutter: stable; }
 .notice-save { margin-top:18px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
 .notice-settings .notice-save button { background:var(--accent-primary); color:var(--accent-primary-contrast); border-color:transparent; min-height:42px; }
 .notice-settings .notice-save button:enabled:hover { background:var(--accent-primary-hover); }
+
+/* Personal follow relationships */
+.connection-actions {
+  display: flex; align-items: center; justify-content: end; gap: .5rem;
+  margin: 0; font-size: .8125rem; line-height: 1.4; white-space: nowrap;
+}
+.connection-actions > button, .connection-menu summary, .connection-status {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 36px;
+  border: 1px solid var(--border-hover); border-radius: 8px; padding: .375rem .75rem;
+}
+.connection-actions .connection-follow {
+  background: var(--accent-primary); color: var(--accent-primary-contrast); border-color: transparent; font-weight: 600;
+}
+.connection-actions .connection-follow:hover { background: var(--accent-primary-hover); }
+.connection-status, .connection-muted { color: var(--text-secondary); }
+.workspace-follower :is(.connection-follow, .connection-status) { min-width: 6em; }
+.workspace-follower time { font-variant-numeric: tabular-nums; }
+.connection-status { background: var(--bg-tertiary); border-color: transparent; }
+.connection-menu { position: relative; }
+.connection-menu summary { width: 36px; padding: 0; letter-spacing: .06em; cursor: pointer; list-style: none; }
+.connection-menu summary::-webkit-details-marker { display: none; }
+.connection-menu summary:hover, .connection-menu[open] summary, .connection-actions > button[value=unfollow]:hover {
+  background: var(--bg-tertiary);
+}
+.connection-options {
+  position: absolute; inset-inline-end: 0; top: calc(100% + .35rem); z-index: 15;
+  overflow-y: auto; min-width: 10.5rem; padding: .3rem; border: 1px solid var(--border-color);
+  border-radius: 10px; background: var(--bg-primary); box-shadow: 0 6px 24px rgb(0 0 0 / 15%);
+}
+.connection-menu.open-above .connection-options { top: auto; bottom: calc(100% + .35rem); }
+.connection-options :is(a, button) {
+  display: flex; align-items: center; min-height: 40px; width: 100%; padding: .5rem .75rem;
+  color: var(--text-primary); text-align: start; text-decoration: none; border-radius: 6px; font-size: .875rem;
+}
+.connection-options :is(a, button):is(:hover, :focus-visible) { background: var(--bg-tertiary); }
+.connection-options button:is([value=block], [value=remove_follower]) { color: var(--danger-strong); }
+@media (max-width: 40rem) {
+  .following-page .connection-list .workspace-follower {
+    display: grid; grid-template-columns: max-content minmax(0,1fr); gap: .5rem; align-items: center;
+  }
+  .workspace-follower .connection-person { grid-column: 1 / -1; }
+  .workspace-follower time { padding-inline-start: 2.75rem; }
+  .following-sources > li { grid-template-columns: auto minmax(0,1fr); }
+  .following-sources :is(.connection-actions, .following-source-actions) { grid-column: 1 / -1; }
+  .following-source-actions button { min-height: 40px; border-radius: 8px; }
+  .connection-actions { flex-wrap: wrap; gap: .375rem; }
+  .connection-menu summary, .connection-actions > button { min-height: 40px; }
+  .connection-menu summary { width: 40px; }
+}
+@media (max-width: 22rem) {
+  .workspace-follower time { padding-inline-start: 0; }
+  .connection-actions .connection-muted { font-size: .75rem; }
+}

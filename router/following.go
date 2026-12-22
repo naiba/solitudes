@@ -213,7 +213,8 @@ func followingTr(httpRequest *http.Request) *translator.Translator {
 // followingNoticeKeys are the status messages a following form can pass
 // back. Only these are shown, so a link cannot put arbitrary text on the
 // page.
-var followingNoticeKeys = []string{"followed", "follow_requested", "unfollowed", "already_following", "reply_held", "reply_deleted", "private_removed",
+var followingNoticeKeys = []string{"follower_removed", "connection_withdrawn", "connection_muted", "connection_unmuted", "connection_blocked",
+	"followed", "follow_requested", "unfollowed", "already_following", "reply_held", "reply_deleted", "private_removed",
 	"following_error_not_found", "following_error_local", "following_error_blocked", "following_error_invalid",
 	"following_error_limit", "following_error_rate_limit", "following_error_reply_length", "following_error_unavailable",
 	"message_sent", "message_held", "message_deleted", "private_error_invalid", "private_error_too_many", "private_error_not_found", "private_error_local", "private_error_not_account",
@@ -405,6 +406,8 @@ type followedSourceView struct {
 	model.FollowedSource
 	GroupName string
 	Posts     int64
+	Mutual    bool
+	Muted     bool `gorm:"-"`
 }
 
 // Source counts and their filtered lists share the timeline's grants,
@@ -464,9 +467,18 @@ func renderFollowingSources(writer http.ResponseWriter, httpRequest *http.Reques
 				q = q.Where("f.group_id=?", selected)
 			}
 			var sources []followedSourceView
-			if err := q.Select("f.*,g.name AS group_name, (SELECT count(DISTINCT o.post_id) FROM remote_post_origins o JOIN remote_posts p ON p.id = o.post_id WHERE o.source = f.target AND " + visibleSourcePost("p") + ") AS posts").
+			if err := q.Select(`f.*, g.name AS group_name,
+				f.kind='fediverse' AND f.state='active' AND EXISTS (
+					SELECT 1 FROM fediverse_followers incoming
+					WHERE incoming.account_id=f.account_id AND incoming.actor_id=f.target AND NOT incoming.pending
+				) AS mutual,
+				(SELECT count(DISTINCT o.post_id) FROM remote_post_origins o JOIN remote_posts p ON p.id=o.post_id
+					WHERE o.source=f.target AND ` + visibleSourcePost("p") + ") AS posts").
 				Joins("LEFT JOIN source_groups g ON f.group_id=g.id AND f.account_id=g.account_id").Order("f.created_at DESC,f.id").Scan(&sources).Error; err != nil {
 				return err
+			}
+			for i := range sources {
+				sources[i].Muted = sources[i].Kind == model.FollowKindFediverse && slices.Contains(account.MutedActors, sources[i].Target)
 			}
 			data["sources"] = sources
 		}
@@ -742,6 +754,10 @@ func followResolvedCandidate(account *model.Account, candidate *followCandidate,
 	}
 	var existing model.FollowedSource
 	if err := db.Take(&existing, "account_id = ? AND kind = ? AND target = ?", account.ID, candidate.Kind, candidate.Target).Error; err == nil {
+		// Replaying a follow-back must not replace an outstanding request.
+		if candidate.followBack != nil && existing.State == model.FollowStatePending {
+			return "follow_requested", nil
+		}
 		// A refused or failed follow is asked again.
 		if existing.Kind == model.FollowKindFediverse && existing.State != model.FollowStateActive {
 			if actor, err := remoteActorFromCache(existing.Target); err == nil {
@@ -758,7 +774,7 @@ func followResolvedCandidate(account *model.Account, candidate *followCandidate,
 				work := &outgoingWork{}
 				work.deliver(request)
 				if err := saveAndSend(work, func(tx *gorm.DB) error {
-					if err := confirmFollow(tx, actor, request); err != nil {
+					if err := candidate.confirmFollow(tx, actor, request); err != nil {
 						return err
 					}
 					// Replacing a request consumes a slot and retires even failed
@@ -823,7 +839,7 @@ func followResolvedCandidate(account *model.Account, candidate *followCandidate,
 		work := &outgoingWork{}
 		work.deliver(request)
 		if err := saveAndSend(work, func(tx *gorm.DB) error {
-			if err := confirmFollow(tx, actor, request); err != nil {
+			if err := candidate.confirmFollow(tx, actor, request); err != nil {
 				return err
 			}
 			if err := reserveFollow(tx, account); err != nil {

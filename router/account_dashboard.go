@@ -109,7 +109,7 @@ func (o *personalOverview) loadReading(db *gorm.DB, a *model.Account) error {
 	if err := visibleQuoteRequests(db, a).Where("state='pending'").Count(&o.Quotes).Error; err != nil {
 		return err
 	}
-	if err := db.Model(&model.FollowedSource{}).Where("account_id=? AND state IN ('active','failing')", a.ID).Count(&o.Following).Error; err != nil {
+	if err := followedSources(db, a.ID).Count(&o.Following).Error; err != nil {
 		return err
 	}
 	// Use the same grants and most recent arrival as the timeline. Keep

@@ -358,10 +358,6 @@ a {
 a:hover { text-decoration: underline; }
 a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 
-/* The shared interaction bar underlines links even at rest. Keep the
-   Cactus hover treatment and the keyboard focus ring on these links. */
-.article-links > a:not(:hover) { text-decoration-line: none; }
-
 .content a {
   color: var(--color-text);
   text-decoration: none;
@@ -884,28 +880,13 @@ article header .posttitle {
   color: var(--color-accent);
 }
 
-article header .meta {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  column-gap: 0.7rem;
-  row-gap: 0.3rem;
-  margin-top: 0.45rem;
-  margin-bottom: 1rem;
-}
-
-article header .meta * {
-  color: var(--color-muted);
-  font-size: 0.85rem;
-}
+article header .meta { font-size: .85rem; color: var(--color-muted); }
 
 article header .author {
   text-transform: uppercase;
   letter-spacing: 0.01em;
   font-weight: 700;
 }
-
-article header .postdate { display: inline; }
 
 /* Markdown styling belongs to the reading body, including standalone pages. */
 [data-reading-content] h2:before {
@@ -993,14 +974,6 @@ article header .postdate { display: inline; }
 }
 
 .article-tag .tag-link:before { content: "#"; }
-
-@media (min-width: 480px) {
-  .article-tag { display: inline; position: relative; }
-  /* The "|" sits in the gap before the tags, outside their box, and the byline
-     clips just left of its edge (reading.css). As inline text it began the
-     row whenever the tags wrapped under the dates. */
-  .article-tag:before { content: "|"; position: absolute; right: 100%; width: .25rem; margin-right: .2rem; text-align: center; }
-}
 
 /* Footer */
 #footer {

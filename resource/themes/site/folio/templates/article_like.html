@@ -65,9 +65,6 @@
       </div>
     </details>
     {{end}}
-    {{if $.Data.webmention_form}}
-    <a href="#webmention-source">{{template "site/action_icon" "link"}}{{$.Tr.T "article_blog_reply"}}</a>
-    {{end}}
     {{if or .Total .Shares .QuoteCount}}
     <details class="article-interactions" {{if gt .Page 1}}open{{end}}>
       <summary>{{$.Tr.T "article_interactions"}}{{if and .Shares (not .CanAnnounce)}} · <strong data-testid="article-share-count">{{.Shares}}</strong> {{$.Tr.T "article_shares"}}{{end}}{{if and .QuoteCount (not .QuoteMode)}} · <strong data-testid="article-quote-count">{{.QuoteCount}}</strong> {{$.Tr.T "article_quotes"}}{{end}}</summary>

@@ -49,7 +49,9 @@ func telegramBound(a *model.Account, token string) bool {
 func notificationSettings(w http.ResponseWriter, r *http.Request) error {
 	a := currentAccount(w, r)
 	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	// Native form POSTs need a same-origin Origin for csrfGuard. Suppress
+	// the referrer when leaving the site, including links to Telegram.
+	w.Header().Set("Referrer-Policy", "same-origin")
 	cfg := solitudes.System.Config()
 	options := notificationOptions(r, a)
 	tr := followingTr(r)

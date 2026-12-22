@@ -5,6 +5,29 @@ a[rel="author"] .note-author-avatar {
   display:inline-block; width:1.5rem; height:1.5rem; margin:0 .375rem 0 0;
   vertical-align:middle; border-radius:50%; object-fit:cover;
 }
+/* Keep the byline, reading figures and version links separate from the prose. */
+.article-credit, .article-reactions, .article-versions, .article-version {
+  display:flex; flex-wrap:wrap; align-items:center; gap:.2rem .7rem;
+}
+.article-versions { align-items:flex-start; margin-top:.65rem; }
+.article-version { min-height:var(--version-row, 32px); }
+.article-versions > a, .article-revisions > span, .article-revisions nav a {
+  display:inline-flex; align-items:center; min-height:var(--version-row, 32px);
+}
+.article-revisions nav a { min-width:24px; justify-content:center; }
+.article-revisions { display:flex; gap:.5rem; min-width:0; }
+.article-revisions > span { flex:none; align-self:flex-start; }
+/* Four complete rows, including room for keyboard focus outlines. */
+.article-revisions nav {
+  display:flex; flex-wrap:wrap; column-gap:.5625rem; overflow-y:auto;
+  box-sizing:border-box; max-height:calc(4 * var(--version-row, 32px) + 8px);
+  padding:4px; margin:-4px; scroll-padding-block:4px;
+}
+@media (max-width: 500px) {
+  .article-credit, .article-reactions { column-gap:.55rem; }
+  .article-versions, .article-version { column-gap:.375rem; }
+}
+
 /* Readers can choose a local action or a named external route without
    opening an unrelated menu. Size these independently of the prose scale. */
 .article-like, .discussion-tools {
@@ -27,13 +50,24 @@ a[rel="author"] .note-author-avatar {
 }
 .article-links, .discussion-tools { gap:0 16px; font-size:15px; }
 .article-actions .article-buttons { display:contents; }
+/* Give the actions one row and expanded panels the full reading width. */
+@media (min-width: 48rem) {
+  .article-like { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
+  .article-like:has(.article-interactions) { column-gap:6px; }
+  .article-actions, .article-links { display:contents; }
+}
+@container (min-width: 566px) and (max-width: 900px) {
+  .article-like .article-actions :is(button,summary,a) { padding-inline:6px; gap:4px; }
+  .article-like:has(.article-interactions) :is(.article-actions,.article-links) { font-size:14px; }
+  .article-like .article-links summary { padding-inline:2px; gap:4px; }
+}
 .article-like form, .discussion-tools form { margin:0; }
 .action-icon {
   display:block; flex:none; width:1.2em; height:1.2em;
   stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; fill:none;
 }
 :is(.article-like,.discussion-tools) :is(button,summary),
-.article-actions > a, .article-links > a {
+.article-actions > a {
   display:inline-flex; gap:6px; align-items:center; justify-content:center;
   box-sizing:border-box; max-width:100%; min-height:44px; margin:0; padding:6px 4px;
   font:inherit; cursor:pointer; color:inherit; text-decoration:none; letter-spacing:normal;
@@ -52,7 +86,7 @@ a[rel="author"] .note-author-avatar {
 .article-actions button[value=unlike] svg { fill:#e8a626; stroke:#986406; }
 .article-actions button[value=unsave] svg { fill:currentColor; }
 :is(.article-like,.discussion-tools) :is(button,summary):hover,
-.article-actions > a:hover, .article-links > a:hover,
+.article-actions > a:hover,
 .article-like details[open] > summary {
   color:inherit; background:color-mix(in srgb,currentColor 11%,transparent);
 }
@@ -64,7 +98,6 @@ a[rel="author"] .note-author-avatar {
   border-width:0 1.5px 1.5px 0; transform:translateY(-.12em) rotate(45deg); margin:0 3px;
 }
 .article-links details[open] > summary::after { transform:translateY(.1em) rotate(225deg); }
-.article-links > a { text-decoration:underline; text-decoration-color:color-mix(in srgb,currentColor 40%,transparent); text-underline-offset:3px; }
 .article-links .article-interactions > summary { flex-wrap:wrap; }
 .article-interactions, .article-interactions > summary { margin-inline-start:auto; }
 .article-like details[open] { flex-basis:100%; overflow-wrap:anywhere; }
@@ -158,9 +191,8 @@ button.report-trigger:focus-visible, :is(#report-dialog,#report-menu) :is(button
   .article-actions .action-icon { width:20px; height:20px; }
   .article-actions:not(:has(.article-quote)) { justify-content:flex-start; gap:8px; }
   .article-links { gap:0 8px; font-size:14px; }
-  .article-links :is(a,summary) { gap:4px; padding-inline:2px; }
-  /* Keep the panel and its summary in one flex item on phones. Otherwise
-     display:contents moves the instructions below the blog reply link. */
+  .article-links summary { gap:4px; padding-inline:2px; }
+  /* Keep the instructions beside their trigger when the toolbar wraps. */
   .article-links details.remote-like { flex-basis:100%; }
   .article-links details.remote-like[open] { display:block; }
 }
@@ -306,13 +338,6 @@ button.report-trigger:focus-visible, :is(#report-dialog,#report-menu) :is(button
   .search-result-meta { gap: .15rem .55rem; }
 }
 
-/* Leave the submission address one click away on an empty discussion. */
-#webmentions:has(.webmention-submission) { margin-top:1rem !important; }
-.webmention-submission summary {
-  cursor:pointer; min-height:44px; padding-block:10px; box-sizing:border-box;
-  font-size:1rem; font-weight:600; line-height:1.5;
-}
-.webmention-submission .webmention-form { margin-top:6px; }
 .webmention-form-row input[type="url"] { min-width:0; }
 #comment-list .webmention { overflow-wrap:anywhere; }
 #comment-list .webmention :is(.gravatar, .comment-avatar) img {

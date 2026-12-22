@@ -56,32 +56,46 @@
         <header class="article-header folio-narrow">
             <h1 class="article-title p-name">{{.Data.article.Title}}</h1>
             <div class="article-byline" data-testid="article-byline">
-            <div class="article-meta" data-testid="article-meta">
-                <span class="article-author p-author h-card">{{if .Data.article.Author.ID}}<a class="p-name u-url" href="{{profilePath .Data.article.Author}}" rel="author" data-testid="article-author-link">{{.Data.article.Author.Nickname}}</a>{{else}}{{.Data.article.Author.Nickname}}{{end}}</span>
-                {{/* Only another hand is credited: "by A, last edited by A" says nothing. */}}{{if and .Data.article.UpdatedBy.ID (ne .Data.article.UpdatedBy.ID .Data.article.Author.ID) (.Data.article.UpdatedAt.After .Data.article.CreatedAt)}}<span class="article-updated-by" data-testid="article-updated-by">{{.Tr.T "last_edited_by"}} <a href="{{profilePath .Data.article.UpdatedBy}}">{{.Data.article.UpdatedBy.Nickname}}</a></span>{{end}}
-                <time class="dt-published" datetime="{{iso8601 .Data.article.CreatedAt}}">{{tf .Data.article.CreatedAt (.Tr.T "date_format")}}</time>
-                {{if ne (tf .Data.article.CreatedAt "2006-01-02") (tf .Data.article.UpdatedAt "2006-01-02")}}
-                <span class="meta-separator">·</span>
-                <span>{{.Tr.T "updated_at"}} <time class="dt-updated" datetime="{{iso8601 .Data.article.UpdatedAt}}">{{tf .Data.article.UpdatedAt (.Tr.T "date_format")}}</time></span>
-                {{end}}
-                {{if readingMinutes .Data.article.Content}}
-                <span class="meta-separator">·</span>
-                <span class="reading-time" data-testid="article-reading-time">{{.Tr.T "reading_minutes" (int2str (readingMinutes .Data.article.Content))}} · {{.Tr.T "reading_words" (int2str (readingWords .Data.article.Content))}}</span>
-                {{end}}
-                {{if gt .Data.article.Version 1}}<span class="meta-separator">·</span><span>v{{.Data.article.Version}}</span>{{end}}
-                {{if .Data.article.ReadNum}}
-                <span class="meta-separator">·</span>
-                <span><i class="fa-regular fa-eye"></i> <span class="read-count">{{.Data.article.ReadNum}}</span></span>
-                {{end}}
-                {{if and .Login (or .Account.Role.IsAdmin (eq .Account.ID .Data.article.Author.ID))}}<a href="/account/publish?id={{.Data.article.ID}}" class="edit-link" data-testid="article-edit-link">{{.Tr.T "edit_post"}}</a>{{end}}
-            </div>
-            {{if .Data.likes}}{{template "site/report_post" (dict "post" .Data.article "tr" .Tr "viewer" .Account)}}{{else}}{{template "site/share_button" .}}{{end}}
+                <div class="article-meta" data-testid="article-meta">
+                    <div class="article-credit">
+                        <span class="article-author p-author h-card">{{if .Data.article.Author.ID}}<a class="p-name u-url" href="{{profilePath .Data.article.Author}}" rel="author" data-testid="article-author-link">{{.Data.article.Author.Nickname}}</a>{{else}}{{.Data.article.Author.Nickname}}{{end}}</span>
+                        <time class="dt-published" datetime="{{iso8601 .Data.article.CreatedAt}}">{{tf .Data.article.CreatedAt (.Tr.T "date_format")}}</time>
+                        {{/* Only another hand is credited: "by A, last edited by A" says nothing. */}}{{if and .Data.article.UpdatedBy.ID (ne .Data.article.UpdatedBy.ID .Data.article.Author.ID) (.Data.article.UpdatedAt.After .Data.article.CreatedAt)}}<span class="article-updated-by" data-testid="article-updated-by">{{.Tr.T "last_edited_by"}} <a href="{{profilePath .Data.article.UpdatedBy}}">{{.Data.article.UpdatedBy.Nickname}}</a></span>{{end}}
+                        {{if and .Login (or .Account.Role.IsAdmin (eq .Account.ID .Data.article.Author.ID))}}<a href="/account/publish?id={{.Data.article.ID}}" class="edit-link" data-testid="article-edit-link">{{.Tr.T "edit_post"}}</a>{{end}}
+                    </div>
+                    <div class="article-reactions" data-testid="article-reactions">
+                        {{with readingMinutes .Data.article.Content}}<span class="reading-time" data-testid="article-reading-time">{{$.Tr.T "reading_minutes" (int2str .)}} · {{$.Tr.T "reading_words" (int2str (readingWords $.Data.article.Content))}}</span>{{end}}
+                        <span>{{if eq .Data.article.ReadNum 1}}{{.Tr.T "reaction_one_view"}}{{else}}{{.Tr.T "reaction_views" (uint2str .Data.article.ReadNum)}}{{end}}</span>
+                        {{with .Data.webmentions}}
+                        {{if .Responses}}<span><a href="#webmentions">{{if eq .ResponseCount 1}}{{$.Tr.T "reaction_one_mention"}}{{else}}{{$.Tr.T "reaction_mentions" (int2str .ResponseCount)}}{{end}}</a></span>{{end}}
+                        {{end}}
+                    </div>
+                </div>
+                {{if .Data.likes}}{{template "site/report_post" (dict "post" .Data.article "tr" .Tr "viewer" .Account)}}{{else}}{{template "site/share_button" .}}{{end}}
             </div>
             {{if .Data.article.RawTags}}
             <div class="article-tags">
                 {{/* Escape tags as path segments: #, ?, and / are tag text, not URL delimiters. */}}
                 {{range $k, $v := .Data.article.Tags}}
                 {{if $v}}<a href="https://{{$.Conf.Site.Domain}}/tags/{{pathEscape $v}}/" class="article-tag">{{$v}}</a>{{end}}
+                {{end}}
+            </div>
+            {{end}}
+            {{$updated := ne (tf .Data.article.CreatedAt "2006-01-02") (tf .Data.article.UpdatedAt "2006-01-02")}}
+            {{$showVersion := and (gt .Data.article.Version 1) (le .Data.article.NewVersion .Data.article.Version)}}
+            {{if or $updated $showVersion}}
+            {{$hasHistory := and $showVersion .Data.can_read_history}}
+            <div class="article-versions">
+                <div class="article-version">
+                    {{if $updated}}<span>{{.Tr.T "updated_at"}} <time class="dt-updated" datetime="{{iso8601 .Data.article.UpdatedAt}}">{{tf .Data.article.UpdatedAt (.Tr.T "date_format")}}</time></span>{{end}}
+                    {{if $showVersion}}<span>{{.Tr.T "article_version"}} v{{.Data.article.Version}}</span>{{end}}
+                </div>
+                {{if $hasHistory}}
+                <a href="/{{pathEscape .Data.article.Slug}}/compare" data-testid="article-compare-latest">{{.Tr.T "compare_revisions"}}</a>
+                <div class="article-revisions" data-testid="article-history">
+                    <span id="article-history-title">{{.Tr.T "article_history"}}</span>
+                    <nav aria-labelledby="article-history-title">{{range .Data.article.PreviousVersions}}<a href="/{{pathEscape $.Data.article.Slug}}/v{{.}}">v{{.}}</a>{{end}}</nav>
+                </div>
                 {{end}}
             </div>
             {{end}}
@@ -96,13 +110,6 @@
             <a href="/{{pathEscape .Data.article.Slug}}/compare/v{{.Data.article.Version}}...v{{.Data.article.NewVersion}}" data-testid="article-compare-link">{{.Tr.T "compare_revisions"}}</a>
             <a href="/{{pathEscape .Data.article.Slug}}" data-testid="article-latest-version">{{.Tr.T "article_latest_version" (.Data.article.NewVersion|uint2str)}} <span aria-hidden="true">→</span></a>
         </aside>
-        {{else if and .Data.can_read_history (gt .Data.article.Version 1)}}
-        {{$versions := .Data.article.PreviousVersions}}
-        <details class="article-revisions folio-narrow" data-testid="article-history">
-            <summary>{{.Tr.T "article_history"}} <span class="revision-count">· {{len $versions}}</span></summary>
-            <nav aria-label="{{.Tr.T "article_history"}}">{{range $versions}}<a href="/{{pathEscape $.Data.article.Slug}}/v{{.}}">v{{.}}</a>{{end}}</nav>
-            <a class="revision-compare-link" href="/{{pathEscape .Data.article.Slug}}/compare" data-testid="article-compare-latest">{{.Tr.T "compare_revisions"}}</a>
-        </details>
         {{end}}
 
         <!-- Article content -->
@@ -177,7 +184,7 @@
     {{end}}
     {{template "site/discussion" .}}
 </main>
-    <script defer src="/static/site/shared/comment-reply.js?v=inline-mentions"></script>
+    <script defer src="/static/site/shared/comment-reply.js?v=inline-replies"></script>
 
 <script>
     (function () {

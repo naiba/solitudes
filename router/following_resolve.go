@@ -45,6 +45,8 @@ type followCandidate struct {
 	Handle string
 	URL    string
 	Icon   string
+	// A follow-back applies only to the accepted request the member saw.
+	followBack *model.FediverseFollower
 	// feed is the parsed feed, stored at once so the reading page is not
 	// empty until the first poll.
 	feed      *gofeed.Feed
@@ -208,19 +210,26 @@ func actorCandidate(ctx context.Context, actorURL string) (*followCandidate, err
 	return actorCandidateFrom(ctx, actorURL, nil)
 }
 
+func validateFollowActor(actorURL string) error {
+	if actorURL == "" || validateFetchURL(actorURL) != nil {
+		return errFollowNotFound
+	}
+	if parsed, err := url.Parse(actorURL); err == nil && strings.EqualFold(parsed.Host, siteHost()) {
+		return errFollowLocal
+	}
+	if blocked, err := lookupBlockedActor(actorURL); err != nil {
+		return err
+	} else if blocked {
+		return errFollowBlocked
+	}
+	return nil
+}
+
 // actorCandidateFrom is actorCandidate for an account whose document was
 // just read from its own address (document), or is read now (nil).
 func actorCandidateFrom(ctx context.Context, actorURL string, document activitypub.Object) (*followCandidate, error) {
-	if actorURL == "" || validateFetchURL(actorURL) != nil {
-		return nil, errFollowNotFound
-	}
-	if parsed, err := url.Parse(actorURL); err == nil && strings.EqualFold(parsed.Host, siteHost()) {
-		return nil, errFollowLocal
-	}
-	if blocked, err := lookupBlockedActor(actorURL); err != nil {
+	if err := validateFollowActor(actorURL); err != nil {
 		return nil, err
-	} else if blocked {
-		return nil, errFollowBlocked
 	}
 	var actor *model.RemoteActor
 	var err error
@@ -232,8 +241,12 @@ func actorCandidateFrom(ctx context.Context, actorURL string, document activityp
 	if err != nil {
 		return nil, errFollowNotFound
 	}
+	return remoteFollowCandidate(actor), nil
+}
+
+func remoteFollowCandidate(actor *model.RemoteActor) *followCandidate {
 	return &followCandidate{Kind: model.FollowKindFediverse, Target: actor.ID, Name: remoteDisplayName(actor), Emojis: actor.Emojis,
-		Handle: remoteHandle(actor), URL: actor.URL, Icon: actor.Icon}, nil
+		Handle: remoteHandle(actor), URL: actor.URL, Icon: actor.Icon}
 }
 
 // remoteHandle is @user@host of a remote actor.

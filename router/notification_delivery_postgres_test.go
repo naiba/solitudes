@@ -55,6 +55,9 @@ func TestPostgresPersonalNotificationDefaults(t *testing.T) {
 		if w.Code != 200 {
 			t.Fatalf("%s could not configure notifications: %d", session, w.Code)
 		}
+		if policy := w.Header().Get("Referrer-Policy"); policy != "same-origin" {
+			t.Fatalf("notification form referrer policy = %q", policy)
+		}
 		doc, err := goquery.NewDocumentFromReader(w.Body)
 		if err != nil {
 			t.Fatal(err)
@@ -125,6 +128,17 @@ func TestPostgresNotificationSettingsAndBinding(t *testing.T) {
 		}
 		return "sample_bot", nil
 	}
+	for _, origin := range []string{"null", "https://other.example", ""} {
+		req := httptest.NewRequest("POST", "https://example.test"+notificationSettingsPath, strings.NewReader("action=link"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", origin)
+		req.AddCookie(&http.Cookie{Name: solitudes.AuthCookie, Value: "reader-session"})
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden || calls != 0 {
+			t.Fatalf("binding with origin %q: status %d, bot calls %d", origin, w.Code, calls)
+		}
+	}
 	for _, session := range []string{"", "reader-session", "author-session"} {
 		w := notificationRequest(app, session, "/admin/settings/telegram", url.Values{})
 		if session == "author-session" {
@@ -169,7 +183,8 @@ func TestPostgresNotificationSettingsAndBinding(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		href, _ := doc.Find("a[href^='https://t.me/']").Attr("href")
+		botLink := doc.Find("a[href^='https://t.me/'][rel~='noreferrer']")
+		href, _ := botLink.Attr("href")
 		key, ok := strings.CutPrefix(href, "https://t.me/sample_bot?start=")
 		if w.Code != 200 || !ok || len(key) != 64 || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
 			t.Fatalf("invalid binding response %d", w.Code)

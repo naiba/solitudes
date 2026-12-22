@@ -18,7 +18,7 @@ import (
 func relationshipCollection(w http.ResponseWriter, r *http.Request, a *model.Account, kind string) error {
 	root := actorID(a.ID) + "/" + kind
 	db := solitudes.System.DB.WithContext(r.Context())
-	q := db.Model(&model.FediverseFollower{}).Where("account_id=? AND NOT pending", a.ID)
+	q := acceptedFollowers(db, a.ID)
 	field := "actor_id"
 	if kind == "following" {
 		q = db.Model(&model.FollowedSource{}).Where("account_id=? AND kind=? AND state=?", a.ID, model.FollowKindFediverse, model.FollowStateActive)
@@ -29,7 +29,7 @@ func relationshipCollection(w http.ResponseWriter, r *http.Request, a *model.Acc
 		return outboxUnavailable(w)
 	}
 	doc := map[string]any{"id": root, "type": "OrderedCollection", "totalItems": count}
-	if a.PublicFollows && isFederated(a) && a.FederationPausedAt == nil {
+	if publicFollowLists(a) {
 		link := func(n int) string { return root + "?page=" + strconv.Itoa(n) }
 		doc["first"] = link(1)
 		if r.URL.Query().Has("page") {

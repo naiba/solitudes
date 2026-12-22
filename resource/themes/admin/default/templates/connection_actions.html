@@ -1,0 +1,48 @@
+{{define "admin/connection_actions"}}
+{{$row := .Actions}}
+{{$pending := eq $row.State "pending"}}
+<form class="connection-actions" method="post" action="/account/connections" data-submit-once>
+  <input type="hidden" name="actor" value="{{$row.ActorID}}">
+  {{if .Page}}
+    <input type="hidden" name="list" value="followers">
+    <input type="hidden" name="page" value="{{.Page}}">
+    <input type="hidden" name="follow" value="{{$row.FollowID}}">
+  {{else}}
+    <input type="hidden" name="list" value="following">
+    <input type="hidden" name="group" value="{{.Group}}">
+  {{end}}
+  {{if $row.SourceID}}
+    <input type="hidden" name="source" value="{{$row.SourceID}}">
+    <input type="hidden" name="source_follow" value="{{$row.SourceFollow}}">
+  {{end}}
+  {{if $row.Muted}}<span class="connection-muted">{{.Tr.T "connection_muted_label"}}</span>{{end}}
+  {{if $row.Mutual}}
+    <span class="connection-status" data-testid="connection-mutual">{{.Tr.T "connection_mutual"}}</span>
+  {{else if .Page}}
+    {{if $pending}}<span class="connection-status" title="{{.Tr.T "following_state_pending"}}">{{.Tr.T "connection_requested"}}</span>
+    {{else}}<button class="connection-follow" name="action" value="follow_back">{{.Tr.T "connection_follow_back"}}</button>{{end}}
+  {{else}}
+    {{template "admin/connection_unfollow" .}}
+  {{end}}
+  <details class="connection-menu" name="connection-menu">
+    <summary aria-label="{{.Tr.T "connection_more" $row.Name}}"><span aria-hidden="true">•••</span></summary>
+    <div class="connection-options">
+      {{if $row.URL}}<a href="{{externalLink $row.URL}}" target="_blank" rel="nofollow noopener noreferrer">{{.Tr.T "following_homepage"}}</a>{{end}}
+      <a href="/following/private?to={{urlquery $row.ActorID}}#private-compose" data-testid="following-source-message">{{.Tr.T "following_message"}}</a>
+      {{if $row.Muted}}<button name="action" value="unmute">{{.Tr.T "reader_unmute"}}</button>
+      {{else}}<button name="action" value="mute">{{.Tr.T "reader_mute"}}</button>{{end}}
+      {{if or $row.Mutual (and .Page $pending)}}{{template "admin/connection_unfollow" .}}{{end}}
+      {{if .Page}}<button name="action" value="remove_follower" onclick="return confirm({{.Tr.T "fediverse_remove_follower_confirm"}})">{{.Tr.T "connection_remove"}}</button>{{end}}
+      <button name="action" value="block" onclick="return confirm({{.Tr.T "connection_block_confirm" $row.Name}})">{{.Tr.T "reader_block"}}</button>
+    </div>
+  </details>
+</form>
+{{end}}
+
+{{define "admin/connection_unfollow"}}
+{{if eq .Actions.State "pending"}}
+<button name="action" value="unfollow" data-testid="following-unfollow" onclick="return confirm({{.Tr.T "connection_cancel_confirm"}})">{{.Tr.T "connection_cancel"}}</button>
+{{else}}
+<button name="action" value="unfollow" data-testid="following-unfollow" onclick="return confirm({{.Tr.T "following_unfollow_confirm"}})">{{.Tr.T "following_unfollow"}}</button>
+{{end}}
+{{end}}

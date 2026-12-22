@@ -594,6 +594,8 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 		site.Post("/resend-verification", serveEndpoint(resendVerification))
 		site.Get("/verify-email", serveEndpoint(verifyEmailHandler))
 		site.Get("/account", serveEndpoint(requireAccount, accountPage))
+		site.Get("/account/followers", serveEndpoint(requireAccount, accountFollowersPage))
+		site.Post("/account/connections", serveEndpoint(requireAccount, changeAccountConnection))
 		site.Get("/account/profile", serveEndpoint(requireAccount, accountProfilePage))
 		site.Get("/account/security", serveEndpoint(requireAccount, accountSecurityPage))
 		site.Get(accountStatusesPath, serveEndpoint(requireAccount, accountStatusesPage))

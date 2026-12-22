@@ -57,6 +57,122 @@ async function listColumnBottoms(page: Page, rows: string): Promise<number[]> {
 }
 const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
 
+test('public profile lists RSS and ActivityPub and links to personal followers', async ({page}) => {
+  for (const width of [1366, 360]) {
+    await page.setViewportSize({width, height: 900});
+    await page.goto('/@follower_reader');
+    const followingCount = page.getByTestId('profile-following-count');
+    const followerCount = page.getByTestId('profile-follower-count');
+    await expect(followingCount).toContainText('2');
+    await followingCount.click();
+    const following = page.locator('.profile-connection-list[data-tab="following"]');
+    await expect(following.locator('li')).toHaveCount(2);
+    const feed = following.locator('li').filter({hasText: 'Garden Notes'});
+    await expect(feed).toContainText('RSS');
+    await expect(feed.locator('a')).toHaveAttribute('href', externalLink('https://notes.example/'));
+    await expect(following.locator('li').filter({hasText: '@lin@social.example'})).toContainText('ActivityPub');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect((await followingCount.boundingBox())!.y).toBeCloseTo((await followerCount.boundingBox())!.y, 0);
+    await followerCount.click();
+    await expect(page.locator('.profile-connection-list[data-tab="followers"]').locator('.connection-note')).toContainText('RSS');
+    await expect(followerCount).toContainText('1');
+    const followers = page.locator('.profile-connection-list[data-tab="followers"]');
+    await expect(followers.locator('li')).toHaveCount(1);
+    await expect(followers.locator('li')).toContainText('@follower@remote.example');
+    await expect(followers.locator('form')).toHaveCount(0);
+    await page.locator('.connection-heading a[href="/@follower_reader"]').click();
+    await expect(page.locator('#profile-articles')).toBeVisible();
+  }
+  await signIn(page, followerEmail!, readerPassword!);
+  await page.locator('[data-stat="followers"]').click();
+  await expect(page.getByTestId('account-followers')).toBeVisible();
+  await expect(page.getByTestId('personal-navigation').locator('[aria-current="page"]')).toHaveAttribute('href', '/account/followers');
+});
+
+test('workspace connections keep follower actions accessible on desktop and mobile', async ({page}) => {
+  await signIn(page, followerEmail!, readerPassword!);
+  await page.goto('/account/followers');
+  const row = page.locator('.workspace-follower').filter({hasText: 'Remote Follower'});
+  const trigger = row.locator('summary');
+  const menu = row.locator('.connection-options');
+  for (const width of [1366, 360]) {
+    await page.setViewportSize({width, height: 700});
+    await expect(row.locator('[value=follow_back]')).toBeVisible();
+    await trigger.click();
+    await expect(menu).toBeVisible();
+    await expect(menu).toBeInViewport({ratio: 1});
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await page.locator('#main-content h1').click();
+    await expect(menu).toBeHidden();
+  }
+  await trigger.click();
+  for (const action of ['remove_follower', 'block']) {
+    const prompt = page.waitForEvent('dialog');
+    const click = menu.locator('button[value=' + action + ']').click();
+    const dialog = await prompt;
+    expect(dialog.type()).toBe('confirm');
+    await dialog.dismiss();
+    await click;
+    await expect(menu).toBeVisible();
+  }
+  await menu.locator('button[value=mute]').click();
+  await expect(page).toHaveURL(/\/account\/followers\?notice=connection_muted$/);
+  await expect(row.locator('.connection-muted')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await trigger.click();
+  await menu.locator('button[value=unmute]').click();
+  await expect(page).toHaveURL(/\/account\/followers\?notice=connection_unmuted$/);
+  await expect(row.locator('.connection-muted')).toHaveCount(0);
+  await trigger.click();
+  await menu.getByTestId('following-source-message').click();
+  await expect(page.getByTestId('private-recipient-chip')).toContainText('@follower@remote.example');
+});
+
+test('workspace connections keep the selected group and separate RSS from federated actions', async ({page}) => {
+  await signIn(page, followerEmail!, readerPassword!);
+  await page.goto('/following/sources?group=all');
+  const feed = page.getByTestId('following-source').filter({hasText: 'Garden Notes'});
+  const actor = page.getByTestId('following-source').filter({hasText: 'Lin Remote'});
+  await expect(feed.getByTestId('following-unfollow')).toBeVisible();
+  await expect(feed.locator('.connection-actions')).toHaveCount(0);
+  await expect(actor.getByTestId('following-unfollow')).toBeVisible();
+  await page.setViewportSize({width: 360, height: 640});
+  for (const action of ['mute', 'unmute']) {
+    await actor.locator('summary').click();
+    await expect(actor.locator('.connection-options')).toBeInViewport({ratio: 1});
+    await expect(actor.locator('button[value=block]')).toBeVisible();
+    await expect(actor.locator('button[value=remove_follower]')).toHaveCount(0);
+    await actor.locator('button[value=' + action + ']').click();
+    await expect(page).toHaveURL('/following/sources?group=all&notice=connection_' + action + 'd');
+    await expect(actor.locator('.connection-muted')).toHaveCount(action === 'mute' ? 1 : 0);
+  }
+});
+
+test('Telegram binding submits same-origin forms and protects the external link', async ({page}) => {
+  await signIn(page, readerEmail!, readerPassword!);
+  await page.goto('/account/notifications');
+  const origin = new URL(page.url()).origin;
+  const submit = async (action: string, status: number) => {
+    const response = page.waitForResponse(r => r.request().method() === 'POST' && r.url() === origin + '/account/notifications');
+    await page.locator('button[name=action][value=' + action + ']').click();
+    const result = await response;
+    expect(await result.request().headerValue('origin')).toBe(origin);
+    expect(result.status()).toBe(status);
+  };
+  await submit('link', 200);
+  const bot = page.locator('a[href^="https://t.me/browser_test_bot?start="]');
+  await expect(bot).toBeVisible();
+  await expect(bot).toHaveAttribute('rel', /noreferrer/);
+  await submit('unlink', 303);
+  await expect(bot).toHaveCount(0);
+  await expect(page.locator('button[value=link]')).toBeVisible();
+  await submit('save', 303);
+  await expect(page.locator('.notice-settings [role=status]')).toBeVisible();
+});
+
 test('a public handle can be copied even when clipboard access fails', async ({page}) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -446,7 +562,6 @@ test('rendered version comparisons and reader biographies fit both themes', asyn
     await page.goto('/visual-revisions');
     await expect(page.getByTestId('article-author-link')).toHaveText('Browser Admin');
     await expect(page.getByTestId('article-updated-by')).toContainText('Browser Editor');
-    await page.getByTestId('article-history').locator('summary').click();
     await page.getByTestId('article-compare-latest').click();
     await expect(page).toHaveURL(/\/visual-revisions\/compare\/v50\.\.\.v51$/);
     await page.getByTestId('compare-from').fill('1');
@@ -497,45 +612,17 @@ for (const locale of ['zh-CN','en']) test.describe(`revision language ${locale}`
       await page.emulateMedia({colorScheme:scheme});
       await page.goto('/visual-revisions', {waitUntil:'domcontentloaded'});
       const history = page.getByTestId('article-history');
-      await expect(history.locator('summary')).toHaveText(locale === 'zh-CN' ? '历史版本 · 50' : 'Revision history · 50');
-      await expect(history).not.toHaveAttribute('open');
-      await expect(page.locator('[data-reading-content] [data-testid="article-history"]')).toHaveCount(0);
       const prefix = `${locale}-${width}-${scheme}`;
-      if (locale === 'zh-CN') await capture(prefix+'-collapsed');
-      const summary = history.locator('summary');
-      // Deferred styles can reflow the page between two boundingBox calls.
-      // Sample both rectangles in one frame and retry the original constraints.
-      await expect.poll(() => history.evaluate(el => {
-        const historyBox = el.getBoundingClientRect();
-        const summaryBox = el.querySelector('summary')!.getBoundingClientRect();
-        return {
-          rightAligned: Math.abs(summaryBox.right - historyBox.right) <= 2,
-          fullWidth: summaryBox.width >= historyBox.width - 2,
-          touchTarget: summaryBox.height >= 44,
-        };
-      })).toEqual({rightAligned: true, fullWidth: true, touchTarget: true});
-      const summaryBox = (await summary.boundingBox())!;
-      if (siteTheme === 'indie' && width <= 390) {
-        const row = (await page.locator('.facts-history').boundingBox())!;
-        const facts = (await page.getByTestId('article-facts').boundingBox())!;
-        expect(row.height, 'collapsed history takes just one row').toBeCloseTo(summaryBox.height, 0);
-        expect(summaryBox.width, 'the whole row opens history').toBeCloseTo(facts.width, 0);
-      }
-      const closedArrow = await summary.evaluate(el => getComputedStyle(el, '::after').transform);
-      // The whitespace in the middle and the far-right end are both targets,
-      // not just the label or the disclosure arrow.
-      await summary.hover({position:{x:summaryBox.width / 2,y:summaryBox.height / 2}});
-      await expect(summary).toHaveCSS('cursor', 'pointer');
-      expect(await summary.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
-      if (locale === 'zh-CN') await capture(prefix+'-summary-hover');
-      await summary.click({position:{x:summaryBox.width / 2,y:summaryBox.height / 2}});
-      await expect(history).toHaveAttribute('open', '');
-      expect(await summary.evaluate(el => getComputedStyle(el, '::after').transform)).not.toBe(closedArrow);
-      await summary.click({position:{x:summaryBox.width - 4,y:summaryBox.height / 2}});
-      await expect(history).not.toHaveAttribute('open');
-      await summary.focus();
-      await page.keyboard.press('Enter');
-      await expect(history).toHaveAttribute('open', '');
+      const label = locale === 'zh-CN' ? '历史版本' : 'Revision history';
+      await expect(page.locator('[data-reading-content] [data-testid="article-history"]')).toHaveCount(0);
+      const header = page.locator('.article-header');
+      await expect(header.locator('details')).toHaveCount(0);
+      await expect(header.getByText(label, {exact:true})).toHaveCount(1);
+      await expect(history.getByRole('navigation', {name:label})).toBeVisible();
+      await expect(header.locator('.dt-updated')).toBeVisible();
+      await expect(header.locator('.article-version')).toContainText('v51');
+      await expect(header.getByTestId('article-compare-latest')).toBeVisible();
+      await expect(header.getByTestId('article-updated-by')).toBeVisible();
       await expect(history.locator('nav a')).toHaveCount(50);
       await expect(history.locator('nav a').first()).toBeVisible();
       await expect(history.locator('nav a').first()).toHaveText('v50');
@@ -586,6 +673,9 @@ for (const locale of ['zh-CN','en']) test.describe(`revision language ${locale}`
     await page.goto('/e2e-theme-article');
     await expect(page.getByTestId('article-history')).toHaveCount(0);
     await expect(page.getByTestId('article-revision-notice')).toHaveCount(0);
+    await expect(page.getByTestId('article-reactions')).toBeVisible();
+    await expect(page.locator('.article-header .article-versions')).toHaveCount(0);
+    if (siteTheme === 'indie') await expect(page.getByTestId('article-facts')).toHaveCount(0);
   });
 });
 
@@ -605,8 +695,6 @@ for (const role of ['guest', 'member', 'editor', 'admin'] as const) {
       if (role !== 'guest') expect(response!.headers()['cache-control']).toContain('no-store');
       if (canRead) {
         const historyEntry = page.getByTestId('article-history');
-        await expect(historyEntry).not.toHaveAttribute('open');
-        await historyEntry.locator('summary').click();
         await expect(historyEntry.locator(`a[href="/access-${level}/v1"]`)).toBeVisible();
       }
       const history = await page.request.get('/access-' + level + '/v1');
@@ -693,6 +781,14 @@ async function waitForEditor(page: Page) {
   });
 }
 
+// Focus and render updates can dismiss the mode menu between clicks.
+// Use Vditor's shortcuts with the editor focused and verify the active mode.
+async function switchEditorMode(page: Page, mode: 'sv' | 'ir' | 'wysiwyg') {
+  const shortcuts = {sv: '9', ir: '8', wysiwyg: '7'};
+  await page.keyboard.press(`Control+Alt+${shortcuts[mode]}`);
+  await expect(page.locator(`#editSection [data-mode="${mode}"]`)).toHaveClass(/vditor-menu--current/);
+}
+
 async function expectUnsavedWarning(page: Page, leave: () => Promise<unknown>) {
   const pendingDialog = page.waitForEvent('dialog');
   const navigation = leave().catch(() => {}); // Chromium aborts a cancelled navigation.
@@ -755,14 +851,15 @@ for (const role of ['admin', 'editor'] as const) {
     }
     expect(await page.evaluate(() => (window as any).SolitudesPublishGuard.changed())).toBe(false);
     // Use real keyboard input in all three Vditor editing modes.
-    for (const mode of ['sv','ir','wysiwyg']) {
-      await page.locator('[data-type="edit-mode"]').click();
-      await page.locator(`[data-mode="${mode}"]`).click();
+    await page.locator('#editSection textarea.vditor-sv').focus();
+    for (const mode of ['sv','ir','wysiwyg'] as const) {
+      await switchEditorMode(page, mode);
       const surface = page.locator(mode === 'sv' ? '#editSection textarea.vditor-sv' : `#editSection .vditor-${mode} [contenteditable="true"]`).first();
       await surface.click();
-      await page.keyboard.type('Do not lose this paragraph.');
+      const paragraph = `Do not lose this ${mode} paragraph.`;
+      await page.keyboard.type(paragraph);
       await refreshWithUnsavedChanges(page);
-      expect(await page.evaluate(() => eval('vditor.getValue()'))).toContain('Do not lose this paragraph.');
+      expect(await page.evaluate(() => eval('vditor.getValue()'))).toContain(paragraph);
     }
     await expectUnsavedWarning(page, () => page.locator('#admin-navigation a[href="' + workspace + '/articles"]').click({noWaitAfter:true}));
     expect(new URL(page.url()).pathname).toBe(workspace+'/publish');
@@ -880,13 +977,9 @@ test('real Vditor inserts and publishes restricted Markdown', async ({page, brow
   if (process.env.SOLITUDES_ACCESS_SCREENSHOTS) await page.screenshot({path:path.join(process.env.SOLITUDES_ACCESS_SCREENSHOTS, `${siteTheme}-access-editor.png`),fullPage:false});
   await page.getByTestId('access-insert').click();
   await expect(page.getByTestId('access-dialog')).not.toBeVisible();
-  // The transient mode dropdown can close during editor focus/render updates.
-  // Exercise the supported keyboard interaction and verify each mode before
-  // serializing, so a hidden menu cannot mask the nested-fence roundtrip check.
   await source.focus();
-  for (const [mode, shortcut] of [['wysiwyg', '7'], ['ir', '8'], ['sv', '9']]) {
-    await page.keyboard.press(`Control+Alt+${shortcut}`);
-    await expect(page.locator(`[data-mode="${mode}"]`)).toHaveClass(/vditor-menu--current/);
+  for (const mode of ['wysiwyg', 'ir', 'sv'] as const) {
+    await switchEditorMode(page, mode);
     const roundtrip = await page.evaluate(() => eval('vditor.getValue()'));
     expect(roundtrip).toContain('access:members');
     expect(roundtrip.match(/selected-secret/g)).toHaveLength(1);
@@ -2759,7 +2852,7 @@ test('Cactus publication dates wrap as complete labelled facts above the body', 
         await page.setViewportSize({width,height:900});
         for (const route of ['/visual-editor-post','/visual-long-article']) {
           await page.goto(route);
-          const meta=page.getByTestId('article-meta');
+          const meta=page.locator('.article-header');
           const times=meta.locator('time');
           await expect(times).toHaveCount(route==='/visual-long-article' ? 1 : 2);
           for (const time of await times.all()) {
@@ -3011,7 +3104,7 @@ test('Cactus links underline only on hover and preserve explicit Markdown format
         const content=page.locator('[data-reading-content]');
         const readingLink=content.getByRole('link',{name:'Ordinary reading link',exact:true});
         await expect(readingLink).toHaveAttribute('href','/visual-page');
-        for (const link of [readingLink, page.locator('#article-like a[href="#webmention-source"]')]) {
+        for (const link of [readingLink, page.locator('.article-header .tag-link').first()]) {
           await link.hover();
           await expect(link).toHaveCSS('text-decoration-line','underline');
           await expect(link).toHaveCSS('text-underline-offset','3px');
@@ -3144,34 +3237,32 @@ test('Cactus never lays the article menu over the text', async ({ page }) => {
   }
 });
 
-test('the Cactus byline never starts a wrapped row with the tag separator', async ({ page }) => {
-  test.skip(siteTheme !== 'cactus', 'Cactus byline.');
-  // The "|" before the tags was inline text at the start of the tag group. When
-  // the group wrapped under the dates the new row began with a stray "|".
-  // Probe every pixel from just before the group to its first icon: a hit on
-  // the group there is a painted separator.
-  let rowStarts = 0, midRow = 0;
-  for (const width of [480, 600, 768, 900, 1024, 1279, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto('/visual-long-article', { waitUntil: 'load' });
-    const result = await page.locator('[data-testid="article-meta"] .article-tag').evaluate(tag => {
-      const meta = tag.parentElement!;
-      const box = tag.getBoundingClientRect();
-      const first = (tag.querySelector('i, a') as HTMLElement).getBoundingClientRect();
-      const before = Array.from(meta.children).filter(node => node !== tag && node.getClientRects().length && node.getBoundingClientRect().left < box.left);
-      const startsRow = !before.some(node => Math.abs(node.getBoundingClientRect().top - box.top) < box.height / 2) && box.left - meta.getBoundingClientRect().left < 2;
-      let painted = false;
-      for (let x = Math.floor(box.left - 12); x < first.left - 1; x++) {
-        const hit = document.elementFromPoint(x, first.top + first.height / 2);
-        if (hit && (hit === tag || tag.contains(hit))) painted = true;
-      }
-      return { startsRow, painted };
-    });
-    if (result.startsRow) rowStarts++; else midRow++;
-    expect(result.painted, (result.startsRow ? 'no "|" leads the tag row' : 'the "|" sets the tags off from the dates') + ' at ' + width).toBe(!result.startsRow);
+test('article credits, reading figures and tags have separate rows at every width', async ({ page }) => {
+  for (const width of [320, 390, 480, 768, 900, 1280, 1440]) {
+    await page.setViewportSize({width, height: 900});
+    await page.goto('/visual-long-article');
+    const header = page.locator('.article-header');
+    const credit = header.locator('.article-credit');
+    const figures = header.getByTestId('article-reactions');
+    const tags = header.locator('a[href*="/tags/"]');
+    await expect(credit.getByTestId('article-author-link')).toBeVisible();
+    await expect(credit.locator('.dt-published')).toBeVisible();
+    await expect(figures.getByTestId('article-reading-time')).toBeVisible();
+    await expect(figures).toContainText(/\d+ views?/);
+    await expect(tags).toHaveCount(2);
+    const author = (await credit.boundingBox())!;
+    const stats = (await figures.boundingBox())!;
+    const tag = (await tags.first().boundingBox())!;
+    expect(stats.y).toBeGreaterThanOrEqual(author.y + author.height - 1);
+    expect(tag.y).toBeGreaterThanOrEqual(stats.y + stats.height - 1);
+    if (siteTheme === 'cactus') {
+      expect(tag.x).toBeCloseTo(author.x, 0);
+      expect(await header.locator('.article-tag').evaluate(el => getComputedStyle(el, '::before').content)).toBe('none');
+    } else if (siteTheme === 'folio') {
+      expect(author.x + author.width / 2).toBeCloseTo(stats.x + stats.width / 2, 0);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
-  expect(rowStarts, 'some width wraps the tags onto their own row').toBeGreaterThan(0);
-  expect(midRow, 'some width keeps the tags beside the dates').toBeGreaterThan(0);
 });
 
 test('Cactus original TOC lives in the article menu and mobile footer', async ({page}) => {
@@ -5873,6 +5964,8 @@ test('comments are Markdown with a live preview, proxied images and no raw HTML'
 
 test('responses without a photo use a local fallback on a visible backing', async ({ page }) => {
   await page.goto('/visual-long-article', { waitUntil: 'load' });
+  await expect(page.getByTestId('webmention-likes')).toBeVisible();
+  await expect(page.getByTestId('webmention-form')).toBeVisible();
   // Replies and likes must never send remote actor URLs to an avatar service.
   for (const face of [page.getByTestId('webmention-avatar').first(), page.getByTestId('webmention-face').locator('img').first()]) {
     await expect(face).toHaveAttribute('src', '/logo.png');
@@ -5887,6 +5980,17 @@ test('responses without a photo use a local fallback on a visible backing', asyn
     return baseline(line.querySelector('time')!) - baseline(line.querySelector('.p-name')!);
   });
   expect(Math.abs(offset), 'the responder name and the date share a baseline').toBeLessThanOrEqual(1);
+});
+
+test('an article without external reactions offers a single Webmention form', async ({ page }) => {
+  await page.goto('/e2e-theme-article');
+  const section = page.getByTestId('webmentions');
+  const form = page.getByTestId('webmention-form');
+  await expect(section.locator('details')).toHaveCount(0);
+  await expect(section.getByRole('heading')).toBeVisible();
+  await expect(page.locator('#article-like a[href="#webmention-source"]')).toHaveCount(0);
+  await expect(form).toBeVisible();
+  await expect(form.getByTestId('webmention-source')).toBeEditable();
 });
 
 test('admin manages fediverse followers, deliveries, blocks and sent Webmentions', async ({ page }) => {
@@ -6017,17 +6121,16 @@ test('each theme shows its own signature on the front page and in an article', a
     expect(parentColour).not.toBe(linkColour);
     expect(parentColour).not.toBe('rgba(0, 0, 0, 0)');
     expect(parentColour).not.toBe(await page.locator('.site-nav').evaluate(node => getComputedStyle(node).backgroundColor));
-    // The facts precede the larger opening paragraph. The action bar links to responses.
+    // The facts precede the larger opening paragraph.
     const sizes = await page.locator('[data-reading-content]').evaluate(node => {
       const first = node.firstElementChild, later = Array.from(node.children).slice(1).find(child => child.tagName === 'P');
       return first?.tagName === 'P' && later ? [parseFloat(getComputedStyle(first).fontSize), parseFloat(getComputedStyle(later).fontSize)] : null;
     });
     if (sizes) expect(sizes[0]).toBeGreaterThan(sizes[1]!);
     await expect(page.getByTestId('article-facts').locator('dd').first()).toBeVisible();
-    const submitLink = page.locator('#article-like a[href="#webmention-source"]');
-    await submitLink.click();
+    await expect(page.locator('#article-like a[href="#webmention-source"]')).toHaveCount(0);
     await expect(page.getByTestId('webmention-form')).toBeVisible();
-    await expect(page.locator('#webmention-source')).toBeFocused();
+    await expect(page.getByTestId('webmention-source')).toBeEditable();
   } else {
     await expect(current).toHaveCSS('color', await page.locator('.hero-featured .section-label').evaluate(node => getComputedStyle(node).color));
     // The nameplate is centred between rules, with the dateline beneath it.
@@ -6114,7 +6217,13 @@ test('inner pages, the end of an article and search keep the manner of each them
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(info.locator('.article-tag')).toBeVisible();
-      await expect(page.getByTestId('article-reactions').locator('dd').first()).toBeVisible();
+      const stats = page.getByTestId('article-reactions');
+      await expect(stats.getByTestId('article-reading-time')).toBeVisible();
+      await expect(stats.locator('dd').filter({hasText:/views?/})).toBeVisible();
+      const published = (await page.locator('.article-header .dt-published').boundingBox())!;
+      const statsBox = (await stats.boundingBox())!;
+      expect(statsBox.y).toBeGreaterThanOrEqual(published.y + published.height - 1);
+      expect((await info.locator('.article-tag').boundingBox())!.y).toBeGreaterThanOrEqual(statsBox.y + statsBox.height - 1);
       const bounds = (await info.boundingBox())!;
       expect(bounds.y + bounds.height).toBeLessThanOrEqual((await page.locator('[data-reading-content]').boundingBox())!.y + 1);
       expect(await info.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(bounds.width + 1);

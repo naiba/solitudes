@@ -15,7 +15,7 @@
          changes the layout. Keep it before the theme styles in source order. */}}
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css"></noscript>
-    <link rel="stylesheet" href="/static/site/folio/css/style.css?v=discussion">
+    <link rel="stylesheet" href="/static/site/folio/css/style.css?v=article-byline">
     <link rel="stylesheet" href="/static/site/folio/css/editorial.css?v=2.3.0">
     <link rel="preconnect" href="https://fonts.googleapis.cn" crossorigin>
     <link rel="preconnect" href="https://fonts.gstatic.cn" crossorigin>
@@ -112,7 +112,7 @@
         };
     </script>
     <link rel="stylesheet" href="/static/site/folio/css/reading.css?v=2.3.0">
-    <link rel="stylesheet" href="/static/site/folio/css/layout.css?v=comments-closed">
+    <link rel="stylesheet" href="/static/site/folio/css/layout.css?v=article-byline">
     <link rel="stylesheet" href="/static/site/folio/css/community.css?v=publication-discovery">
     <link rel="stylesheet" href="/static/site/folio/css/signature.css?v=discussion">
     {{if .Data.comparison}}<link rel="stylesheet" href="/static/site/folio/css/compare.css?v=2.3.0">{{end}}
@@ -120,10 +120,11 @@
          article handler also sends this as an HTTP Link header. */}}
     {{if .Data.webmention_endpoint}}<link rel="webmention" href="{{.Data.webmention_endpoint}}">{{end}}
     {{if .Data.profile}}<link rel="stylesheet" href="/static/site/shared/profile-pin.css">{{end}}
+    {{if .Data.connections}}<link rel="stylesheet" href="/static/site/shared/profile-connections.css">{{end}}
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
     <link rel="stylesheet" href="/static/site/shared/content-warning.css">
     <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
-    <link rel="stylesheet" href="/static/site/shared/reader-interactions.css?v=discussion-layout">
+    <link rel="stylesheet" href="/static/site/shared/reader-interactions.css?v=article-actions">
 </head>
 
 <body class="folio-page">

@@ -131,16 +131,4 @@
     else window.addEventListener('load', initial, {once: true});
     window.addEventListener('pagehide', () => pending?.abort());
   }
-
-  // A browser can follow a fragment before the disclosure has opened.
-  const source = document.getElementById('webmention-source');
-  const disclosure = source?.closest('details');
-  if (disclosure) {
-    const open = () => {
-      disclosure.open = true;
-      source.focus();
-    };
-    document.querySelector('a[href="#webmention-source"]')?.addEventListener('click', open);
-    if (location.hash === '#webmention-source') open();
-  }
 })();

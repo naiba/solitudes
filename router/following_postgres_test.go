@@ -293,6 +293,8 @@ func newFollowingTestSite(t *testing.T, theme string) *followingTestSite {
 		return applicationError(writer, httpRequest, err)
 	}})
 	pages.Use(trans, auth, csrfGuard)
+	pages.Get("/account/followers", requireAccount, accountFollowersPage)
+	pages.Post("/account/connections", requireAccount, changeAccountConnection)
 	pages.Get(savedPostsPath, requireAccount, savedPostsPage)
 	pages.Get(followedTagsPath, requireAccount, followedTagsPage)
 	pages.Get(accountStatusesPath, requireAccount, accountStatusesPage)

@@ -53,43 +53,59 @@
         <header class="article-header">
             <h1 class="posttitle p-name">{{.Data.article.Title}}</h1>
             <div class="article-byline" data-testid="article-byline">
-            <p class="meta entry-meta" data-testid="article-meta">
-                <span class="author p-author h-card">{{if .Data.article.Author.ID}}<img class="author-avatar u-photo" src="{{generatedAvatarURL .Data.article.Author.ID}}" alt="" width="24" height="24"><a class="p-name u-url" href="{{profilePath .Data.article.Author}}" rel="author" data-testid="article-author-link">{{.Data.article.Author.Nickname}}</a>{{else}}<span class="p-name">{{.Data.article.Author.Nickname}}</span>{{end}}</span>
-                <a class="u-url" href="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}"><time class="dt-published" datetime="{{iso8601 .Data.article.CreatedAt}}">{{tf .Data.article.CreatedAt (.Tr.T "date_format")}}</time></a>
-                {{if readingMinutes .Data.article.Content}}<span class="reading-time" data-testid="article-reading-time">{{.Tr.T "reading_minutes" (int2str (readingMinutes .Data.article.Content))}} · {{.Tr.T "reading_words" (int2str (readingWords .Data.article.Content))}}</span>{{end}}
-                {{/* Only another hand is credited: "by A, last edited by A" says nothing. */}}{{if and .Data.article.UpdatedBy.ID (ne .Data.article.UpdatedBy.ID .Data.article.Author.ID) (.Data.article.UpdatedAt.After .Data.article.CreatedAt)}}<span class="article-updated-by" data-testid="article-updated-by">{{.Tr.T "last_edited_by"}} <a href="{{profilePath .Data.article.UpdatedBy}}">{{.Data.article.UpdatedBy.Nickname}}</a></span>{{end}}
-                {{if and .Login (or .Account.Role.IsAdmin (eq .Account.ID .Data.article.Author.ID))}}<a href="/account/publish?id={{.Data.article.ID}}" data-testid="article-edit-link">{{.Tr.T "edit_article"}}</a>{{end}}
-            </p>
-            {{if .Data.likes}}{{template "site/report_post" (dict "post" .Data.article "tr" .Tr "viewer" .Account)}}{{else}}{{template "site/share_button" .}}{{end}}
+                <div class="article-meta" data-testid="article-meta">
+                    <div class="article-credit">
+                        <span class="author p-author h-card">{{if .Data.article.Author.ID}}<img class="author-avatar u-photo" src="{{generatedAvatarURL .Data.article.Author.ID}}" alt="" width="48" height="48"><a class="p-name u-url" href="{{profilePath .Data.article.Author}}" rel="author" data-testid="article-author-link">{{.Data.article.Author.Nickname}}</a>{{else}}<span class="p-name">{{.Data.article.Author.Nickname}}</span>{{end}}</span>
+                        <a class="u-url" href="https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}"><time class="dt-published" datetime="{{iso8601 .Data.article.CreatedAt}}">{{tf .Data.article.CreatedAt (.Tr.T "date_format")}}</time></a>
+                        {{/* Only another hand is credited: "by A, last edited by A" says nothing. */}}{{if and .Data.article.UpdatedBy.ID (ne .Data.article.UpdatedBy.ID .Data.article.Author.ID) (.Data.article.UpdatedAt.After .Data.article.CreatedAt)}}<span class="article-updated-by" data-testid="article-updated-by">{{.Tr.T "last_edited_by"}} <a href="{{profilePath .Data.article.UpdatedBy}}">{{.Data.article.UpdatedBy.Nickname}}</a></span>{{end}}
+                        {{if and .Login (or .Account.Role.IsAdmin (eq .Account.ID .Data.article.Author.ID))}}<a href="/account/publish?id={{.Data.article.ID}}" data-testid="article-edit-link">{{.Tr.T "edit_article"}}</a>{{end}}
+                    </div>
+                    <dl class="article-reactions" data-testid="article-reactions">
+                        <dt class="sr-only">{{.Tr.T "reactions"}}</dt>
+                        {{with readingMinutes .Data.article.Content}}<dd class="reading-time" data-testid="article-reading-time">{{$.Tr.T "reading_minutes" (int2str .)}} · {{$.Tr.T "reading_words" (int2str (readingWords $.Data.article.Content))}}</dd>{{end}}
+                        <dd>{{if eq .Data.article.ReadNum 1}}{{.Tr.T "reaction_one_view"}}{{else}}{{.Tr.T "reaction_views" (uint2str .Data.article.ReadNum)}}{{end}}</dd>
+                        {{with .Data.webmentions}}
+                        {{if .Responses}}<dd><a href="#webmentions">{{if eq .ResponseCount 1}}{{$.Tr.T "reaction_one_mention"}}{{else}}{{$.Tr.T "reaction_mentions" (int2str .ResponseCount)}}{{end}}</a></dd>{{end}}
+                        {{/* The action bar already counts verified likes and reposts. Pages without it still show those totals here. */}}
+                        {{if not $.Data.likes}}
+                        {{if .RepostCount}}<dd><span aria-hidden="true">🔁</span> {{$.Tr.T "reaction_reposts" (int2str .RepostCount)}}</dd>{{end}}
+                        {{if .LikeCount}}<dd><span aria-hidden="true">⭐️</span> {{$.Tr.T "reaction_likes" (int2str .LikeCount)}}</dd>{{end}}
+                        {{end}}
+                        {{if .Bookmarks}}<dd><span aria-hidden="true">🔖</span> {{$.Tr.T "reaction_bookmarks" (int2str .BookmarkCount)}}</dd>{{end}}
+                        {{end}}
+                    </dl>
+                </div>
+                {{if .Data.likes}}{{template "site/report_post" (dict "post" .Data.article "tr" .Tr "viewer" .Account)}}{{else}}{{template "site/share_button" .}}{{end}}
             </div>
-        <div class="article-facts" data-testid="article-facts">
-            <dl class="facts">
-                {{if or (gt .Data.article.Version 1) (ne (tf .Data.article.CreatedAt "2006-01-02") (tf .Data.article.UpdatedAt "2006-01-02"))}}<div class="facts-group"><dt class="sr-only">{{.Tr.T "article_version"}}</dt>
-                    {{if ne (tf .Data.article.CreatedAt "2006-01-02") (tf .Data.article.UpdatedAt "2006-01-02")}}<dd>{{.Tr.T "updated_at"}} <time class="dt-updated" datetime="{{iso8601 .Data.article.UpdatedAt}}">{{tf .Data.article.UpdatedAt (.Tr.T "date_format")}}</time></dd>{{end}}
-                    {{if gt .Data.article.Version 1}}<dd>v{{.Data.article.Version}}{{if and .Data.can_read_history (gt .Data.article.Version 1) (not (gt .Data.article.NewVersion .Data.article.Version))}} · <a href="/{{pathEscape .Data.article.Slug}}/compare" data-testid="article-compare-latest">{{.Tr.T "compare_revisions"}}</a>{{end}}</dd>{{end}}
-                </div>{{end}}
-                {{if .Data.article.Tags}}<div class="facts-group"><dt class="sr-only">{{.Tr.T "tags"}}</dt>
+            {{$updated := ne (tf .Data.article.CreatedAt "2006-01-02") (tf .Data.article.UpdatedAt "2006-01-02")}}
+            {{$showVersion := and (gt .Data.article.Version 1) (le .Data.article.NewVersion .Data.article.Version)}}
+            {{if or .Data.article.Tags $updated $showVersion}}
+            <div class="article-facts" data-testid="article-facts">
+                {{if .Data.article.Tags}}
+                <dl>
+                    <dt class="sr-only">{{.Tr.T "tags"}}</dt>
                     {{/* Escape tags as path segments: #, ?, and / are tag text, not URL delimiters. */}}
                     <dd class="article-tag">{{range .Data.article.Tags}}<a class="tag-link p-category" href="https://{{$.Conf.Site.Domain}}/tags/{{pathEscape .}}/">{{.}}</a>{{end}}</dd>
-                </div>{{end}}
-                <div class="facts-group facts-reactions" data-testid="article-reactions"><dt class="sr-only">{{.Tr.T "reactions"}}</dt>
-                    <dd>{{if eq .Data.article.ReadNum 1}}{{.Tr.T "reaction_one_view"}}{{else}}{{.Tr.T "reaction_views" (uint2str .Data.article.ReadNum)}}{{end}}</dd>
-                    {{with .Data.webmentions}}
-                    {{if .Responses}}<dd><a href="#webmentions">{{$.Tr.T "reaction_mentions" (int2str .ResponseCount)}}</a></dd>{{end}}
-                    {{/* The action bar already counts verified likes and reposts. Pages without it still show those totals here. */}}
-                    {{if not $.Data.likes}}
-                    {{if .RepostCount}}<dd><span aria-hidden="true">🔁</span> {{$.Tr.T "reaction_reposts" (int2str .RepostCount)}}</dd>{{end}}
-                    {{if .LikeCount}}<dd><span aria-hidden="true">⭐️</span> {{$.Tr.T "reaction_likes" (int2str .LikeCount)}}</dd>{{end}}
-                    {{end}}
-                    {{if .Bookmarks}}<dd><span aria-hidden="true">🔖</span> {{$.Tr.T "reaction_bookmarks" (int2str .BookmarkCount)}}</dd>{{end}}
+                </dl>
+                {{end}}
+                {{if or $updated $showVersion}}
+                {{$hasHistory := and $showVersion .Data.can_read_history}}
+                <div class="article-versions">
+                    <div class="article-version">
+                        {{if $updated}}<span>{{.Tr.T "updated_at"}} <time class="dt-updated" datetime="{{iso8601 .Data.article.UpdatedAt}}">{{tf .Data.article.UpdatedAt (.Tr.T "date_format")}}</time></span>{{end}}
+                        {{if $showVersion}}<span>{{.Tr.T "article_version"}} v{{.Data.article.Version}}</span>{{end}}
+                    </div>
+                    {{if $hasHistory}}
+                    <a href="/{{pathEscape .Data.article.Slug}}/compare" data-testid="article-compare-latest">{{.Tr.T "compare_revisions"}}</a>
+                    <div class="article-revisions" data-testid="article-history">
+                        <span id="article-history-title">{{.Tr.T "article_history"}}</span>
+                        <nav aria-labelledby="article-history-title">{{range .Data.article.PreviousVersions}}<a href="/{{pathEscape $.Data.article.Slug}}/v{{.}}">v{{.}}</a>{{end}}</nav>
+                    </div>
                     {{end}}
                 </div>
-                {{if and .Data.can_read_history (gt .Data.article.Version 1) (not (gt .Data.article.NewVersion .Data.article.Version))}}{{$versions := .Data.article.PreviousVersions}}
-                <div class="facts-group facts-history"><dt class="sr-only"><span aria-hidden="true">🗂️</span> {{.Tr.T "article_history"}}</dt>
-                    <dd><details class="article-revisions" data-testid="article-history"><summary>{{.Tr.T "article_history"}} <span class="revision-count">· {{len $versions}}</span></summary><nav aria-label="{{.Tr.T "article_history"}}">{{range $versions}}<a href="/{{pathEscape $.Data.article.Slug}}/v{{.}}">v{{.}}</a>{{end}}</nav></details></dd>
-                </div>{{end}}
-            </dl>
-        </div>
+                {{end}}
+            </div>
+            {{end}}
         </header>
         {{if gt .Data.article.NewVersion .Data.article.Version}}
         <aside class="article-revision-notice" data-testid="article-revision-notice" aria-label="{{.Tr.T "article_history"}}">
@@ -156,7 +172,7 @@
         {{end}}
     {{template "site/discussion" .}}
 </main>
-    <script defer src="/static/site/shared/comment-reply.js?v=inline-mentions"></script>
+    <script defer src="/static/site/shared/comment-reply.js?v=inline-replies"></script>
     <script>
         (function () {
             const nickname = document.querySelector("#id_nickname");

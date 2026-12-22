@@ -129,10 +129,10 @@ func removeFediverseFollower(writer http.ResponseWriter, httpRequest *http.Reque
 // Reject; record, when not nil, is the moderation's audit record, written
 // with the removal (see moderationRecord).
 func removeFollower(accountID, actor string, record moderationRecord) error {
-	return untilUnchanged(func() error { return removeFollowerOnce(accountID, actor, record, blockedHostsAmong) })
+	return untilUnchanged(func() error { return removeFollowerOnce(accountID, actor, record, blockedHostsAmong, nil) })
 }
 
-func removeFollowerOnce(accountID, actor string, record moderationRecord, lookup blockedHostLookup, pendingID ...string) error {
+func removeFollowerOnce(accountID, actor string, record moderationRecord, lookup blockedHostLookup, expected *model.FediverseFollower) error {
 	if _, err := uuid.Parse(accountID); err != nil || actor == "" {
 		return newHTTPError(http.StatusNotFound)
 	}
@@ -144,7 +144,7 @@ func removeFollowerOnce(accountID, actor string, record moderationRecord, lookup
 		}
 		return err
 	}
-	if len(pendingID) > 0 && (!follower.Pending || follower.FollowID != pendingID[0]) {
+	if expected != nil && (follower.Pending != expected.Pending || follower.FollowID != expected.FollowID) {
 		return newHTTPError(409)
 	}
 	follow := map[string]any{"type": "Follow", "actor": follower.ActorID, "object": actorID(accountID)}
@@ -184,15 +184,15 @@ func removeFollowerOnce(accountID, actor string, record moderationRecord, lookup
 		// follow, and nothing reached it any more. Read again and rejected
 		// as it is now instead.
 		scope := tx
-		if len(pendingID) > 0 {
-			scope = tx.Where("pending")
+		if expected != nil {
+			scope = tx.Where("pending = ?", expected.Pending)
 		}
 		result := scope.Where("account_id = ? AND actor_id = ? AND follow_id = ?", accountID, actor, follower.FollowID).Delete(&model.FediverseFollower{})
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
-			if len(pendingID) > 0 {
+			if expected != nil {
 				return newHTTPError(409)
 			}
 			return errChangedMeanwhile

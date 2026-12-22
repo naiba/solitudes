@@ -4,9 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"log"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -64,18 +62,19 @@ func publicUserProfile(writer http.ResponseWriter, httpRequest *http.Request) er
 	return renderPublicProfile(writer, httpRequest, account, articlePage, commentPage)
 }
 
-const publicProfileColumns = "id, nickname, bio, role, created_at, email_verified_at, reader_identity, username, links, federation_paused_at, disabled_at, directory_hidden, approve_followers, aliases, moved_to"
+const publicProfileColumns = "id, nickname, bio, role, created_at, email_verified_at, reader_identity, username, links, federation_paused_at, disabled_at, directory_hidden, approve_followers, public_follows, aliases, moved_to"
 
 func renderPublicProfile(writer http.ResponseWriter, httpRequest *http.Request, account model.Account, articlePage, commentPage int) error {
-	handle := fediverseHandleIfFederated(&account)
-	var followerCount string
-	if handle != "" {
-		// A missing count must not read as zero or hide the public profile.
-		if count, err := fediverseFollowerCount(httpRequest.Context(), account.ID); err != nil {
-			log.Printf("count profile followers: %v", err)
-		} else {
-			followerCount = strconv.FormatInt(count, 10)
-		}
+	connections, err := loadProfileConnections(writer, httpRequest, &account)
+	if err != nil {
+		return err
+	}
+	if connections != nil && connections.Tab != "" {
+		writer.Header().Set("Cache-Control", "private, no-store")
+		writer.Header().Set("X-Robots-Tag", "noindex, follow")
+		return renderPage(writer, httpRequest, http.StatusOK, "site/user_profile", injectSiteData(writer, httpRequest, viewData{
+			"title": account.Nickname, "profile": account, "connections": connections, "noindex": true,
+		}))
 	}
 	publicArticles := solitudes.System.DB.Model(&model.Article{}).Where("author_id = ? AND visibility = 'public'", account.ID)
 	var articleTotal int64
@@ -141,7 +140,7 @@ func renderPublicProfile(writer http.ResponseWriter, httpRequest *http.Request, 
 	return renderPage(writer, httpRequest, http.StatusOK, "site/user_profile", injectSiteData(writer, httpRequest, viewData{
 		"delivery_problems": problems,
 		"title":             account.Nickname, "desc": usercontent.IntroductionSummary(account.Bio, 160), "profile": account, "noindex": noindex,
-		"profile_links": profileLinks(account.Links), "fediverse_handle": handle, "follower_count": followerCount,
+		"profile_links": profileLinks(account.Links), "fediverse_handle": fediverseHandleIfFederated(&account), "connections": connections,
 		// Readers write the introduction: only safe user markup survives.
 		"introduction_html": profileIntroductionHTML(&account),
 		"articles":          articles, "comments": comments,

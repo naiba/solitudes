@@ -591,7 +591,7 @@ func instanceActor(writer http.ResponseWriter, httpRequest *http.Request) error 
 // Count actors, not delivery inboxes. Several followers can share one inbox.
 func fediverseFollowerCount(ctx context.Context, accountID string) (int64, error) {
 	var count int64
-	err := solitudes.System.DB.WithContext(ctx).Model(&model.FediverseFollower{}).Where("account_id = ? AND NOT pending", accountID).Count(&count).Error
+	err := acceptedFollowers(solitudes.System.DB.WithContext(ctx), accountID).Count(&count).Error
 	return count, err
 }
 

@@ -7,7 +7,6 @@
 /* Keep a visible placeholder when an external avatar is slow or unavailable. */
 #reply-list .gravatar img, .public-profile-avatar, .author-avatar, .author-card-avatar { background-color: var(--color-footer-nav-bg); }
 
-article header .article-byline > .meta { align-items: center; }
 article header .author { display: inline-flex; align-items: center; gap: .45rem; text-transform: none; font-weight: 600; color: var(--color-text); }
 article header .author a { color: inherit; }
 .author-avatar { width: 24px; height: 24px; flex: none; border-radius: 50%; }

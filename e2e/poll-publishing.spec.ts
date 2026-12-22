@@ -419,8 +419,8 @@ for (const mode of ['sv', 'ir', 'wysiwyg']) {
     await expect(page.locator('.discussion-heading button[value=mute]')).toBeVisible();
     await expect(page.locator('button[data-report-kind=note]')).toHaveCount(0);
     await expect(warning.locator('#article-body')).toBeHidden();
-    await page.locator('#article-like a[href="#webmention-source"]').click();
-    await expect(page.locator('#webmention-source')).toBeFocused();
+    await expect(page.locator('#article-like a[href="#webmention-source"]')).toHaveCount(0);
+    await expect(page.getByTestId('webmention-source')).toBeVisible();
     await warning.locator(':scope > summary').click();
     await expect(warning.locator('#article-body')).toContainText('Start');
     await expect(warning.locator('.spoiler p')).toBeHidden();
@@ -530,6 +530,35 @@ test('federated post duration controls submit only the chosen unit and closing r
   await expect(page.locator('#statuses')).toContainText('No · 0');
 });
 
+test('Indie shows all desktop actions on one row above the open panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto('/survey-1');
+  const bar = page.locator('#article-like');
+  const controls = bar.locator('button[value=like], button[value=save], button[value=announce], .article-quote summary, [data-testid=article-share], .remote-like summary');
+  await expect(controls).toHaveCount(6);
+  const row = () => controls.evaluateAll(items => {
+    const bounds = items.map(item => item.getBoundingClientRect());
+    return {
+      singleLine: Math.max(...bounds.map(box => box.top)) < Math.min(...bounds.map(box => box.bottom)),
+      bottom: Math.max(...bounds.map(box => box.bottom)),
+    };
+  });
+  expect((await row()).singleLine).toBe(true);
+  for (const action of ['.remote-like', '.article-quote']) {
+    const summary = bar.locator(action + ' summary');
+    await summary.click();
+    const panel = bar.locator(action + ' .interaction-panel');
+    await expect(panel).toBeVisible();
+    const opened = await row();
+    const box = (await panel.boundingBox())!;
+    expect(opened.singleLine).toBe(true);
+    expect(box.y).toBeGreaterThanOrEqual(opened.bottom);
+    expect(box.width).toBeCloseTo((await bar.boundingBox())!.width, 0);
+    await summary.click();
+    await expect(panel).toBeHidden();
+  }
+});
+
 test('Indie keeps the current section in reach while reading past a poll', async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 840 });
   await openEditor(page);
@@ -590,12 +619,13 @@ test('Indie keeps the current section in reach while reading past a poll', async
     expect((await target.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
   }
   const interactions = page.locator('#article-like');
-  await interactions.evaluate(node => node.scrollIntoView());
   const mastodon = interactions.locator('.remote-like');
+  await interactions.evaluate(node => node.scrollIntoView());
   await mastodon.locator('summary').click();
   const instructions = (await mastodon.locator('.interaction-panel').boundingBox())!;
-  const blogLink = (await interactions.locator('a[href="#webmention-source"]').boundingBox())!;
-  expect(blogLink.y).toBeGreaterThanOrEqual(instructions.y + instructions.height);
+  const webmentions = (await page.getByTestId('webmentions').boundingBox())!;
+  expect(webmentions.y).toBeGreaterThanOrEqual(instructions.y + instructions.height);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await expect(toggle).not.toBeInViewport();
   await page.goto('/survey-1');
   await expect(toc).toHaveCount(0);

@@ -24,7 +24,7 @@
     {{/* One serif face for everything, served by the theme itself. It covers
          Latin text; Chinese falls through to the system serif. */}}
     <link rel="preload" as="font" type="font/woff2" href="/static/site/indie/fonts/newsreader-latin.woff2" crossorigin>
-    <link rel="stylesheet" href="/static/site/indie/css/indie.css?v=discussion">
+    <link rel="stylesheet" href="/static/site/indie/css/indie.css?v=article-byline">
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="preconnect" href="https://unpkg.com">
     <link rel="dns-prefetch" href="https://gravatar.loli.net">
@@ -67,10 +67,11 @@
          article handler also sends this as an HTTP Link header. */}}
     {{if .Data.webmention_endpoint}}<link rel="webmention" href="{{.Data.webmention_endpoint}}">{{end}}
     {{if .Data.profile}}<link rel="stylesheet" href="/static/site/shared/profile-pin.css">{{end}}
+    {{if .Data.connections}}<link rel="stylesheet" href="/static/site/shared/profile-connections.css">{{end}}
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
     <link rel="stylesheet" href="/static/site/shared/content-warning.css">
     <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
-    <link rel="stylesheet" href="/static/site/shared/reader-interactions.css?v=discussion-layout">
+    <link rel="stylesheet" href="/static/site/shared/reader-interactions.css?v=article-actions">
 </head>
 
 <body class="indie">

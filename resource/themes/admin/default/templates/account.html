@@ -60,7 +60,7 @@
     <section class="account-card reading-preview" data-testid="timeline-preview">
       <header><h2>{{.Tr.T "reading_updates"}}</h2>
         <div><a href="/following/sources">{{.Tr.T "following_title"}} <strong data-stat="following">{{.Data.overview.Following}}</strong></a>
-        <span>{{.Tr.T "fediverse_followers"}} <strong data-stat="followers">{{.Data.overview.Followers}}</strong></span></div>
+        <a href="/account/followers">{{.Tr.T "fediverse_followers"}} <strong data-stat="followers">{{.Data.overview.Followers}}</strong></a></div>
       </header>
       <ul class="overview-list">
         {{range .Data.overview.Reading}}

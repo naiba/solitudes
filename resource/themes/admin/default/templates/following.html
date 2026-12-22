@@ -10,6 +10,10 @@
     <a href="/following/private" title="{{.Tr.T "following_tab_private"}}"{{if eq .Data.tab "private"}} aria-current="page"{{end}} data-testid="following-tab-private">{{template "admin/account_icon" "M3 5h18v14H3ZM3 6l9 7 9-7"}}<span class="tab-caption">{{.Tr.T "following_tab_private"}}</span>{{with .Data.private_unread}} <span class="following-unread" data-testid="following-private-unread" aria-label="{{$.Tr.T "following_unread" (printf "%d" .)}}">{{.}}</span>{{end}}</a>
   </nav>{{end}}
 </header>
+{{template "admin/following_notice" .}}
+{{end}}
+
+{{define "admin/following_notice"}}
 {{if .Data.notice}}<p class="following-notice{{if or (hasPrefix .Data.notice "following_error") (hasPrefix .Data.notice "private_error")}} following-notice-error{{end}}" role="status" data-testid="following-notice">{{.Tr.T .Data.notice}}</p>{{end}}
 {{end}}
 
@@ -166,7 +170,11 @@
         <span class="following-source-meta">{{if .Handle}}{{.Handle}}{{else}}{{.Target}}{{end}}</span>
         <span class="following-source-meta">{{if eq .Kind "feed"}}{{$.Tr.T "following_kind_feed"}}{{else}}{{$.Tr.T "following_kind_fediverse"}}{{end}} · {{$.Tr.T "following_post_count" (int2str .Posts)}}{{if eq .State "pending"}} · <span class="following-state" data-testid="following-state-pending">{{$.Tr.T "following_state_pending"}}</span>{{else if eq .State "refused"}} · <span class="following-state following-state-problem" data-testid="following-state-refused">{{$.Tr.T "following_state_refused"}}</span>{{else if eq .State "failing"}} · <span class="following-state following-state-problem" data-testid="following-state-failing">{{$.Tr.T "following_state_failing"}}</span>{{end}}</span>
       </div>
-      <div class="following-source-actions">{{if eq .Kind "fediverse"}}<a href="/following/private?to={{urlquery .Target}}#private-compose" data-testid="following-source-message">{{$.Tr.T "following_message"}}</a>{{end}}{{if .URL}}<a href="{{externalLink .URL}}" target="_blank" rel="nofollow noopener noreferrer">{{$.Tr.T "following_homepage"}}</a>{{end}}<form method="post" action="/following/sources/{{.ID}}/remove" onsubmit="return confirm({{$.Tr.T "following_unfollow_confirm"}})"><button type="submit" data-testid="following-unfollow">{{$.Tr.T "following_unfollow"}}</button></form></div>
+      {{if eq .Kind "fediverse"}}
+      {{template "admin/connection_actions" (dict "Actions" .Actions "Group" $.Data.selected "Tr" $.Tr)}}
+      {{else}}
+      <div class="following-source-actions">{{if .URL}}<a href="{{externalLink .URL}}" target="_blank" rel="nofollow noopener noreferrer">{{$.Tr.T "following_homepage"}}</a>{{end}}<form method="post" action="/following/sources/{{.ID}}/remove" onsubmit="return confirm({{$.Tr.T "following_unfollow_confirm"}})"><button type="submit" data-testid="following-unfollow">{{$.Tr.T "following_unfollow"}}</button></form></div>
+      {{end}}
     </li>{{end}}</ul>{{else}}<p class="following-empty">{{.Tr.T "source_group_empty"}}</p>{{end}}
     {{end}}
   </section>
