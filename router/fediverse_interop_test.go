@@ -546,7 +546,7 @@ func TestFediverseInteropWithGoToSocial(t *testing.T) {
 	})
 
 	// A reader can open a permalink and vote without following Alice.
-	if err := model.InitializeReaderIdentities(site.db); err != nil {
+	if err := model.InitializeReaderIdentities(site.db, site.reader.ID); err != nil {
 		t.Fatal(err)
 	}
 	var reader model.Account

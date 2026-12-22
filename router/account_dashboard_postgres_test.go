@@ -208,7 +208,7 @@ func TestPostgresAccountSettingsAndIdentityHints(t *testing.T) {
 		t.Error("expected password controls only on the security page")
 	}
 	hints := security.Find("[data-testid=identity-hint]").Text()
-	if !strings.Contains(hints, "1•••9") || !strings.Contains(hints, "d•••e") || strings.Contains(hints, "9•••7") {
+	if hints != "d•••e" || security.Find("[data-testid=identity-hint]").Length() != 1 || security.Find("[data-testid=account-oauth-unlink]").Length() != 2 {
 		t.Errorf("wrong identity hints %q", hints)
 	}
 	body, _ := security.Html()
@@ -224,7 +224,7 @@ func TestPostgresAccountSettingsAndIdentityHints(t *testing.T) {
 	if got := get("author-session", "/account/security", 200).Find("[data-testid=identity-hint]").Text(); !strings.Contains(got, "r•••d") || strings.Contains(got, "d•••e") {
 		t.Errorf("stale sign-in hint %q", got)
 	}
-	// A previous link has only a stable ID, not a verified login name.
+	// A successful sign-in supplies the provider login name.
 	github := upstreamIdentity{Subject: "172839", Login: "octocat", Email: "other@example.org", Verified: true}
 	if _, err := findOrLinkExternalIdentity(&model.OAuthAttempt{Provider: "github"}, github, nil); err != nil {
 		t.Fatal(err)

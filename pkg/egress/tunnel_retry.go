@@ -27,6 +27,14 @@ type tunnelUnavailable struct{ cause error }
 func (e *tunnelUnavailable) Error() string { return e.cause.Error() }
 func (e *tunnelUnavailable) Unwrap() error { return e.cause }
 
+// UnexpectedTLSResponse identifies a non-TLS first record, before any
+// application data was sent. Later protocol errors and certificate failures
+// must not be mistaken for a broken tunnel.
+func UnexpectedTLSResponse(err error) bool {
+	var record tls.RecordHeaderError
+	return errors.Is(err, http.ErrSchemeMismatch) || errors.As(err, &record) && record.Conn != nil
+}
+
 func brokenConnection(err error) bool {
 	var cert *tls.CertificateVerificationError
 	var dns *lookupFailure
@@ -46,7 +54,7 @@ func brokenConnection(err error) bool {
 	}
 	var gateway *tunnelUnavailable
 	var timeout net.Error
-	return errors.As(err, &gateway) || errors.As(err, &timeout) && timeout.Timeout() || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ETIMEDOUT)
+	return UnexpectedTLSResponse(err) || errors.As(err, &gateway) || errors.As(err, &timeout) && timeout.Timeout() || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ETIMEDOUT)
 }
 
 // FailureStage reports a safe category without exposing an address or credentials.
@@ -57,7 +65,7 @@ func FailureStage(err error) string {
 	switch {
 	case errors.As(err, &lookup):
 		return "dns"
-	case errors.As(err, &cert):
+	case errors.As(err, &cert), UnexpectedTLSResponse(err):
 		return "tls"
 	case errors.Is(err, ErrUnsafeAddress):
 		return "policy"
@@ -136,14 +144,10 @@ func (t tunnelRequests) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 			return resp, nil
 		}
-		if attempt >= limit || exchange && acquired || req.Context().Err() != nil || deadlineReached(req.Context()) {
+		if attempt >= limit || acquired && (exchange || UnexpectedTLSResponse(err)) || req.Context().Err() != nil || deadlineReached(req.Context()) {
 			return nil, err
 		}
-		// Some proxy exits accept CONNECT and then send plain text instead
-		// of a TLS handshake. Never relax certificate checks or downgrade.
-		var record tls.RecordHeaderError
-		badHandshake := exchange && errors.As(err, &record) && record.Conn != nil
-		if current.Load() != t.owner || !(brokenConnection(err) || badHandshake) || budget != nil && budget.Add(1) > 2 {
+		if current.Load() != t.owner || !brokenConnection(err) || budget != nil && budget.Add(1) > 2 {
 			return nil, err
 		}
 	}

@@ -102,7 +102,6 @@
     {"locale": "zh", "key": "reading_updates", "trans": "关注动态"},
     {"locale": "zh", "key": "no_reading_updates", "trans": "还没有新的关注动态。"},
     {"locale": "zh", "key": "email_prefix", "trans": "邮箱前缀"},
-    {"locale": "zh", "key": "identity_id", "trans": "账号 ID"},
     {"locale": "zh", "key": "quick_note_visibility", "trans": "发布后将在博客公开展示。"},
     {"locale": "zh", "key": "emoji.group_create", "trans": "新建分类"},
     {"locale": "zh", "key": "emoji.group_rename", "trans": "重命名分类"},

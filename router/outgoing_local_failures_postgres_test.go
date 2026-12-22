@@ -4,6 +4,7 @@ package router
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -588,5 +590,34 @@ func TestPostgresWorkQueuedAgainStartsAFreshGrace(t *testing.T) {
 		if stored.Status != model.OutgoingWebmentionPending || stored.LocalFailureSince != nil || stored.Error != "" || stored.Attempts != 0 || !dueNow(stored.NextAttemptAt) {
 			t.Errorf("Webmention after resend: %+v", stored)
 		}
+	}
+}
+
+func TestPostgresWebmentionDiscoveryPlaintextInTunnel(t *testing.T) {
+	site := newFollowingTestSite(t, "indie")
+	now := time.Now()
+	row := model.OutgoingWebmention{Source: "https://example.test/" + site.post.Slug, Target: "https://93.184.215.21/post", Status: model.OutgoingWebmentionPending, NextAttemptAt: now.Add(-time.Minute)}
+	if err := site.db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	conn, peer := net.Pipe()
+	defer conn.Close()
+	defer peer.Close()
+	var calls atomic.Int32
+	client := &http.Client{Transport: requestTransport(func(r *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		if r.Method != http.MethodGet || r.URL.String() != row.Target {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		return nil, tls.RecordHeaderError{Msg: "unexpected plaintext", Conn: conn}
+	})}
+	sendDueWebmentions(client)
+	sendDueWebmentions(client)
+	var saved model.OutgoingWebmention
+	if err := site.db.Take(&saved, "id=?", row.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 || saved.Status != model.OutgoingWebmentionPending || saved.Attempts != 0 || saved.LocalFailureSince == nil || saved.LocalFailureSince.Before(now.Add(-time.Millisecond)) || saved.NextAttemptAt.Before(now.Add(localFailureRetryDelay)) || saved.NextAttemptAt.After(time.Now().Add(localFailureRetryDelay+time.Millisecond)) || !strings.Contains(saved.Error, "unexpected plaintext") {
+		t.Fatalf("discovery did not defer after one request: %d calls, %+v", calls.Load(), saved)
 	}
 }

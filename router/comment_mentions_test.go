@@ -51,12 +51,12 @@ func TestInlineCommentNamesAndParent(t *testing.T) {
 		{"@woods hello", "@木野 hello"},
 		{"谢谢@woods，@other", "谢谢@木野，@木野"},
 		{"@other hello", "@木野 @木野 hello"},
-		{"@木野 hello", "@木野 hello"},
+		{"@木野 hello", "@木野 @木野 hello"},
 		{"hello", "@木野 hello"},
 		{"`@woods`", "@木野 @woods"},
 	} {
 		cm.Content = tc.body
-		rendered := string(displayedArticleComment(cm))
+		rendered := string(displayedArticleComment(cm, ""))
 		doc, err := goquery.NewDocumentFromReader(strings.NewReader(rendered))
 		if err != nil {
 			t.Fatal(err)
@@ -72,7 +72,7 @@ func TestInlineCommentNamesAndParent(t *testing.T) {
 	cm.ReplyTo = nil
 	cm.MentionProfiles["@other"] = model.CommentMention{Name: `<b>姓名</b>`, URL: "/@other"}
 	cm.Content = "@other [@other](https://example.org/) `@other`"
-	rendered := string(displayedArticleComment(cm))
+	rendered := string(displayedArticleComment(cm, ""))
 	if strings.Contains(rendered, "<b>") || !strings.Contains(rendered, "@&lt;b&gt;姓名&lt;/b&gt;") || strings.Count(rendered, `class="mention"`) != 1 || !strings.Contains(rendered, "<code>@other</code>") {
 		t.Fatalf("unsanitized or repeated name: %s", rendered)
 	}

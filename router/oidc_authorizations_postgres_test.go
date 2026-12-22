@@ -275,6 +275,22 @@ func TestPostgresOIDCAuthorizationsDerivedOnlyFromDurableConsent(t *testing.T) {
 		}
 	}
 	assertListing()
+	app := newTestRouter()
+	app.Use(func(w http.ResponseWriter, r *http.Request) error {
+		requestValue(r, solitudes.CtxAccount, &reader)
+		return nil
+	})
+	app.Post("/:id/revoke", requireAccount, revokeApplicationGrant)
+	for _, id := range []string{"request-only", "tokens-only", "audit-only"} {
+		response, err := testRequest(app, httptest.NewRequest(http.MethodPost, "/"+id+"/revoke", nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusNotFound {
+			t.Fatalf("revocation without consent for %s returned %d", id, response.StatusCode)
+		}
+	}
 	// Removing all credentials must neither hide grants nor shrink remembered scopes.
 	for _, table := range []interface{}{&model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCAuthRequest{}} {
 		if err := db.Where("account_id = ?", reader.ID).Delete(table).Error; err != nil {
@@ -355,58 +371,6 @@ func TestPostgresOIDCDurableAuthorizationAuditRollback(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestPostgresOIDCLegacyCredentialsRemainRevocableWithoutConsent(t *testing.T) {
-	for _, kind := range []string{"access", "refresh", "pending", "consumed", "expired"} {
-		t.Run(kind, func(t *testing.T) {
-			db, _, reader := auditTestDB(t)
-			client := model.OIDCClient{ID: "legacy-credentials", Name: "Legacy", RedirectURIsJSON: "[]"}
-			if err := db.Create(&client).Error; err != nil {
-				t.Fatal(err)
-			}
-			now := time.Now()
-			var row interface{}
-			switch kind {
-			case "access":
-				row = &model.OIDCAccessToken{ClientID: client.ID, AccountID: reader.ID, Scopes: "openid", ExpiresAt: now.Add(time.Hour)}
-			case "refresh":
-				row = &model.OIDCRefreshToken{ClientID: client.ID, AccountID: reader.ID, AccessID: reader.ID, TokenHash: "legacy-refresh", Scopes: "openid", ExpiresAt: now.Add(time.Hour)}
-			default:
-				request := &model.OIDCAuthRequest{ClientID: client.ID, AccountID: &reader.ID, Approved: true, RequestJSON: []byte(`{"scope":"openid"}`), ExpiresAt: now.Add(time.Hour)}
-				if kind == "consumed" {
-					request.CodeUsedAt = &now
-				}
-				if kind == "expired" {
-					request.ExpiresAt = now.Add(-time.Hour)
-				}
-				row = request
-			}
-			if err := db.Create(row).Error; err != nil {
-				t.Fatal(err)
-			}
-			app := newTestRouter()
-			app.Use(func(writer http.ResponseWriter, httpRequest *http.Request) error {
-				requestValue(httpRequest, solitudes.CtxAccount, &reader)
-				return nil
-			})
-			app.Post("/:id/revoke", requireAccount, revokeApplicationGrant)
-			response, err := testRequest(app, httptest.NewRequest("POST", "/"+client.ID+"/revoke", nil))
-			if err != nil {
-				t.Fatal(err)
-			}
-			response.Body.Close()
-			if response.StatusCode != 303 {
-				t.Fatalf("legacy %s revoke: %d", kind, response.StatusCode)
-			}
-			for _, table := range []interface{}{&model.OIDCConsent{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}} {
-				var count int64
-				if err := db.Model(table).Where("client_id = ? AND account_id = ?", client.ID, reader.ID).Count(&count).Error; err != nil || count != 0 {
-					t.Fatalf("legacy revoke left %T: %d %v", table, count, err)
-				}
-			}
-		})
 	}
 }
 

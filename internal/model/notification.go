@@ -21,7 +21,11 @@ type NotificationDelivery struct {
 	NextAttemptAt time.Time  `gorm:"not null;index:notification_due,where:finished_at IS NULL"`
 	Attempts      int        `gorm:"not null;default:0"`
 	FinishedAt    *time.Time `gorm:"index:notification_finished,where:finished_at IS NOT NULL"`
-	Outcome       string     `gorm:"not null;default:''"`
+	// Retain the last failure across recovery. Only allowlisted labels or
+	// protocol status codes go into this field.
+	LastErrorCode string `gorm:"not null;default:''"`
+	LastFailedAt  *time.Time
+	Outcome       string `gorm:"not null;default:''"`
 }
 
 var DefaultNotificationChannels = pq.StringArray{

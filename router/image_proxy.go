@@ -371,7 +371,7 @@ func imageBlockAddress(raw string) string {
 		host += ":" + port
 	}
 	parsed.Host = host
-	// HTTP sends / for an empty path too. Keep the old slash key canonical.
+	// HTTP sends / for an empty path too.
 	if parsed.Path == "" {
 		parsed.Path = "/"
 	}
@@ -382,10 +382,6 @@ func imageBlockAddress(raw string) string {
 // address (see imageBlockAddress).
 func imageAddressBlocked(raw string) bool {
 	address := imageBlockAddress(raw)
-	// Also honor bare-host keys saved by previous versions.
-	if root, err := url.Parse(address); err == nil && root.EscapedPath() == "/" && imageBlockedNow(imageCacheName(strings.TrimSuffix(address, "/"))) {
-		return true
-	}
 	if address == raw {
 		return false
 	}

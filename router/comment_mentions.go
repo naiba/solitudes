@@ -248,7 +248,7 @@ func mentionLabel(name, handle string) string {
 	return "@" + strings.TrimLeft(strings.TrimSpace(name), "@")
 }
 
-func displayedArticleComment(cm model.Comment, missingName ...string) template.HTML {
+func displayedArticleComment(cm model.Comment, missingName string) template.HTML {
 	var body template.HTML
 	if cm.Markdown {
 		body = displayedComment(cm.Content, true, cm.Source, cm.RemoteEmojis)
@@ -266,8 +266,8 @@ func displayedArticleComment(cm model.Comment, missingName ...string) template.H
 	if parent != "" && cm.Article != nil {
 		parentLink = publishedArticleCommentPath(cm.Article, parent)
 	}
-	if name == "" && len(missingName) > 0 {
-		name = missingName[0]
+	if name == "" {
+		name = missingName
 	}
 	reply := inlineReply{url: parentLink, name: name, handle: cm.ReplyHandle}
 	return reply.render(body, cm.MentionProfiles, cm.MentionTargets, firstNonEmpty(cm.ReplyAccountID, cm.ReplyRemoteActor))
@@ -275,9 +275,8 @@ func displayedArticleComment(cm model.Comment, missingName ...string) template.H
 
 type inlineReply struct{ url, name, handle string }
 
-// Prefer an explicit mention of the actual parent. A reply without a
-// mention (including old comments and blog replies) still has a jump link,
-// but its visual prefix is not an additional addressed recipient.
+// Prefer an explicit mention of the parent. Adding a jump link to a
+// reply without one does not create another recipient.
 func (reply inlineReply) render(body template.HTML, profiles map[string]model.CommentMention, targets map[string]string, parentIdentity string) template.HTML {
 	text := string(body)
 	shown := false
@@ -302,16 +301,11 @@ func (reply inlineReply) render(body template.HTML, profiles map[string]model.Co
 		})
 	}
 	if !shown && reply.url != "" {
-		// Older editors prefixed a nickname rather than an account. Only
-		// consume an exact first salutation, not arbitrary matching prose.
 		paragraph, rest := "", text
 		if strings.HasPrefix(text, "<p>") {
 			paragraph, rest = "<p>", text[3:]
 		}
 		label := mentionLabel(reply.name, reply.handle)
-		if label != "" {
-			rest = strings.TrimPrefix(rest, html.EscapeString(label)+" ")
-		}
 		text = paragraph + link(firstNonEmpty(reply.handle, label)) + " " + rest
 	}
 	return template.HTML(text)

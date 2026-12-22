@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"testing"
 	"time"
 
@@ -149,6 +150,8 @@ func TestLocalFailureGrace(t *testing.T) {
 		deferWork, keepStart bool
 	}{
 		{"first", local, nil, 0, true, true},
+		{"plaintext at handshake", http.ErrSchemeMismatch, nil, 0, true, true},
+		{"plaintext after grace", http.ErrSchemeMismatch, &start, 72 * time.Hour, false, true},
 		{"before deadline", local, &start, 72*time.Hour - time.Microsecond, true, true},
 		{"deadline", local, &start, 72 * time.Hour, false, true},
 		{"after deadline", local, &start, 73 * time.Hour, false, true},

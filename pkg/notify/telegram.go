@@ -23,6 +23,7 @@ var ErrWebhookInUse = errors.New("another webhook is configured")
 var ErrWebhookMissing = errors.New("webhook not configured")
 var ErrWebhookRejected = fmt.Errorf("%w: telegram rejected the webhook", ErrRejected)
 var ErrTelegramConnection = errors.New("telegram request failed")
+var errTelegramPlaintext = fmt.Errorf("%w: non-TLS response", ErrTelegramConnection)
 var ErrTelegramToken = fmt.Errorf("%w: invalid telegram token", ErrRejected)
 var errInvalidTelegramResponse = errors.New("invalid telegram response")
 var botName = regexp.MustCompile(`^[A-Za-z0-9_]{5,32}$`)
@@ -46,6 +47,12 @@ func telegramCall(ctx context.Context, token, method string, input, result any) 
 		if errors.Is(err, egress.ErrNoProxy) {
 			return egress.ErrNoProxy
 		}
+		if egress.UnexpectedTLSResponse(err) {
+			return &egress.LocalError{Err: errTelegramPlaintext}
+		}
+		if egress.IsLocal(err) {
+			return &egress.LocalError{Err: ErrTelegramConnection}
+		}
 		return ErrTelegramConnection
 	}
 	defer resp.Body.Close()
@@ -66,10 +73,13 @@ func telegramCall(ctx context.Context, token, method string, input, result any) 
 		if method == "setWebhook" {
 			return ErrWebhookRejected
 		}
-		return fmt.Errorf("%w (%d)", ErrRejected, status)
+		return &telegramFailure{status, ErrRejected}
 	}
 	if status != 200 || err != nil || !envelope.OK || len(envelope.Result) == 0 {
-		return errors.New("telegram unavailable")
+		if status >= 400 && status <= 599 {
+			return &telegramFailure{status, errInvalidTelegramResponse}
+		}
+		return errInvalidTelegramResponse
 	}
 	if result != nil && json.Unmarshal(envelope.Result, result) != nil {
 		return errInvalidTelegramResponse

@@ -11,20 +11,7 @@ func noteTitle(title string, generated bool, dateLayout string) string {
 	if !generated {
 		return title
 	}
-	layout := ""
-	switch len(title) {
-	case len("20060102150405"):
-		layout = "20060102150405"
-	case len("200601021504"):
-		layout = "200601021504"
-	default:
-		return title
-	}
-	for _, digit := range []byte(title) {
-		if digit < '0' || digit > '9' {
-			return title
-		}
-	}
+	const layout = "20060102150405"
 	moment, err := time.Parse(layout, title)
 	if err != nil {
 		return title

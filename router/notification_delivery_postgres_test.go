@@ -497,7 +497,7 @@ func TestPostgresNotificationLeasesAndBoundedRetry(t *testing.T) {
 		due()
 		deliverNotifications()
 	}
-	if d := state(); d.Outcome != "failed" || d.Attempts != maxNoticeAttempts || calls != maxNoticeAttempts-2 {
+	if d := state(); d.LastErrorCode != "unknown" || d.LastFailedAt == nil || d.Outcome != "failed" || d.Attempts != maxNoticeAttempts || calls != maxNoticeAttempts-2 {
 		t.Fatalf("retry exhaustion %+v calls %d", d, calls)
 	}
 	c = makeEvent()
@@ -816,7 +816,7 @@ func TestPostgresNotificationSMTPRejection(t *testing.T) {
 		if err := s.db.Take(&d, "event_id=? AND channel='email'", c.ID).Error; err != nil {
 			t.Fatal(err)
 		}
-		if d.Attempts != 1 || status == 450 && (d.FinishedAt != nil || d.NextAttemptAt.Before(time.Now())) || status == 550 && (d.FinishedAt == nil || d.Outcome != "failed") {
+		if d.LastFailedAt == nil || d.LastErrorCode != fmt.Sprintf("smtp.greeting.%d", status) || d.Attempts != 1 || status == 450 && (d.FinishedAt != nil || d.NextAttemptAt.Before(time.Now())) || status == 550 && (d.FinishedAt == nil || d.Outcome != "failed") {
 			t.Errorf("SMTP %d: attempts=%d outcome=%q finished=%v", status, d.Attempts, d.Outcome, d.FinishedAt)
 		}
 	}
@@ -869,5 +869,87 @@ func TestPostgresNotificationMaintenanceWithoutDelivery(t *testing.T) {
 	deliverNotifications()
 	if len(*got) != 0 {
 		t.Error("Telegram delivered after recipient lost account access")
+	}
+}
+
+func TestPostgresNotificationTunnelDeferralAndRecovery(t *testing.T) {
+	s, _ := notificationSite(t)
+	db := s.db
+	job := model.NotificationDelivery{Channel: "email", Kind: "reply", Origin: "article", Recipient: s.reader.ID, EventID: s.post.ID, Attempts: maxNoticeAttempts - 1, NextAttemptAt: time.Now().Add(-time.Minute)}
+	requireNoticeWrite(t, db.Create(&job))
+	read := func() model.NotificationDelivery {
+		t.Helper()
+		var saved model.NotificationDelivery
+		if err := db.Take(&saved, job.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+	claim := func() *model.NotificationDelivery {
+		t.Helper()
+		d, err := claimNotification(db)
+		if err != nil || d == nil || d.ID != job.ID || d.Attempts != maxNoticeAttempts {
+			t.Fatalf("claim: %+v %v", d, err)
+		}
+		return d
+	}
+	lease := claim()
+	before := time.Now().Add(-time.Millisecond)
+	if err := finishNotification(db, lease, false, http.ErrSchemeMismatch); err != nil {
+		t.Fatal(err)
+	}
+	pending := read()
+	if pending.FinishedAt != nil || pending.Outcome != "" || pending.Attempts != maxNoticeAttempts-1 || pending.LastErrorCode != "non_tls_response" || pending.LastFailedAt == nil || pending.LastFailedAt.Before(before) || pending.NextAttemptAt.Sub(*pending.LastFailedAt) != localFailureRetryDelay {
+		t.Fatalf("wrong deferral: %+v", pending)
+	}
+	if d, err := claimNotification(db); err != nil || d != nil {
+		t.Fatalf("early lease: %+v %v", d, err)
+	}
+	requireNoticeWrite(t, db.Model(&job).UpdateColumn("next_attempt_at", time.Now().Add(-time.Second)))
+	retry := claim()
+	if err := finishNotification(db, lease, false, notify.ErrRejected); err != nil {
+		t.Fatal(err)
+	}
+	if d := read(); d.FinishedAt != nil || !d.NextAttemptAt.Equal(retry.NextAttemptAt) || d.LastErrorCode != pending.LastErrorCode {
+		t.Fatalf("expired lease overwrote new attempt: %+v", d)
+	}
+	if err := finishNotification(db, retry, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if d := read(); d.FinishedAt == nil || d.Outcome != "sent" || d.Attempts != maxNoticeAttempts || d.LastErrorCode != pending.LastErrorCode || d.LastFailedAt == nil || !d.LastFailedAt.Equal(*pending.LastFailedAt) {
+		t.Fatalf("lost recovery history: %+v", d)
+	}
+	var alerts int64
+	if err := db.Model(&model.NotificationDelivery{}).Where("kind='notification_failure'").Count(&alerts).Error; err != nil || alerts != 0 {
+		t.Fatalf("unexpected failure alerts: %d %v", alerts, err)
+	}
+}
+
+func TestPostgresNotificationProxyDeferralExpires(t *testing.T) {
+	s, _ := notificationSite(t)
+	db := s.db
+	job := model.NotificationDelivery{Channel: "telegram", Kind: "reply", Origin: "article", Recipient: s.reader.ID, EventID: s.post.ID, NextAttemptAt: time.Now().Add(-time.Minute)}
+	requireNoticeWrite(t, db.Create(&job))
+	for range 2 {
+		d, err := claimNotification(db)
+		if err != nil || d == nil || d.ID != job.ID || d.Attempts != 1 {
+			t.Fatalf("claim: %+v, %v", d, err)
+		}
+		if err := finishNotification(db, d, false, &egress.LocalError{Err: notify.ErrTelegramConnection}); err != nil {
+			t.Fatal(err)
+		}
+		requireNoticeWrite(t, db.Model(&job).UpdateColumn("next_attempt_at", time.Now().Add(-time.Minute)))
+	}
+	requireNoticeWrite(t, db.Model(&job).UpdateColumn("created_at", time.Now().Add(-25*time.Hour)))
+	cleanNotifications()
+	var saved model.NotificationDelivery
+	if err := db.Take(&saved, job.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if saved.Outcome != "skipped" || saved.FinishedAt == nil || saved.Attempts != 0 || saved.LastErrorCode != "proxy" || saved.LastFailedAt == nil {
+		t.Fatalf("expired deferral: %+v", saved)
+	}
+	if d, err := claimNotification(db); err != nil || d != nil {
+		t.Fatalf("expired job claimed: %+v, %v", d, err)
 	}
 }

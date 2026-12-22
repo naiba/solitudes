@@ -262,8 +262,8 @@ func TestPostgresArticleCommentAnchorTargets(t *testing.T) {
 	if code, _, h := s.get(t, "/ap/comments/"+reply.ID, "text/html"); code != http.StatusFound || h.Get("Location") != path+anchor {
 		t.Fatalf("HTML redirect: %d %q", code, h.Get("Location"))
 	}
-	legacy := articleURL + "?thread=" + reply.ID
-	for _, target := range []string{ref, legacy, legacy + anchor, publicBaseURL() + "/replies/" + reply.ID} {
+	notificationURL := articleURL + "?thread=" + reply.ID
+	for _, target := range []string{ref, notificationURL, notificationURL + anchor, publicBaseURL() + "/replies/" + reply.ID} {
 		a, c, err := localObjectFor(target)
 		if err != nil || a == nil || a.ID != post.ID || c == nil || c.ID != reply.ID {
 			t.Errorf("failed to locate %s: article=%v comment=%v err=%v", target, a, c, err)
@@ -279,7 +279,7 @@ func TestPostgresArticleCommentAnchorTargets(t *testing.T) {
 		publicBaseURL() + articlePathOf(&s.post) + anchor, "https://foreign.test" + path + anchor,
 		articleURL + "#comment-", articleURL + "#comment-" + s.author.ID, ref + "/other",
 		articleURL + "#comment-" + strings.ReplaceAll(reply.ID, "-", ""), articleURL + "?" + anchor,
-		articleURL + "?focus=" + reply.ID + anchor, legacy + "#comment-" + parent.ID, legacy + "&thread=" + reply.ID + anchor,
+		articleURL + "?focus=" + reply.ID + anchor, notificationURL + "#comment-" + parent.ID, notificationURL + "&thread=" + reply.ID + anchor,
 		publicBaseURL() + "/replies/" + parent.ID + anchor,
 	} {
 		reject(target)

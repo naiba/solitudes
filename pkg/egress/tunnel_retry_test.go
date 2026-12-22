@@ -106,8 +106,9 @@ func TestProxyNeverRepeatsAcceptedWrite(t *testing.T) {
 	}
 }
 
-func TestServicePostRetriesPlaintextDuringTLSHandshake(t *testing.T) {
+func TestTunnelRetriesPlaintextDuringTLSHandshake(t *testing.T) {
 	var handshakes atomic.Int32
+	var nonHTTP atomic.Bool
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodConnect || r.Host != "service.example:443" {
 			t.Error("unexpected destination or unencrypted request")
@@ -132,6 +133,10 @@ func TestServicePostRetriesPlaintextDuringTLSHandshake(t *testing.T) {
 			return
 		}
 		handshakes.Add(1)
+		if nonHTTP.Load() {
+			io.WriteString(conn, "unavailable")
+			return
+		}
 		io.WriteString(conn, "HTTP/1.1 502 Bad Gateway\r\n\r\n")
 	}))
 	defer proxy.Close()
@@ -139,10 +144,33 @@ func TestServicePostRetriesPlaintextDuringTLSHandshake(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer egress.Configure("")
-	_, err := egress.ClientWithConnectRetry(3*time.Second).Post("https://service.example/send", "text/plain", strings.NewReader("one-use"))
-	stats := egress.Snapshot()
-	if !errors.Is(err, http.ErrSchemeMismatch) || handshakes.Load() != 3 || stats.TLS.Failed != 3 || stats.Response.Count != 0 {
-		t.Fatalf("handshakes=%d, err=%v, metrics=%+v", handshakes.Load(), err, stats)
+	for _, tc := range []struct {
+		method   string
+		client   *http.Client
+		attempts int32
+		nonHTTP  bool
+	}{
+		{"GET", egress.Client(3*time.Second, false), 3, true},
+		{"GET", egress.Client(3*time.Second, false), 3, false},
+		{"HEAD", egress.Client(3*time.Second, false), 3, false},
+		{"POST", egress.Client(3*time.Second, false), 1, false},
+		{"POST", egress.ClientWithConnectRetry(3 * time.Second), 3, false},
+	} {
+		start := handshakes.Load()
+		nonHTTP.Store(tc.nonHTTP)
+		var body io.Reader
+		if tc.method == "POST" {
+			body = strings.NewReader("one-use")
+		}
+		req, err := http.NewRequest(tc.method, "https://service.example/send", body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = tc.client.Do(req)
+		stats := egress.Snapshot()
+		if errors.Is(err, http.ErrSchemeMismatch) == tc.nonHTTP || !egress.UnexpectedTLSResponse(err) || egress.FailureStage(err) != "tls" || !egress.IsLocal(err) || handshakes.Load()-start != tc.attempts || int32(stats.TLS.Failed) != handshakes.Load() || stats.Response.Count != 0 {
+			t.Fatalf("%s handshakes=%d, err=%v, metrics=%+v", tc.method, handshakes.Load()-start, err, stats)
+		}
 	}
 }
 
@@ -154,7 +182,7 @@ func TestServicePostDoesNotRetryUntrustedCertificate(t *testing.T) {
 	proxy := egresstest.Use(t, nil, func(target string) bool { return target == site.Listener.Addr().String() })
 	_, err := egress.ClientWithConnectRetry(3*time.Second).Post(site.URL, "text/plain", strings.NewReader("one-use"))
 	var cert *tls.CertificateVerificationError
-	if !errors.As(err, &cert) || len(proxy.Targets()) != 1 || egress.Snapshot().Retried != 0 {
+	if !errors.As(err, &cert) || egress.IsLocal(err) || len(proxy.Targets()) != 1 || egress.Snapshot().Retried != 0 {
 		t.Fatalf("expected a single failed certificate check, got %v, %v", proxy.Targets(), err)
 	}
 }

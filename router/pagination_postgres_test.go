@@ -166,18 +166,18 @@ func TestPostgresPaginationBoundariesAndPrivacy(t *testing.T) {
 		}
 	}
 	for _, index := range []int{0, 19, 20, 39, 40, 45} {
-		data = request("/paging-000?thread="+ordered[index]+"&replies_page=2&interactions_page=1", 200)
+		data = request("/paging-000?thread="+ordered[index]+"&interactions_page=1", 200)
 		nav := data["comment_navigation"].(pageNavigation)
 		if nav.Page != index/20+1 || nav.TotalPage != 3 || nav.JumpKey != "comment_page" ||
 			len(nav.JumpKeep) != 1 || nav.JumpKeep[0] != (queryField{"interactions_page", "1"}) || nav.JumpAction != "/paging-000#comments" ||
-			strings.Contains(nav.Next+nav.Previous, "thread") || strings.Contains(nav.Next+nav.Previous, "replies_page") ||
+			strings.Contains(nav.Next+nav.Previous, "thread") ||
 			data["article"].(*model.Article).Comments[index%20].ID != ordered[index] || data["noindex"] != false ||
 			data["canonical_path"] != "/paging-000" || data["focused_comment"] != ordered[index] {
 			t.Fatalf("focused comment at %d: %+v", index, nav)
 		}
 	}
 	request("/paging-000?thread=invalid", 400)
-	request("/paging-000?thread="+root+"&replies_page=0", 400)
+	request("/paging-000?thread="+root+"&comment_page=0", 400)
 	request("/paging-private?thread="+root, 404)
 	request("/paging-001?thread="+root, 404)
 	var child model.Comment

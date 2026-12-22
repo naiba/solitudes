@@ -31,13 +31,14 @@ func TestTelegramPlainNoticeAndErrors(t *testing.T) {
 		status            int
 		body              string
 		success, rejected bool
+		code              string
 	}{
-		{"ok", 200, `{"ok":true,"result":{"message_id":1}}`, true, false},
-		{"http", 400, "sensitive", false, true},
-		{"body", 200, `{"ok":false,"error_code":403,"description":"sensitive"}`, false, true},
-		{"temporary", 503, "sensitive", false, false},
-		{"rate", 429, "sensitive", false, false},
-		{"malformed", 200, "sensitive", false, false},
+		{"ok", 200, `{"ok":true,"result":{"message_id":1}}`, true, false, ""},
+		{"http", 400, "sensitive", false, true, "telegram.400"},
+		{"body", 200, `{"ok":false,"error_code":403,"description":"sensitive"}`, false, true, "telegram.403"},
+		{"temporary", 503, "sensitive", false, false, "telegram.503"},
+		{"rate", 429, "sensitive", false, false, "telegram.429"},
+		{"malformed", 200, "sensitive", false, false, "telegram.invalid_response"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mockTelegram(t, func(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +57,7 @@ func TestTelegramPlainNoticeAndErrors(t *testing.T) {
 				io.WriteString(w, tc.body)
 			})
 			err := SendTelegram("private-token", "chat-1", "snake_case 2*3")
-			if (err == nil) != tc.success || errors.Is(err, ErrRejected) != tc.rejected || err != nil && (strings.Contains(err.Error(), "sensitive") || strings.Contains(err.Error(), "private-token")) {
+			if DeliveryFailureCode(err) != tc.code || (err == nil) != tc.success || errors.Is(err, ErrRejected) != tc.rejected || err != nil && (strings.Contains(err.Error(), "sensitive") || strings.Contains(err.Error(), "private-token")) {
 				t.Errorf("delivery error = %v", err)
 			}
 		})

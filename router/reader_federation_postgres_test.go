@@ -288,7 +288,7 @@ func TestPostgresReaderRemotePoll(t *testing.T) {
 	}
 }
 
-func TestPostgresReaderRegistrationAndMigration(t *testing.T) {
+func TestPostgresReaderRegistrationAndRoleChanges(t *testing.T) {
 	s := readerInteractionSite(t, "indie")
 	now := time.Now()
 	existing := "prior_name"
@@ -311,7 +311,7 @@ func TestPostgresReaderRegistrationAndMigration(t *testing.T) {
 		}
 		return a
 	}
-	if err := model.InitializeReaderIdentities(s.db); err != nil {
+	if err := model.InitializeReaderIdentities(s.db, s.reader.ID, named.ID, pending.ID); err != nil {
 		t.Fatal(err)
 	}
 	first := load(s.reader.ID)
@@ -331,14 +331,14 @@ func TestPostgresReaderRegistrationAndMigration(t *testing.T) {
 	if code != 200 || id == "" {
 		t.Fatalf("new %d", code)
 	}
-	if err := model.InitializeReaderIdentities(s.db); err != nil {
+	if err := model.InitializeReaderIdentities(s.db, s.reader.ID, named.ID, pending.ID); err != nil {
 		t.Fatal(err)
 	}
 	if a := load(first.ID); derefOrEmpty(a.Username) != *first.Username {
-		t.Fatal("handle changed on restart")
+		t.Fatal("handle changed on repeated provisioning")
 	}
 	if code, _, _ := s.get(t, "/ap/comments/"+id, activitypub.ContentType); code != 200 {
-		t.Fatalf("new comment after restart %d", code)
+		t.Fatalf("new comment after repeated provisioning %d", code)
 	}
 	for _, name := range []string{"", "mailbox@example.test"} {
 		email := "mailbox@example.test"
@@ -367,8 +367,7 @@ func TestPostgresReaderRegistrationAndMigration(t *testing.T) {
 	}
 }
 
-// Demotion must take effect in the role transaction itself. The next
-// startup must make the same decision for an editor who never federated.
+// Demotion must take effect in the role transaction itself.
 func TestPostgresReaderIdentityAfterRoleChange(t *testing.T) {
 	s := readerInteractionSite(t, "indie")
 	now := time.Now()

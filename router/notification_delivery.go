@@ -12,6 +12,7 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/egress"
 	"github.com/naiba/solitudes/pkg/notify"
 )
 
@@ -65,27 +66,39 @@ func finishNotification(db *gorm.DB, d *model.NotificationDelivery, sent bool, s
 	if sent {
 		outcome = "sent"
 	}
+	values := map[string]any{}
 	if sendErr != nil {
+		values["last_error_code"] = notify.DeliveryFailureCode(sendErr)
+		values["last_failed_at"] = now
 		var smtpErr *textproto.Error
 		permanent := errors.Is(sendErr, notify.ErrRejected) || errors.As(sendErr, &smtpErr) && smtpErr.Code >= 500
-		if !permanent && d.Attempts < maxNoticeAttempts {
+		switch {
+		case permanent:
+			outcome = "failed"
+		case egress.IsLocal(sendErr):
+			// No delivery was attempted. The original 24-hour expiry
+			// bounds deferrals even when every tunnel is unavailable.
 			outcome = ""
-		} else {
+			values["attempts"] = d.Attempts - 1
+			values["next_attempt_at"] = now.Add(localFailureRetryDelay)
+		case d.Attempts < maxNoticeAttempts:
+			outcome = ""
+			values["next_attempt_at"] = now.Add(time.Minute << (d.Attempts - 1))
+		default:
 			outcome = "failed"
 		}
 	}
-	values := map[string]any{"outcome": outcome, "finished_at": now}
-	if outcome == "" {
-		values = map[string]any{"next_attempt_at": now.Add(time.Minute << (d.Attempts - 1))}
+	if outcome != "" {
+		values["outcome"], values["finished_at"] = outcome, now
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
-		// A late completion cannot overwrite a subsequent lease.
-		result := tx.Model(d).Where("attempts=? AND finished_at IS NULL", d.Attempts).Updates(values)
+		// A deferred attempt can reuse a number. Match its lease too.
+		result := tx.Model(&model.NotificationDelivery{}).Where("id=? AND attempts=? AND next_attempt_at=? AND finished_at IS NULL", d.ID, d.Attempts, d.NextAttemptAt).Updates(values)
 		if result.Error != nil || result.RowsAffected == 0 {
 			return result.Error
 		}
 		if outcome == "failed" {
-			log.Printf("notification delivery failed (%s, %s)", d.Channel, d.Kind)
+			log.Printf("notification delivery failed (%s, %s, %s)", d.Channel, d.Kind, values["last_error_code"])
 			// A broken mail server must not generate an endless alert loop.
 			if d.Kind != "notification_failure" {
 				return tx.Exec("SELECT queue_system_notice(current_date::text,'notification_failure')").Error

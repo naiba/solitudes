@@ -53,10 +53,11 @@ func (e *LocalError) Unwrap() error { return e.Err }
 
 func local(err error) error { return &LocalError{Err: err} }
 
-// IsLocal reports whether a request failed on this site's side.
+// IsLocal includes ambiguous plain text at the start of a TLS tunnel.
+// Give it bounded local retries without attributing it to the destination.
 func IsLocal(err error) bool {
 	var failure *LocalError
-	return errors.As(err, &failure) || errors.Is(err, ErrNoProxy)
+	return errors.As(err, &failure) || errors.Is(err, ErrNoProxy) || UnexpectedTLSResponse(err)
 }
 
 // socksTargetReplies are the SOCKS replies about the target itself; any

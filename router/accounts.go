@@ -56,19 +56,12 @@ func accountSecurityPage(writer http.ResponseWriter, httpRequest *http.Request) 
 	}
 	type connectedIdentity struct {
 		Provider, Hint string
-		SubjectHint    bool
 		Enabled        bool
 	}
 	connected := make([]connectedIdentity, 0, len(identities))
 	linked := make(map[string]bool, len(identities))
 	for _, identity := range identities {
-		// A legacy binding can predate login hints. The local email may
-		// belong to a different provider and must never be guessed here.
-		hint := identity.LoginHint
-		if hint == "" {
-			hint = maskedLogin(identity.Subject)
-		}
-		connected = append(connected, connectedIdentity{Provider: identity.Provider, Hint: hint, SubjectHint: identity.LoginHint == "",
+		connected = append(connected, connectedIdentity{Provider: identity.Provider, Hint: identity.LoginHint,
 			Enabled: externalProviderEnabled(identity.Provider)})
 		linked[identity.Provider] = true
 	}

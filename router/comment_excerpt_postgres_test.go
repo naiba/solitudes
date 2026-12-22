@@ -97,12 +97,12 @@ func TestPostgresCommentExcerptEmojiBoundaries(t *testing.T) {
 		{"![" + code + "](https://example.com/p.png)", 0, "🖼 " + code},
 		{strings.Repeat(code, 101), 0, strings.Repeat(fox, 100) + code},
 	} {
-		if got := string(commentExcerpt(tc.content, true, "", "", tc.limit)); got != tc.want {
+		if got := string(commentExcerpt(tc.content, true, "", "", tc.limit, nil)); got != tc.want {
 			t.Errorf("excerpt of %.50q with limit %d = %.160q, want %.160q", tc.content, tc.limit, got, tc.want)
 		}
 	}
 	for _, tags := range []string{"", "{", `{":blobfox:":"invalid"}`} {
-		if got := commentExcerpt(code, false, "activitypub", tags, 10); got != code {
+		if got := commentExcerpt(code, false, "activitypub", tags, 10, nil); got != code {
 			t.Errorf("invalid remote tags %q rendered %q", tags, got)
 		}
 	}
@@ -111,7 +111,7 @@ func TestPostgresCommentExcerptEmojiBoundaries(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := commentExcerpt(code, true, "", "", 10); got != code {
+	if got := commentExcerpt(code, true, "", "", 10, nil); got != code {
 		t.Errorf("disabled emoji rendered in excerpt: %s", got)
 	}
 }

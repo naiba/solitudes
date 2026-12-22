@@ -22,7 +22,7 @@ func LockHandle(tx *gorm.DB, accountID, name string) (bool, error) {
 }
 
 // ReaderHandle assigns an opaque name unrelated to login credentials.
-// Keep existing profile addresses when provisioning an older account.
+// Keep the profile address when the account changes roles.
 func ReaderHandle(tx *gorm.DB, a *Account) (string, error) {
 	if a.Username != nil && *a.Username != "" {
 		return *a.Username, nil
@@ -40,15 +40,15 @@ func ReaderHandle(tx *gorm.DB, a *Account) (string, error) {
 	return "", errors.New("unable to allocate a unique reader handle")
 }
 
-// InitializeReaderIdentities provisions local readers at startup or when
-// an account becomes a reader. Never resume a previously federated author.
+// InitializeReaderIdentities only provisions the specified accounts. A
+// previously federated author must never be resumed by a role change.
 func InitializeReaderIdentities(db *gorm.DB, accountIDs ...string) error {
+	if len(accountIDs) == 0 {
+		return nil
+	}
 	return db.Transaction(func(tx *gorm.DB) error {
 		var readers []Account
-		q := tx.Select("id,username")
-		if len(accountIDs) > 0 {
-			q = q.Where("id IN ?", accountIDs)
-		}
+		q := tx.Select("id,username").Where("id IN ?", accountIDs)
 		if err := q.Where("role=? AND email_verified_at IS NOT NULL AND NOT reader_identity AND federation_paused_at IS NULL AND NOT EXISTS (SELECT 1 FROM actor_keys k WHERE k.account_id=accounts.id::text)", RoleUser).Order("id").Clauses(clause.Locking{Strength: "UPDATE"}).Find(&readers).Error; err != nil {
 			return err
 		}
@@ -67,8 +67,8 @@ func InitializeReaderIdentities(db *gorm.DB, accountIDs ...string) error {
 				return err
 			}
 		}
-		// Publication is decided when a comment is written, never by upgrading
-		// the application, changing roles or reopening an article.
+		// Publication is decided when a comment is written, never by a role
+		// change or by reopening an article.
 		return tx.Model(&Comment{}).Where("account_id = ANY(?::uuid[]) AND source='' AND article_id IS NOT NULL AND NOT reader_reply", pq.Array(ids)).UpdateColumn("local_only", true).Error
 	})
 }

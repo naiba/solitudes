@@ -744,7 +744,7 @@ func TestPostgresQuoteAudience(t *testing.T) {
 		t.Fatal(err)
 	}
 	read("bob", 404)
-	// An upgrade must never publish a pre-existing draft without consent.
+	// A pending or rejected quote draft must remain private.
 	for _, rejected := range []bool{false, true} {
 		draft := model.FederatedStatus{ID: uuid.NewString(), AccountID: s.author.ID, Body: "withheld", Audience: model.AudienceUnlisted, OutgoingQuote: model.OutgoingQuote{Quote: post.ObjectID, QuoteAuthor: bob.ID, Rejected: rejected}}
 		if err := s.db.Create(&draft).Error; err != nil {

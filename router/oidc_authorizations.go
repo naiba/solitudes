@@ -151,19 +151,13 @@ func revokeApplicationGrant(writer http.ResponseWriter, httpRequest *http.Reques
 			}
 			return err
 		}
-		// Include expired/consumed requests in this ownership check: a stale
-		// page or an in-flight code exchange must still be safely revocable.
-		var ownsCredentials bool
-		if err := tx.Raw(`SELECT EXISTS (
-SELECT 1 FROM o_id_c_consents WHERE client_id = ? AND account_id = ?
-UNION ALL SELECT 1 FROM o_id_c_access_tokens WHERE client_id = ? AND account_id = ?
-UNION ALL SELECT 1 FROM o_id_c_refresh_tokens WHERE client_id = ? AND account_id = ?
-UNION ALL SELECT 1 FROM o_id_c_auth_requests WHERE client_id = ? AND account_id = ?
-)`, id, account.ID, id, account.ID, id, account.ID, id, account.ID).Scan(&ownsCredentials).Error; err != nil {
-			return err
-		}
-		if !ownsCredentials {
+		var consent model.OIDCConsent
+		err := tx.Select("client_id").Where("client_id = ? AND account_id = ?", id, account.ID).Take(&consent).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return newHTTPError(http.StatusNotFound)
+		}
+		if err != nil {
+			return err
 		}
 		if err := deleteOIDCCredentials(tx, id, account.ID); err != nil {
 			return err

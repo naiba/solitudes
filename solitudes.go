@@ -395,27 +395,12 @@ func initializeDatabase(db *gorm.DB) error {
 	if err := db.Exec("CREATE EXTENSION IF NOT EXISTS pg_trgm").Error; err != nil {
 		log.Printf("Comment search could not enable pg_trgm: %v", err)
 	}
-	if err := migratePublicationTypes(db); err != nil {
-		return fmt.Errorf("migrate publication types: %w", err)
-	}
-	if err := migrateNoteTitles(db); err != nil {
-		return fmt.Errorf("migrate short post titles: %w", err)
-	}
 	// RemotePost comes before Comment: comments of reply pages refer to it.
 	if err := db.AutoMigrate(&model.Account{}, &model.LoginSession{}, &model.EmailAction{}, &model.ExternalIdentity{}, &model.Passkey{}, &model.PasskeyCeremony{}, &model.OAuthAttempt{}, &model.OIDCClient{}, &model.OIDCConsent{}, &model.OIDCAuthRequest{}, &model.OIDCAccessToken{}, &model.OIDCRefreshToken{}, &model.OIDCSigningKey{}, &model.OIDCCryptoKey{}, &model.Article{}, &model.ArticleLike{}, &model.ArticleAction{}, &model.ContentReport{}, &model.CommentReaction{}, &model.ArticleHistory{}, &model.RedirectRule{}, &model.RemoteObjectRevocation{}, &model.RemotePost{}, &model.SavedRemotePost{}, &model.RemotePostRecipient{}, &model.Comment{}, &model.FeedVisit{}, &model.OperationDay{}, &model.Webmention{}, &model.SentWebmention{}, &model.OutgoingWebmention{}, &model.ActorKey{}, &model.FediverseFollower{}, &model.InstanceEmoji{}, &model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.NoteVote{}, &model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{}, &model.RemoteActor{}, &model.FediverseDelivery{}, &model.DiscardedCreate{}, &model.DeliveredNote{}, &model.FediverseBlock{},
 		&model.FollowedSource{}, &model.FeedSource{}, &model.RemotePostOrigin{}, &model.RemoteReaction{}, &model.OutgoingCharge{}, &model.FormSubmission{}); err != nil {
 		return fmt.Errorf("failed to auto migrate models: %w", err)
 	}
-	if err := model.MigrateArticleReports(db); err != nil {
-		return fmt.Errorf("migrate article reports: %w", err)
-	}
-	if err := model.MigrateSourceGroups(db); err != nil {
-		return fmt.Errorf("migrate subscription groups: %w", err)
-	}
 	if err := model.MigrateDatabasePolicy(db); err != nil {
-		return err
-	}
-	if err := model.InitializeReaderIdentities(db); err != nil {
 		return err
 	}
 	return model.MigrateNotifications(db)

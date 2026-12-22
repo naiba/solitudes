@@ -102,7 +102,6 @@
     {"locale": "en", "key": "reading_updates", "trans": "From your subscriptions"},
     {"locale": "en", "key": "no_reading_updates", "trans": "No updates from your subscriptions yet."},
     {"locale": "en", "key": "email_prefix", "trans": "Email prefix"},
-    {"locale": "en", "key": "identity_id", "trans": "Account ID"},
     {"locale": "en", "key": "quick_note_visibility", "trans": "This post will be public on the blog."},
     {"locale": "en", "key": "emoji.group_create", "trans": "New category"},
     {"locale": "en", "key": "emoji.group_rename", "trans": "Rename category"},

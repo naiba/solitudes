@@ -33,19 +33,17 @@ type Account struct {
 	// Only keys from the private notification list, never message text.
 	SeenNotifications pq.StringArray `gorm:"type:text[]" json:"-"`
 	QuotePolicy       string         `gorm:"not null;default:public" json:"-"`
-	// Column defaults also apply when adding these settings to existing
-	// accounts. Later migrations must preserve each author's opt-outs.
-	PublicFollows    bool           `gorm:"not null;default:true" json:"-"`
-	AllowFeaturing   bool           `gorm:"not null;default:true" json:"-"`
-	FeaturedTags     pq.StringArray `gorm:"type:text[]" json:"-"`
-	FeaturedAccounts pq.StringArray `gorm:"type:text[]" json:"-"`
-	ApproveFollowers bool           `gorm:"not null;default:false" json:"-"`
-	MutedActors      pq.StringArray `gorm:"type:text[]" json:"-"`
-	BlockedActors    pq.StringArray `gorm:"type:text[]" json:"-"`
-	FollowNotes      bool           `gorm:"not null;default:false" json:"-"`
-	FollowedTags     pq.StringArray `gorm:"type:text[]" json:"-"`
-	Aliases          pq.StringArray `gorm:"type:text[]" json:"-"`
-	MovedTo          string         `json:"-"`
+	PublicFollows     bool           `gorm:"not null;default:true" json:"-"`
+	AllowFeaturing    bool           `gorm:"not null;default:true" json:"-"`
+	FeaturedTags      pq.StringArray `gorm:"type:text[]" json:"-"`
+	FeaturedAccounts  pq.StringArray `gorm:"type:text[]" json:"-"`
+	ApproveFollowers  bool           `gorm:"not null;default:false" json:"-"`
+	MutedActors       pq.StringArray `gorm:"type:text[]" json:"-"`
+	BlockedActors     pq.StringArray `gorm:"type:text[]" json:"-"`
+	FollowNotes       bool           `gorm:"not null;default:false" json:"-"`
+	FollowedTags      pq.StringArray `gorm:"type:text[]" json:"-"`
+	Aliases           pq.StringArray `gorm:"type:text[]" json:"-"`
+	MovedTo           string         `json:"-"`
 
 	ID       string `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()" json:"id"`
 	Email    string `gorm:"uniqueIndex;not null" json:"email"`

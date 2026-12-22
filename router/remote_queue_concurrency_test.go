@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -15,9 +16,13 @@ import (
 // took forty minutes, and its later rows, given a new share, went before
 // the ones left from the batch before.
 func TestASlowSiteTakesOnlyItsShareOfAQueuePass(t *testing.T) {
-	previous := queueHostBudget
-	queueHostBudget = 50 * time.Millisecond
-	t.Cleanup(func() { queueHostBudget = previous })
+	synctest.Test(t, checkQueueHostBudget)
+}
+
+func checkQueueHostBudget(t *testing.T) {
+	// Two slow requests consume the exact allowance, independently of
+	// host load. The other site's work must be free to run meanwhile.
+	requestTime := queueHostBudget / 2
 	pass := newQueuePass()
 	var mu sync.Mutex
 	var ran []string
@@ -32,7 +37,7 @@ func TestASlowSiteTakesOnlyItsShareOfAQueuePass(t *testing.T) {
 			ran = append(ran, item)
 			mu.Unlock()
 			if strings.HasPrefix(item, "slow") {
-				time.Sleep(30 * time.Millisecond)
+				time.Sleep(requestTime)
 			}
 		})
 	}
@@ -55,7 +60,7 @@ func TestASlowSiteTakesOnlyItsShareOfAQueuePass(t *testing.T) {
 	if strings.Join(ran, " ") != "slow/1 fast/1 slow/2 fast/2" && strings.Join(ran, " ") != "fast/1 slow/1 slow/2 fast/2" {
 		t.Fatalf("ran %v", ran)
 	}
-	if elapsed := time.Since(started); elapsed > 300*time.Millisecond {
+	if elapsed := time.Since(started); elapsed != queueHostBudget {
 		t.Fatalf("the pass took %v", elapsed)
 	}
 }

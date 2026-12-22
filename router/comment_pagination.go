@@ -96,9 +96,6 @@ func articleComments(writer http.ResponseWriter, req *http.Request, article *mod
 		if err != nil {
 			return nil, pageNavigation{}, newHTTPError(http.StatusBadRequest)
 		}
-		if _, err := listPage(queryValue(req, "replies_page")); err != nil {
-			return nil, pageNavigation{}, err
-		}
 		canonical := id.String()
 		focus = &canonical
 	}
@@ -110,12 +107,11 @@ func articleComments(writer http.ResponseWriter, req *http.Request, article *mod
 	if err := loadCommentMentionProfiles(db, article.Comments); err != nil {
 		return nil, pageNavigation{}, err
 	}
-	// A legacy thread identifies a location, not a filter. Carrying it into
+	// The thread parameter locates a comment. Carrying it into
 	// navigation would force every subsequent jump back to the same page.
 	navigation := req.Clone(req.Context())
 	values := navigation.URL.Query()
 	values.Del("thread")
-	values.Del("replies_page")
 	navigation.URL.RawQuery = values.Encode()
 	return pg, paginatorNavigation(writer, navigation, "comment_page", pg, "comments"), nil
 }

@@ -51,12 +51,8 @@ func commentText(content string, markdown bool) string {
 }
 
 // Count emoji as one character and mentions by their displayed length.
-// Note lists leave the length to CSS (limit 0). Older themes omit profiles.
-func commentExcerpt(content string, markdown bool, source, tags string, limit int, mentions ...map[string]model.CommentMention) template.HTML {
-	var profiles map[string]model.CommentMention
-	if len(mentions) > 0 {
-		profiles = mentions[0]
-	}
+// Note lists leave the length to CSS (limit 0).
+func commentExcerpt(content string, markdown bool, source, tags string, limit int, profiles map[string]model.CommentMention) template.HTML {
 	var lookup func(string) string
 	if source == "" {
 		lookup = localEmojiURL()

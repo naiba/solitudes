@@ -567,7 +567,7 @@ test('pagination contract public archives, search, tags, profiles and replies', 
   await expect(page).toHaveURL(/\?comment_page=[13]#comments$/);
   expect(await ids()).toEqual(pages[located===0 ? 2 : 0]);
   await signIn(page, readerEmail!, readerPassword!);
-  await page.goto('/paging-000?thread='+process.env.E2E_PAGING_THREAD+'&replies_page=2');
+  await page.goto('/paging-000?thread='+process.env.E2E_PAGING_THREAD);
   expect(await ids()).toEqual(pages[located]);
   await page.getByTestId('comment-content').fill('New comment remains reachable after pagination '+siteTheme);
   let payload!: {id:string};
@@ -4652,6 +4652,7 @@ test('front account can unlink an OAuth identity and start a PKCE-protected acco
   await signIn(page, readerEmail!, readerPassword!, /\/account(?:\?|$)/);
   await page.goto('/account/security');
   await expect(page.getByTestId('identity-hint')).toHaveText('b•••r');
+  await expect(page.locator('.connected-identities')).not.toContainText(/739105|7•••5|browser-reader/);
   await expect(page.getByTestId('account-oauth-unlink')).toBeVisible();
   await expect(page.getByTestId('account-link-github')).toHaveCount(0);
   await page.getByTestId('account-oauth-unlink').click();
@@ -5049,6 +5050,11 @@ test('OAuth reader can set a first password and retain the connected provider', 
   await expect(page.getByTestId('account-summary')).toContainText(email!);
   await expect(page.getByTestId('account-current-password')).toHaveCount(0);
   await expect(page.getByTestId('account-password-submit')).toHaveText('Set password');
+  // This verified provider returned an email and a subject, without a login.
+  await expect(page.locator('.connected-identities')).toContainText('GitHub');
+  await expect(page.locator('.connected-identities')).not.toContainText('browser-oauth-');
+  await expect(page.getByTestId('identity-hint')).toHaveCount(0);
+  await expect(page.getByTestId('account-oauth-unlink')).toBeVisible();
   await page.getByTestId('account-new-password').fill('oauth-reader-password');
   await page.getByTestId('account-password-submit').click();
   await expect(page).toHaveURL(/\/account\/security\?password_changed=1/);

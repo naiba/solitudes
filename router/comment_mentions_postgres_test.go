@@ -80,7 +80,7 @@ func TestPostgresLocalCommentMentions(t *testing.T) {
 	if err := loadCommentMentionProfiles(s.db, []*model.Comment{&cm}); err != nil {
 		t.Fatal(err)
 	}
-	if html := string(displayedArticleComment(cm)); strings.Count(html, `href="/@renamed"`) != 2 || !strings.Contains(html, "<code>@member</code>") || strings.Contains(html, `href="/@hidden"`) {
+	if html := string(displayedArticleComment(cm, "")); strings.Count(html, `href="/@renamed"`) != 2 || !strings.Contains(html, "<code>@member</code>") || strings.Contains(html, `href="/@hidden"`) {
 		t.Fatalf("lost pinned or literal identity: %s", html)
 	}
 	if err := s.db.Model(&parent).UpdateColumn("is_spam", true).Error; err != nil {
@@ -133,7 +133,7 @@ func TestPostgresFederatedCommentMentions(t *testing.T) {
 	if err := loadCommentMentionProfiles(s.db, []*model.Comment{&cm}); err != nil {
 		t.Fatal(err)
 	}
-	if html := string(displayedArticleComment(cm)); strings.Count(html, `href="/r/go?url=`) != 2 || strings.Contains(html, `href="`+actor) {
+	if html := string(displayedArticleComment(cm, "")); strings.Count(html, `href="/r/go?url=`) != 2 || strings.Contains(html, `href="`+actor) {
 		t.Fatal(html)
 	}
 	status, body, _ := s.get(t, "/ap/comments/"+cm.ID, activitypub.ContentType)

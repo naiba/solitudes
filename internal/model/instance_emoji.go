@@ -60,35 +60,6 @@ func (lib *EmojiLibrary) Initialize(db *gorm.DB) error {
 		}
 	}
 	return lib.Update(db, func(tx *gorm.DB) error {
-		// Before built-in flags existed a deleted shortcode could be reused
-		// for other artwork. Only the original bytes identify a live default.
-		var legacy bool
-		if err := tx.Raw("SELECT EXISTS (SELECT FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='instance_emojis' AND column_name='category')").Scan(&legacy).Error; err != nil {
-			return err
-		}
-		if legacy {
-			if err := tx.Exec(`INSERT INTO emoji_categories(name,position)
-				SELECT category,row_number() OVER (ORDER BY category) FROM instance_emojis
-				WHERE category<>'' AND image IS NOT NULL GROUP BY category`).Error; err != nil {
-				return err
-			}
-			if err := tx.Exec("UPDATE instance_emojis e SET category_id=c.id FROM emoji_categories c WHERE e.category=c.name").Error; err != nil {
-				return err
-			}
-			for _, e := range defaults {
-				// Restore old deletions disabled, with a fresh image URL. Never
-				// expose artwork under the ID of a deleted replacement.
-				if err := tx.Exec(`UPDATE instance_emojis SET built_in=true,
-					id=CASE WHEN image IS NULL THEN ?::uuid ELSE id END,
-					disabled=disabled OR image IS NULL, image=?,media_type='image/png'
-					WHERE code=? AND (image IS NULL OR image=?)`, e.ID, e.Image, e.Code, e.Image).Error; err != nil {
-					return err
-				}
-			}
-			if err := tx.Exec("ALTER TABLE instance_emojis DROP COLUMN category").Error; err != nil {
-				return err
-			}
-		}
 		// Only a genuinely new pack needs a category. Empty, moved or renamed
 		// packs must keep the administrator's choices on subsequent starts.
 		var codes []string

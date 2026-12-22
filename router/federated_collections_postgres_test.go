@@ -350,13 +350,6 @@ func TestPostgresActorCollectionDefaults(t *testing.T) {
 	if !s.author.PublicFollows || !s.author.AllowFeaturing || s.author.ApproveFollowers {
 		t.Error("new authors should share accepted relationships and allow recommendations with automatic follow approval")
 	}
-	// Upgrade an existing account from the schema before collection settings.
-	if err := s.db.Exec("ALTER TABLE accounts DROP COLUMN public_follows, DROP COLUMN allow_featuring").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.AutoMigrate(&model.Account{}); err != nil {
-		t.Fatal(err)
-	}
 	check(true, true)
 	save(url.Values{})
 	if err := s.db.AutoMigrate(&model.Account{}); err != nil {

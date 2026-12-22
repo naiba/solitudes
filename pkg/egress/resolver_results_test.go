@@ -91,3 +91,15 @@ func TestMixedPublicDialOutcomes(t *testing.T) {
 		}
 	}
 }
+
+func TestTLSMismatchDoesNotRestartDNSOrMixedDialFailures(t *testing.T) {
+	for _, err := range []error{
+		&lookupFailure{http.ErrSchemeMismatch},
+		errors.Join(http.ErrSchemeMismatch, ErrUnsafeAddress),
+		errors.Join(http.ErrSchemeMismatch, errors.New("refused by policy")),
+	} {
+		if brokenConnection(err) {
+			t.Errorf("unexpected tunnel retry for %v", err)
+		}
+	}
+}

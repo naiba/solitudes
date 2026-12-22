@@ -24,8 +24,8 @@
     <section class="account-card"><h2>{{.Tr.T "connected_accounts"}}</h2>
       <ul class="connected-identities">{{range .Data.identities}}<li>
         <span><strong>{{if eq .Provider "github"}}GitHub{{else if eq .Provider "google"}}Google{{else}}OIDC{{end}}</strong>
-          <span class="identity-label">{{if .SubjectHint}}{{$.Tr.T "identity_id"}}{{else if eq .Provider "github"}}{{$.Tr.T "username"}}{{else}}{{$.Tr.T "email_prefix"}}{{end}}</span>
-          <bdi data-testid="identity-hint">{{.Hint}}</bdi>
+          {{if .Hint}}<span class="identity-label">{{if eq .Provider "github"}}{{$.Tr.T "username"}}{{else}}{{$.Tr.T "email_prefix"}}{{end}}</span>
+          <bdi data-testid="identity-hint">{{.Hint}}</bdi>{{end}}
         </span>
         {{if .Enabled}}{{$.Tr.T "connected"}}{{else}}{{$.Tr.T "provider_unavailable"}}{{end}} <form method="post" action="/account/identities/{{.Provider}}/unlink"><button type="submit" data-testid="account-oauth-unlink">{{$.Tr.T "disconnect"}}</button></form></li>{{end}}</ul>
       {{if and .Conf.Auth.GitHub.ClientID .Conf.Auth.GitHub.ClientSecret (not .Data.linked_github)}}<form method="post" action="/auth/github/link"><button type="submit" data-testid="account-link-github">{{.Tr.T "link_github"}}</button></form>{{end}}

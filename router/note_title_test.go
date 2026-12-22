@@ -5,7 +5,7 @@ import "testing"
 func TestNoteTitleReadsATimestampAsADate(t *testing.T) {
 	for name, tc := range map[string]struct{ title, layout, want string }{
 		"a timestamp to the second":         {"20000229123456", "2006年01月02日", "2000年02月29日 12:34"},
-		"a timestamp to the minute":         {"200101010000", "Jan 02, 2006", "Jan 01, 2001 00:00"},
+		"a number without seconds":          {"200101010000", "Jan 02, 2006", "200101010000"},
 		"a format that carries the time":    {"20000229123456", "2006年01月02日 15:04", "2000年02月29日 12:34"},
 		"a title in words":                  {"Garden diary", "2006年01月02日", "Garden diary"},
 		"a title that opens with a year":    {"2000 年观察记录", "2006年01月02日", "2000 年观察记录"},

@@ -68,10 +68,6 @@ func TestPostgresSubscriptionGroupOwner(t *testing.T) {
 		"INSERT INTO accounts(email,nickname) VALUES ('reader@example.test','Reader'),('owner@example.test','Owner')",
 		"INSERT INTO source_groups(account_id,name,position) SELECT id,'News',1 FROM accounts",
 		"INSERT INTO followed_sources(account_id,group_id,kind,target) SELECT account_id,id,'feed','https://news.test/feed' FROM source_groups",
-		// Recreate the single-column constraint used before groups were
-		// checked against the subscription owner.
-		"ALTER TABLE followed_sources DROP CONSTRAINT fk_followed_sources_owner_group, ADD CONSTRAINT fk_followed_sources_group FOREIGN KEY (group_id) REFERENCES source_groups(id) ON DELETE SET NULL",
-		"DROP INDEX idx_source_group_owner",
 	} {
 		if err := db.Exec(sql).Error; err != nil {
 			t.Fatal(err)
@@ -80,13 +76,9 @@ func TestPostgresSubscriptionGroupOwner(t *testing.T) {
 	if err := initializeDatabase(db); err != nil {
 		t.Fatal(err)
 	}
-	var oldKey bool
-	if err := db.Raw(`SELECT EXISTS(SELECT FROM pg_constraint WHERE conrelid='followed_sources'::regclass AND conname='fk_followed_sources_group')`).Scan(&oldKey).Error; err != nil || oldKey {
-		t.Fatalf("single-column foreign key after migration: %v, %v", oldKey, err)
-	}
 	var grouped int64
 	if err := db.Raw("SELECT count(*) FROM followed_sources f JOIN source_groups g ON f.group_id=g.id AND f.account_id=g.account_id").Scan(&grouped).Error; err != nil || grouped != 2 {
-		t.Fatalf("lost a subscription group during migration: %d, %v", grouped, err)
+		t.Fatalf("lost a subscription group on restart: %d, %v", grouped, err)
 	}
 	expectConstraintViolation(t, db, "23503", `UPDATE followed_sources f SET group_id=(SELECT id FROM source_groups WHERE account_id<>f.account_id)`)
 	expectConstraintViolation(t, db, "23503", `INSERT INTO followed_sources(account_id,group_id,kind,target)

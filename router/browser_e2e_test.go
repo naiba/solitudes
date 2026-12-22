@@ -337,7 +337,7 @@ func TestBrowserThemeMatrix(t *testing.T) {
 				if err := db.Where("account_id = ? AND provider = ?", reader.ID, "github").Delete(&model.ExternalIdentity{}).Error; err != nil {
 					t.Fatal(err)
 				}
-				if err := db.Create(&model.ExternalIdentity{ID: id, AccountID: reader.ID, Provider: "github", Subject: "browser-reader"}).Error; err != nil {
+				if err := db.Create(&model.ExternalIdentity{ID: id, AccountID: reader.ID, Provider: "github", Subject: "739105", LoginHint: maskedLogin("browser-reader")}).Error; err != nil {
 					t.Fatal(err)
 				}
 				if err := db.Model(&reader).Updates(map[string]interface{}{

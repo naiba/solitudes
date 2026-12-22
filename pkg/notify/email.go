@@ -200,23 +200,28 @@ func deliverMail(host string, port int, user, password string, implicitTLS bool,
 	defer cancel()
 	conn, err := DialSMTP(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
-		return fmt.Errorf("connect to mail server: %w", err)
+		return &smtpFailure{"connect", err}
 	}
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Minute))
 	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 	if implicitTLS {
-		conn = tls.Client(conn, tlsConfig)
+		secure := tls.Client(conn, tlsConfig)
+		if err := secure.HandshakeContext(ctx); err != nil {
+			conn.Close()
+			return &smtpFailure{"tls", err}
+		}
+		conn = secure
 	}
 	client, err := smtp.NewClient(conn, host)
 	if err != nil {
 		conn.Close()
-		return err
+		return &smtpFailure{"greeting", err}
 	}
 	defer client.Close()
 	if !implicitTLS {
 		if ok, _ := client.Extension("STARTTLS"); ok {
 			if err := client.StartTLS(tlsConfig); err != nil {
-				return err
+				return &smtpFailure{"starttls", err}
 			}
 		}
 	}
@@ -227,27 +232,27 @@ func deliverMail(host string, port int, user, password string, implicitTLS bool,
 				auth = &loginAuth{user: user, password: password}
 			}
 			if err := client.Auth(auth); err != nil {
-				return err
+				return &smtpFailure{"auth", err}
 			}
 		}
 	}
 	if err := client.Mail(from); err != nil {
-		return err
+		return &smtpFailure{"sender", err}
 	}
 	for _, recipient := range to {
 		if err := client.Rcpt(recipient); err != nil {
-			return err
+			return &smtpFailure{"recipient", err}
 		}
 	}
 	writer, err := client.Data()
 	if err != nil {
-		return err
+		return &smtpFailure{"data", err}
 	}
 	if _, err := message.WriteTo(writer); err != nil {
-		return err
+		return &smtpFailure{"body", err}
 	}
 	if err := writer.Close(); err != nil {
-		return err
+		return &smtpFailure{"ack", err}
 	}
 	// DATA has already been accepted. Retrying after a failed QUIT would
 	// send the same notification or verification link a second time.

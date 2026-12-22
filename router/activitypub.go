@@ -1205,7 +1205,7 @@ func generationText(generation int) string {
 	return "g" + strconv.Itoa(generation)
 }
 
-// Article anchors, legacy thread links and reply pages all name a specific
+// Article anchors, notification links and reply pages all name a specific
 // comment. A malformed or conflicting address must never target the article.
 func publishedCommentAt(u *url.URL) (*model.Article, *model.Comment, error) {
 	root, conversation := strings.CutPrefix(u.EscapedPath(), "/replies/")
