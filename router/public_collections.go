@@ -40,17 +40,14 @@ func publicReplies(w http.ResponseWriter, r *http.Request) error {
 	var root string
 	status := 200
 	db := solitudes.System.DB.WithContext(r.Context())
-	q := publicReplyRows(db)
+	var q *gorm.DB
 	if strings.HasPrefix(r.URL.Path, "/ap/articles/") {
 		article, err = publicFederatedArticle(id)
 		if err == nil {
 			status = generationStatus(generation, article)
 			root = articleObjectIDOf(article)
 		}
-		q = q.Where("comments.article_id=?", id)
-		if kind != "context" {
-			q = q.Where("comments.reply_to IS NULL")
-		}
+		q = publicArticleReplyRows(db, id, kind == "context")
 	} else {
 		parent, article, err = federatedComment(id, false)
 		if err == nil {
@@ -60,7 +57,7 @@ func publicReplies(w http.ResponseWriter, r *http.Request) error {
 			status = generationStatus(generation, article, parent)
 			root = publishedCommentID(parent, article)
 		}
-		q = q.Where("comments.reply_to=?", id)
+		q = publicReplyRows(db).Where("comments.reply_to=?", id)
 	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return writeStatus(w, 404)
@@ -143,10 +140,34 @@ func publicReplies(w http.ResponseWriter, r *http.Request) error {
 	return writeActivityJSON(w, 200, withContext(result))
 }
 
+// Match commentPublisher for a public comment and its immediate parent.
+const localCommentPublisher = `NOT comments.local_only AND EXISTS (
+ SELECT 1 FROM accounts a WHERE a.id=comments.account_id AND a.disabled_at IS NULL AND coalesce(a.username,'')<>''
+ AND (a.role IN ('admin','editor') OR (comments.reader_reply AND a.role='user' AND a.reader_identity AND a.email_verified_at IS NOT NULL))
+ AND (NOT comments.reader_reply OR (comments.article_id IS NOT NULL AND comments.remote_post_id IS NULL AND a.federation_paused_at IS NULL))
+)`
+
+const publicReplyIdentity = `comments.direct_to='' AND (
+ (comments.source='activitypub' AND comments.remote_id IS NOT NULL AND comments.remote_id<>'')
+ OR (comments.source='' AND ` + localCommentPublisher + `))`
+
 func publicReplyRows(db *gorm.DB) *gorm.DB {
-	return publicCommentRows(db).Where("comments.direct_to=''").Where(`(comments.source='activitypub' AND comments.remote_id IS NOT NULL AND comments.remote_id<>'') OR
- (comments.source='' AND NOT comments.local_only AND comments.direct_to='' AND EXISTS(SELECT 1 FROM accounts a
- WHERE a.id=comments.account_id AND a.disabled_at IS NULL AND coalesce(a.username,'')<>''
- AND (a.role IN ('admin','editor') OR (comments.reader_reply AND comments.article_id IS NOT NULL AND a.role='user'
- AND a.reader_identity AND a.email_verified_at IS NOT NULL AND a.federation_paused_at IS NULL))))`)
+	return publicCommentRows(db).Where(publicReplyIdentity)
+}
+
+func publicArticleReplyRows(db *gorm.DB, articleID string, includeDescendants bool) *gorm.DB {
+	// Establish visibility before resolving the published target. A hidden
+	// ancestor hides the branch even if it has no federated identity.
+	q := db.Model(&model.Comment{}).Where("comments.article_id=?", articleID).
+		Where(`comments.id IN (WITH RECURSIVE discussion_articles AS (SELECT id FROM articles WHERE id=?),
+ `+model.VisibleArticleCommentsCTE+` SELECT id FROM visible_comments)`, articleID).
+		Where(publicReplyIdentity)
+	if includeDescendants {
+		return q
+	}
+	// commentObject falls back to the article when the parent has neither
+	// a remote ID nor a local publisher. Never retarget a remote server's Note.
+	return q.Where(`comments.reply_to IS NULL OR (comments.source='' AND comments.reply_to IN (
+ SELECT comments.id FROM comments WHERE comments.article_id=? AND comments.remote_id IS NULL
+ AND NOT (`+localCommentPublisher+`)))`, articleID)
 }

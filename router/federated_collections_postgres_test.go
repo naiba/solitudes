@@ -133,6 +133,132 @@ func TestPostgresCommentCollections(t *testing.T) {
 	}
 }
 
+func TestPostgresArticleRepliesFollowPublishedTarget(t *testing.T) {
+	s, read := collectionSite(t)
+	s.pages.Post("/api/comment", commentHandler)
+	s.app.Get("/api/v1/statuses/:id", publicStatus)
+	root := articleObjectIDOf(&s.post)
+	checkReplies := func(id, target string, want ...string) {
+		t.Helper()
+		replies := read(target + "/replies")
+		if replies["totalItems"] != float64(len(want)) || !slices.Equal(activitypub.IDs(replies["orderedItems"]), want) {
+			t.Errorf("replies to %s: %v, want %v", target, replies, want)
+		}
+		code, body, _ := s.get(t, "/api/v1/statuses/"+id, "application/json")
+		var status activitypub.Object
+		if code != 200 || json.Unmarshal(body, &status) != nil || status.String("uri") != target || status["replies_count"] != float64(len(want)) {
+			t.Errorf("status for %s: %d %s, want %d replies", target, code, body, len(want))
+		}
+	}
+	create := func(c model.Comment) model.Comment {
+		t.Helper()
+		c.ArticleID, c.Version, c.Content = &s.post.ID, 1, "Public discussion"
+		if err := s.db.Create(&c).Error; err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	checkReplies(s.post.ID, root)
+	guest := create(model.Comment{Nickname: "Guest"})
+	answer := submitMentionComment(t, s, s.pages, &guest.ID, "Reply to a guest")
+	followUp := submitMentionComment(t, s, s.pages, &answer.ID, "Reply to a public Note")
+	answerURI, followUpURI := publishedCommentID(&answer, &s.post), publishedCommentID(&followUp, &s.post)
+	if derefOrEmpty(answer.ReplyTo) != guest.ID || read(answerURI).String("inReplyTo") != root || read(followUpURI).String("inReplyTo") != answerURI {
+		t.Fatal("local and published reply targets were not preserved")
+	}
+	checkReplies(s.post.ID, root, answerURI)
+	checkReplies(answer.ID, answerURI, followUpURI)
+	if ctx := read(root + "/context"); ctx["totalItems"] != float64(3) || !slices.Equal(activitypub.IDs(ctx.Embedded("first")["items"]), []string{root, followUpURI, answerURI}) {
+		t.Fatalf("unexpected context: %v", ctx)
+	}
+	if err := s.db.Model(&guest).Update("is_spam", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	checkReplies(s.post.ID, root)
+
+	// A remote Note retains its original target even when the parent loses
+	// its actor. Only a locally published Note can fall back to the article.
+	if err := s.db.Model(&s.reader).Updates(map[string]any{"role": model.RoleUser, "reader_identity": true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	parent := create(model.Comment{AccountID: &s.reader.ID, ReaderReply: true})
+	parentURI := publishedCommentID(&parent, &s.post)
+	local := create(model.Comment{AccountID: &s.author.ID, ReplyTo: &parent.ID})
+	localURI := publishedCommentID(&local, &s.post)
+	remoteID := "https://social.example/notes/answer"
+	remote := create(model.Comment{Source: "activitypub", RemoteID: &remoteID, RemoteAuthorURL: "https://social.example/users/writer", ReplyTo: &parent.ID})
+	toRemote := create(model.Comment{AccountID: &s.author.ID, ReplyTo: &remote.ID})
+	if read(localURI).String("inReplyTo") != parentURI || read(publishedCommentID(&toRemote, &s.post)).String("inReplyTo") != remoteID {
+		t.Fatal("published parent lost its reply")
+	}
+	checkReplies(s.post.ID, root, parentURI)
+	if err := s.db.Model(&s.reader).Update("disabled_at", time.Now()).Error; err != nil {
+		t.Fatal(err)
+	}
+	if read(localURI).String("inReplyTo") != root {
+		t.Fatal("reply to a disabled account did not fall back to the article")
+	}
+	checkReplies(s.post.ID, root, localURI)
+	if ctx := read(root + "/context"); ctx["totalItems"] != float64(4) || !slices.Contains(activitypub.IDs(ctx.Embedded("first")["items"]), remoteID) {
+		t.Fatalf("lost remote descendant: %v", ctx)
+	}
+}
+
+func TestPostgresArticleRepliesRequireVisibleAncestors(t *testing.T) {
+	s, read := collectionSite(t)
+	other := createWebmentionArticle(t, s.db, "other-discussion", model.VisibilityPublic, false)
+	for _, ancestor := range []model.Comment{{ArticleID: &other.ID}, {ArticleID: &s.post.ID, Private: true}, {ArticleID: &s.post.ID, PrivateTo: "https://social.example/users/reader"}} {
+		parent := model.Comment{ArticleID: &s.post.ID, ReplyTo: &ancestor.ID, LocalOnly: true}
+		reply := model.Comment{ArticleID: &s.post.ID, AccountID: &s.author.ID, ReplyTo: &parent.ID}
+		for _, row := range []*model.Comment{&ancestor, &parent, &reply} {
+			if err := s.db.Create(row).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	root := articleObjectIDOf(&s.post)
+	if got := read(root + "/replies"); got["totalItems"] != float64(0) || len(activitypub.IDs(got["orderedItems"])) != 0 {
+		t.Fatalf("inaccessible replies exposed: %v", got)
+	}
+	if ctx := read(root + "/context"); ctx["totalItems"] != float64(1) || !slices.Equal(activitypub.IDs(ctx.Embedded("first")["items"]), []string{root}) {
+		t.Fatalf("inaccessible discussion exposed: %v", ctx)
+	}
+}
+
+func TestPostgresArticleRepliesPagePastLocalOnlyParent(t *testing.T) {
+	s, read := collectionSite(t)
+	root := articleObjectIDOf(&s.post)
+	parent := model.Comment{ArticleID: &s.post.ID, AccountID: &s.reader.ID, LocalOnly: true, Content: "Only here"}
+	if err := s.db.Create(&parent).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	var want []string
+	for range outboxPageSize + 1 {
+		reply := model.Comment{ArticleID: &s.post.ID, AccountID: &s.author.ID, ReplyTo: &parent.ID, Content: "Reply", CreatedAt: now}
+		if err := s.db.Create(&reply).Error; err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, publishedCommentID(&reply, &s.post))
+	}
+	slices.Sort(want)
+	slices.Reverse(want)
+	page := read(root + "/replies")
+	if page["totalItems"] != float64(len(want)) || !slices.Equal(activitypub.IDs(page["orderedItems"]), want[:outboxPageSize]) || page.String("next") == "" {
+		t.Fatalf("wrong first page: %v", page)
+	}
+	next := read(page.String("next"))
+	if next.String("partOf") != root+"/replies" || !slices.Equal(activitypub.IDs(next["orderedItems"]), want[outboxPageSize:]) || next["next"] != nil {
+		t.Fatalf("wrong final page: %v", next)
+	}
+	if err := s.db.Model(&parent).Update("held_while_closed", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := read(page.String("next")); len(activitypub.IDs(got["orderedItems"])) != 0 || read(root + "/replies")["totalItems"] != float64(0) {
+		t.Fatalf("moderated branch exposed through a stale cursor: %v", got)
+	}
+}
+
 func TestPostgresMixedOutbox(t *testing.T) {
 	s, read := collectionSite(t)
 	root := actorID(s.reader.ID) + "/outbox"

@@ -134,14 +134,14 @@ func publicStatus(w http.ResponseWriter, r *http.Request) error {
 	}
 	if list == "" {
 		obj := map[string]any{"id": articleObjectIDOf(&a)}
-		replies := publicReplyRows(db)
+		var replies *gorm.DB
 		if c == nil {
 			err = addInteractionTotals(db, map[string]map[string]any{id: obj})
-			replies = replies.Where("comments.article_id=? AND reply_to IS NULL", id)
+			replies = publicArticleReplyRows(db, id, false)
 		} else {
 			obj["id"] = publishedCommentID(c, parent)
 			err = addCommentCollections(db, c, parent, obj)
-			replies = replies.Where("comments.reply_to=?", id)
+			replies = publicReplyRows(db).Where("comments.reply_to=?", id)
 		}
 		var count int64
 		if err != nil || obj["likes"] == nil || replies.Count(&count).Error != nil {

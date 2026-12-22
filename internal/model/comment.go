@@ -147,17 +147,20 @@ const DistinctBlogReply = `NOT EXISTS (
  AND split_part(ap.remote_id,'/',3)=split_part(ap.remote_url,'/',3)))
 )`
 
-// ArticleDiscussionCTE follows a WITH RECURSIVE discussion_articles(id, visibility)
-// selecting one article or the whole site. Walking down from visible roots
-// also excludes orphaned, cyclic and cross-article replies. This is the HTML
-// discussion, not an ActivityPub replies collection.
-const ArticleDiscussionCTE = `visible_comments AS (
+// VisibleArticleCommentsCTE follows a WITH RECURSIVE discussion_articles(id).
+// Walking down from visible roots excludes orphaned, cyclic and cross-article
+// replies even when a local parent has no public ActivityPub object.
+const VisibleArticleCommentsCTE = `visible_comments AS (
  SELECT c.article_id, c.id, c.created_at, c.account_id FROM comments c JOIN discussion_articles a ON a.id=c.article_id
  WHERE c.reply_to IS NULL AND ` + visibleArticleComment + `
  UNION ALL
  SELECT c.article_id, c.id, c.created_at, c.account_id FROM comments c JOIN visible_comments p ON p.id=c.reply_to AND p.article_id=c.article_id
  WHERE ` + visibleArticleComment + `
-), discussion AS (
+)`
+
+// ArticleDiscussionCTE adds verified blog replies to the HTML discussion.
+// The caller's discussion_articles must also select visibility.
+const ArticleDiscussionCTE = VisibleArticleCommentsCTE + `, discussion AS (
  SELECT article_id, id, created_at AS published, false AS webmention FROM visible_comments
  UNION ALL
  SELECT webmentions.article_id, webmentions.id, coalesce(webmentions.published_at,webmentions.created_at), true
