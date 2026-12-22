@@ -259,7 +259,7 @@ func commentSubscriptionItem(c *model.Comment) *feeds.Item {
 	} else {
 		path = replyPagePath(c)
 	}
-	return &feeds.Item{Id: "urn:uuid:" + c.ID, IsPermaLink: "false", Link: &feeds.Link{Href: publicBaseURL() + path}, Title: truncateRunes(commentText(c.Content, c.Markdown), 100),
+	return &feeds.Item{Id: "urn:uuid:" + c.ID, IsPermaLink: "false", Link: &feeds.Link{Href: publicBaseURL() + path}, Title: truncateRunes(commentSummaryText(c.Content, c.Markdown, c.MentionProfiles), 100),
 		Content: fediverseCommentContent(c), Author: &feeds.Author{Name: c.PublicName()}, Created: c.CreatedAt, Updated: c.CreatedAt}
 }
 
@@ -270,6 +270,9 @@ func (f subscription) generate() (interface{}, error) {
 		return nil, err
 	}
 	feed.Items = publicFeedItems(articles)
+	if err := loadCommentListMentions(solitudes.System.DB, comments); err != nil {
+		return nil, err
+	}
 	authors := map[string]string{}
 	for _, a := range articles {
 		if a.Author.ID != "" {

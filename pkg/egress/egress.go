@@ -172,11 +172,11 @@ func Client(timeout time.Duration, public bool) *http.Client {
 // Checking only at dial time lets keep-alive and multiplexed HTTP/2
 // requests outlive a proxy change. Never reuse a pool across settings.
 type proxyTransport struct {
-	mu     sync.Mutex
-	public bool
-	login  bool
-	active *settings
-	pool   *http.Transport
+	mu              sync.Mutex
+	public          bool
+	retryBeforeSend bool
+	active          *settings
+	pool            *http.Transport
 }
 
 func (p *proxyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -197,7 +197,7 @@ func (p *proxyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if pool == nil {
 		return nil, ErrNoProxy
 	}
-	return (tunnelRequests{pool: pool, owner: next, login: p.login}).RoundTrip(r)
+	return (tunnelRequests{pool: pool, owner: next, retryBeforeSend: p.retryBeforeSend}).RoundTrip(r)
 }
 func (p *proxyTransport) CloseIdleConnections() {
 	p.mu.Lock()

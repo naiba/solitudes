@@ -91,6 +91,7 @@ type readerEvent struct {
 	GeneratedNoteTitle bool
 	CommentID          string
 	Excerpt            string
+	MentionTargets     map[string]string `gorm:"serializer:json;type:jsonb" json:"-"`
 	ObjectType         string
 	TemplateID         byte
 	Tags               pq.StringArray `gorm:"type:text[]"`
@@ -106,14 +107,14 @@ func readerEvents(limit int) ([]readerEvent, error) {
 		SELECT * FROM (
 			(SELECT a.id AS account_id, a.username, a.nickname, a.role, articles.id AS event_id,
 			        'article' AS kind, articles.slug AS article_slug, articles.title AS article_title, articles.generated_note_title,
-			        '' AS comment_id, articles.content AS excerpt, articles.object_type, articles.template_id, articles.tags[1:3] AS tags, false AS markdown, articles.created_at AS happened_at
+			        '' AS comment_id, articles.content AS excerpt, articles.object_type, articles.template_id, articles.tags[1:3] AS tags, false AS markdown, articles.created_at AS happened_at, NULL::jsonb AS mention_targets
 			FROM articles JOIN accounts AS a ON a.id = articles.author_id
 			WHERE articles.visibility = 'public' AND `+listedReaderCondition+`
 			ORDER BY articles.created_at DESC, articles.id DESC LIMIT ?)
 			UNION ALL
 			(SELECT a.id, a.username, a.nickname, a.role, comments.id,
 			        'comment', articles.slug, articles.title, articles.generated_note_title,
-			        comments.id::text, comments.content, NULL, NULL, NULL, comments.markdown, comments.created_at
+			        comments.id::text, comments.content, NULL, NULL, NULL, comments.markdown, comments.created_at, comments.mention_targets
 			FROM comments JOIN articles ON articles.id = comments.article_id JOIN accounts AS a ON a.id = comments.account_id
 			WHERE articles.visibility = 'public' AND `+listedReaderCondition+` AND `+publicCommentCondition+`
 			ORDER BY comments.created_at DESC, comments.id DESC LIMIT ?)
@@ -165,6 +166,16 @@ func activeReaders() ([]readerCircleMember, error) {
 // Limit the number of events, not their age, so the latest public data stays visible.
 func recentReaderActivity(limit int) ([]readerCircleActivity, error) {
 	events, err := readerEvents(limit)
+	if err != nil {
+		return nil, err
+	}
+	mentions := newCommentMentionLookup()
+	for _, event := range events {
+		mentions.include(event.MentionTargets)
+	}
+	if err := mentions.load(solitudes.System.DB); err != nil {
+		return nil, err
+	}
 	activity := make([]readerCircleActivity, 0, len(events))
 	for _, event := range events {
 		// The circle is public even for signed-in authors. Excerpt applies
@@ -175,14 +186,14 @@ func recentReaderActivity(limit int) ([]readerCircleActivity, error) {
 			excerpt = template.HTML(template.HTMLEscapeString(content.Excerpt(event.Excerpt, 120)))
 			publicationType = solitudes.PublicationType(event.ObjectType, event.TemplateID)
 		} else {
-			excerpt = commentExcerpt(event.Excerpt, event.Markdown, "", "", 160)
+			excerpt = commentExcerpt(event.Excerpt, event.Markdown, "", "", 160, mentions.profiles(event.MentionTargets))
 		}
 		activity = append(activity, readerCircleActivity{AccountID: event.AccountID, Username: event.Username, Nickname: event.Nickname,
 			Role: event.Role, Kind: event.Kind, ArticleSlug: event.ArticleSlug, ArticleTitle: event.ArticleTitle,
 			GeneratedNoteTitle: event.GeneratedNoteTitle, CommentID: event.CommentID,
 			Excerpt: excerpt, PublicationType: publicationType, Tags: event.Tags, Markdown: event.Markdown, HappenedAt: event.HappenedAt})
 	}
-	return activity, err
+	return activity, nil
 }
 
 // The first page shows active members above the newest ones. In a small circle

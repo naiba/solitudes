@@ -391,7 +391,8 @@ func TestPostgresLocalQuoteOfReaderReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	verifyReader(t, s)
-	c := model.Comment{AccountID: &s.reader.ID, ArticleID: &s.post.ID, ReaderReply: true, Version: 1, Content: "Reader's public reply"}
+	c := model.Comment{AccountID: &s.reader.ID, ArticleID: &s.post.ID, ReaderReply: true, Version: 1,
+		Content: "@ada Reader's public reply", MentionTargets: map[string]string{"@ada": s.author.ID}}
 	if err := s.db.Create(&c).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +418,7 @@ func TestPostgresLocalQuoteOfReaderReply(t *testing.T) {
 			t.Fatalf("unavailable quoting note %v", err)
 		}
 		card, err := localQuotedPost(s.db, *post.OutgoingQuote)
-		if err != nil || (card != nil) != visible || card != nil && card.Text != c.Content {
+		if err != nil || (card != nil) != visible || card != nil && card.Text != "@Ada Reader's public reply" {
 			t.Fatalf("quote visible=%v, card=%+v %v", visible, card, err)
 		}
 		article := s.post

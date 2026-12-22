@@ -97,7 +97,20 @@ func (q *TemplateQueries) Comments(articleID string, limit int) ([]*model.Commen
 		return nil, err
 	}
 	_, err := discussionPage(q.db, &article, 1, limit, nil)
-	return article.Comments, err
+	if err != nil {
+		return nil, err
+	}
+	mentions := newCommentMentionLookup()
+	for _, c := range article.Comments {
+		mentions.include(c.MentionTargets)
+	}
+	if err := mentions.load(q.db); err != nil {
+		return nil, err
+	}
+	for _, c := range article.Comments {
+		c.MentionProfiles = mentions.profiles(c.MentionTargets)
+	}
+	return article.Comments, nil
 }
 
 // Users returns only directory-visible public profile fields, never credentials

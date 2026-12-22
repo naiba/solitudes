@@ -68,10 +68,15 @@ func FailureStage(err error) string {
 	}
 }
 
-// LoginClient may reconnect before the HTTP transport has acquired a
-// connection. After GotConn even a failed exchange may have consumed a code.
+// LoginClient keeps the login provider's pre-send retry policy.
 func LoginClient(timeout time.Duration) *http.Client {
-	return &http.Client{Timeout: timeout, Transport: &proxyTransport{login: true}}
+	return ClientWithConnectRetry(timeout)
+}
+
+// ClientWithConnectRetry can reconnect for a service POST only until
+// GotConn. A lost response may mean a code was consumed or a message sent.
+func ClientWithConnectRetry(timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, Transport: &proxyTransport{retryBeforeSend: true}}
 }
 
 type retryBudgetKey struct{}
@@ -84,16 +89,16 @@ func WithRetryBudget(ctx context.Context) context.Context {
 }
 
 type tunnelRequests struct {
-	pool            *http.Transport
-	owner           *settings
-	resolver, login bool
+	pool                      *http.Transport
+	owner                     *settings
+	resolver, retryBeforeSend bool
 }
 
 func (t tunnelRequests) CloseIdleConnections() { t.pool.CloseIdleConnections() }
 
 func (t tunnelRequests) RoundTrip(req *http.Request) (*http.Response, error) {
 	read := (req.Method == http.MethodGet || req.Method == http.MethodHead) && (req.Body == nil || req.Body == http.NoBody)
-	exchange := t.login && req.Method == http.MethodPost && req.GetBody != nil
+	exchange := t.retryBeforeSend && req.Method == http.MethodPost && req.GetBody != nil
 	limit := 1
 	if read || exchange {
 		limit = 3
@@ -102,18 +107,19 @@ func (t tunnelRequests) RoundTrip(req *http.Request) (*http.Response, error) {
 		r := req
 		pool := t.pool
 		if attempt > 1 {
-			// Reusing an HTTP/2 session would bypass the new tunnel.
-			// A new connection can still use the same proxy exit.
-			// Leave unrelated readers on the healthy pool.
-			pool = t.pool.Clone()
-			pool.DisableKeepAlives = true
 			if exchange {
+				// No connection was acquired. Keep a successful new tunnel
+				// available for the remaining calls to this service.
 				body, err := req.GetBody()
 				if err != nil {
 					return nil, err
 				}
 				r = req.Clone(req.Context())
 				r.Body = body
+			} else {
+				// Retry reads on a fresh tunnel without disrupting other readers.
+				pool = t.pool.Clone()
+				pool.DisableKeepAlives = true
 			}
 			if attempt == 2 {
 				t.owner.metrics.retried.Add(1)
@@ -121,7 +127,7 @@ func (t tunnelRequests) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		budget, _ := req.Context().Value(retryBudgetKey{}).(*atomic.Int32)
 		resp, err, acquired := t.attempt(pool, r, attempt < limit && (budget == nil || budget.Load() < 2))
-		if attempt > 1 {
+		if pool != t.pool {
 			pool.CloseIdleConnections()
 		}
 		if err == nil {
@@ -133,7 +139,11 @@ func (t tunnelRequests) RoundTrip(req *http.Request) (*http.Response, error) {
 		if attempt >= limit || exchange && acquired || req.Context().Err() != nil || deadlineReached(req.Context()) {
 			return nil, err
 		}
-		if current.Load() != t.owner || !brokenConnection(err) || budget != nil && budget.Add(1) > 2 {
+		// Some proxy exits accept CONNECT and then send plain text instead
+		// of a TLS handshake. Never relax certificate checks or downgrade.
+		var record tls.RecordHeaderError
+		badHandshake := exchange && errors.As(err, &record) && record.Conn != nil
+		if current.Load() != t.owner || !(brokenConnection(err) || badHandshake) || budget != nil && budget.Add(1) > 2 {
 			return nil, err
 		}
 	}

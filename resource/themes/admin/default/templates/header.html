@@ -5,7 +5,7 @@
     {{template "admin/css"}}
     <link rel="stylesheet" href="/static/site/shared/content-warning.css">
     {{if .Personal}}
-    <link rel="stylesheet" href="/static/admin/default/account.css?v=connections">
+    <link rel="stylesheet" href="/static/admin/default/account.css?v=excerpt-mentions">
     {{if or (eq .Path "/account/followers") (eq .Path "/following/sources") (eq .Path "/authorize_interaction")}}<script src="/static/admin/default/connection-menu.js" defer></script>{{end}}
     {{if eq .Path "/account/followers"}}<link rel="stylesheet" href="/static/site/shared/profile-connections.css">{{end}}
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">

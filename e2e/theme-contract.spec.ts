@@ -73,6 +73,15 @@ test('public profile lists RSS and ActivityPub and links to personal followers',
     await expect(following.locator('li').filter({hasText: '@lin@social.example'})).toContainText('ActivityPub');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     expect((await followingCount.boundingBox())!.y).toBeCloseTo((await followerCount.boundingBox())!.y, 0);
+    const back = page.locator('.public-profile .profile-back');
+    const name = page.locator('.public-profile-identity .p-name a');
+    await expect(back).toHaveAttribute('href', '/@follower_reader');
+    await expect(back).toBeInViewport({ratio: 1});
+    await expect(name).toHaveAttribute('href', '/@follower_reader');
+    await back.click();
+    await expect(page).toHaveURL('/@follower_reader');
+    await expect(page.locator('#profile-comments')).toBeVisible();
+    await expect(back).toHaveCount(0);
     await followerCount.click();
     await expect(page.locator('.profile-connection-list[data-tab="followers"]').locator('.connection-note')).toContainText('RSS');
     await expect(followerCount).toContainText('1');
@@ -80,7 +89,10 @@ test('public profile lists RSS and ActivityPub and links to personal followers',
     await expect(followers.locator('li')).toHaveCount(1);
     await expect(followers.locator('li')).toContainText('@follower@remote.example');
     await expect(followers.locator('form')).toHaveCount(0);
-    await page.locator('.connection-heading a[href="/@follower_reader"]').click();
+    await expect(back).toBeInViewport({ratio: 1});
+    await expect(back).toHaveAttribute('href', '/@follower_reader');
+    await name.click();
+    await expect(page).toHaveURL('/@follower_reader');
     await expect(page.locator('#profile-articles')).toBeVisible();
   }
   await signIn(page, followerEmail!, readerPassword!);
@@ -149,6 +161,97 @@ test('workspace connections keep the selected group and separate RSS from federa
     await expect(page).toHaveURL('/following/sources?group=all&notice=connection_' + action + 'd');
     await expect(actor.locator('.connection-muted')).toHaveCount(action === 'mute' ? 1 : 0);
   }
+});
+
+test('readers can save and remove public articles, notes and comments from their workspace', async ({page}) => {
+  await signIn(page, readerEmail!, readerPassword!);
+  for (const slug of [articleSlug, 'visual-note-discussion']) {
+    await page.goto('/' + slug);
+    await page.locator('#article-like button[value=save]').click();
+    await expect(page.locator('#article-like button[value=unsave]')).toHaveAttribute('aria-pressed', 'true');
+  }
+  const comment = page.getByTestId('comment-entry').filter({hasText: 'Editor note reply'});
+  const id = await comment.getAttribute('id');
+  expect(id).toMatch(/^comment-.+/);
+  await comment.locator('button[value=save_comment]').click();
+  await expect(comment.locator('button[value=unsave_comment]')).toHaveAttribute('aria-pressed', 'true');
+  await page.goto('/account');
+  const navigation = page.getByTestId('personal-navigation');
+  await expect(navigation.locator('a[href="/following"]')).toHaveCount(0);
+  await navigation.locator('a[href="/following/saved"]').click();
+  await expect(page).toHaveURL('/following/saved');
+  const saved = page.locator('#saved');
+  const article = saved.locator('form').filter({has: page.locator('a[href="/' + articleSlug + '"]')});
+  const note = saved.locator('form').filter({has: page.locator('a[href="/visual-note-discussion"]')});
+  const reply = saved.getByTestId('saved-comment').filter({hasText: 'Editor note reply'});
+  await expect(article).toBeVisible();
+  await expect(note).toBeVisible();
+  await expect(reply.locator('a')).toHaveAttribute('href', '/visual-note-discussion#' + id);
+  await reply.locator('button[value=unsave_comment]').click();
+  await expect(reply).toHaveCount(0);
+  await note.locator('button[value=unsave]').click();
+  await expect(note).toHaveCount(0);
+  await article.locator('button[value=unsave]').click();
+  await expect(article).toHaveCount(0);
+  await expect(saved.locator('.library-empty')).toBeVisible();
+});
+
+test.describe('Telegram administration', () => {
+  test.use({locale: 'zh-CN'});
+
+  test('Telegram setup checks the saved webhook and disables repeat setup', async ({page}) => {
+    await signIn(page, adminEmail!, adminPassword!);
+    const methods: string[] = [];
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === '/admin/settings/telegram') methods.push(request.method());
+    });
+    await page.goto('/admin/settings?telegram=connected#telegram');
+    const setup = page.locator('button[form=telegramSetup]');
+    const link = page.locator('#telegramPreferences');
+    await expect(setup).toBeEnabled();
+    await expect(setup).toHaveText('启用个人绑定');
+    await expect(link).toBeHidden();
+    await setup.click();
+    await expect(setup).toBeDisabled();
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('href', '/account/notifications');
+    await expect(page.locator('#telegramStatus')).toContainText('本站已连接 Telegram');
+    const label = '已启用个人绑定';
+    await expect(setup).toHaveText(label);
+    await page.goto('/admin/settings?telegram=failed#telegram');
+    await expect(link).toBeVisible();
+    await expect(setup).toHaveText(label);
+    await expect(setup).toBeDisabled();
+    for (const field of ['inputSiteDomain', 'inputTGBotToken', 'inputEgressProxy']) {
+      const input = page.locator('#' + field);
+      const original = await input.inputValue();
+      await input.fill('new.example');
+      await expect(setup).toBeDisabled();
+      await expect(setup).toHaveText('请先保存设置');
+      await expect(link).toBeHidden();
+      await input.fill(original);
+      await expect(link).toBeVisible();
+    }
+    expect(methods).toEqual(['GET', 'POST', 'GET']);
+  });
+
+  test('Telegram setup rechecks connectivity without overwriting a webhook', async ({page}) => {
+    await signIn(page, adminEmail!, adminPassword!);
+    const methods: string[] = [];
+    await page.route('**/admin/settings/telegram', route => {
+      methods.push(route.request().method());
+      return route.fulfill({json: {status: methods.length === 1 ? 'network' : 'occupied'}});
+    });
+    await page.goto('/admin/settings#telegram');
+    const setup = page.locator('button[form=telegramSetup]');
+    await expect(setup).toHaveText('重新检查');
+    await expect(page.locator('#telegramStatus')).toContainText('出站代理');
+    await setup.click();
+    await expect(page.locator('#telegramStatus')).toContainText('其他站点');
+    await expect(setup).toBeDisabled();
+    await expect(page.locator('#telegramPreferences')).toBeHidden();
+    expect(methods).toEqual(['GET', 'GET']);
+  });
 });
 
 test('Telegram binding submits same-origin forms and protects the external link', async ({page}) => {

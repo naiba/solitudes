@@ -335,6 +335,8 @@ func savedPostsPage(w http.ResponseWriter, r *http.Request) error {
 	}
 	var savedComments []struct {
 		ID, ArticleID, Nickname, Content, Slug, Source, RemoteEmojis string
+		MentionTargets                                               map[string]string               `gorm:"serializer:json;type:jsonb" json:"-"`
+		MentionProfiles                                              map[string]model.CommentMention `gorm:"-"`
 		Markdown                                                     bool
 		Generation, CommentGeneration                                int
 	}
@@ -344,8 +346,18 @@ func savedPostsPage(w http.ResponseWriter, r *http.Request) error {
 	if err := cq.Count(&commentCount).Error; err != nil {
 		return err
 	}
-	if err := cq.Select("comments.id,comments.article_id,comments.content,comments.markdown,comments.source,comments.remote_emojis,coalesce(nullif(writer.nickname,''),comments.nickname) AS nickname,a.slug,a.federation_generation AS generation,comments.federation_generation AS comment_generation").Order("s.created_at DESC,comments.id").Limit(followingPageSize).Offset((commentPage - 1) * followingPageSize).Scan(&savedComments).Error; err != nil {
+	if err := cq.Select("comments.id,comments.article_id,comments.content,comments.markdown,comments.source,comments.remote_emojis,comments.mention_targets,coalesce(nullif(writer.nickname,''),comments.nickname) AS nickname,a.slug,a.federation_generation AS generation,comments.federation_generation AS comment_generation").Order("s.created_at DESC,comments.id").Limit(followingPageSize).Offset((commentPage - 1) * followingPageSize).Scan(&savedComments).Error; err != nil {
 		return err
+	}
+	mentions := newCommentMentionLookup()
+	for _, c := range savedComments {
+		mentions.include(c.MentionTargets)
+	}
+	if err := mentions.load(db); err != nil {
+		return err
+	}
+	for i := range savedComments {
+		savedComments[i].MentionProfiles = mentions.profiles(savedComments[i].MentionTargets)
 	}
 	var remoteIDs []string
 	var remoteCount int64

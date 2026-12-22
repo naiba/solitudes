@@ -76,9 +76,13 @@
                         <input class="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500" id="inputTGChatID" placeholder="Chat ID" value="{{.Conf.TGChatID}}">
                     </div>
                 </div>
-                <p class="text-sm">{{.Tr.T "telegram_setup_help"}}</p>
-                <button type="submit" form="telegramSetup" class="admin-button" {{if not .Conf.TGBotToken}}disabled{{end}}>{{.Tr.T "telegram_setup"}}</button>
-                {{if eq .Data.telegram "connected"}}<p role="status">{{.Tr.T "telegram_connected"}}</p>{{else if eq .Data.telegram "occupied"}}<p role="alert">{{.Tr.T "telegram_occupied"}}</p>{{else if eq .Data.telegram "failed"}}<p role="alert">{{.Tr.T "telegram_error"}}</p>{{end}}
+                <div class="space-y-2">
+                    <p id="telegramStatus" class="text-sm" role="status">{{.Tr.T "telegram_setup_help"}}</p>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <button type="submit" form="telegramSetup" class="admin-button" aria-describedby="telegramStatus" disabled>{{.Tr.T "telegram_setup"}}</button>
+                        <a id="telegramPreferences" class="text-sm underline" href="/account/notifications" hidden>{{.Tr.T "notification_settings"}}</a>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -209,6 +213,55 @@
 <script>
     let settingsDirty = false;
     const settingsForm = document.getElementById('settingsForm');
+    const telegramForm = document.getElementById('telegramSetup');
+    const telegramButton = document.querySelector('button[form="telegramSetup"]');
+    const telegramStatus = document.getElementById('telegramStatus');
+    const telegramHelp = telegramStatus.textContent;
+    const telegramFields = ['inputTGBotToken', 'inputSiteDomain', 'inputEgressProxy'].map(id => document.getElementById(id));
+    const telegramLabels = {
+        checking: {{.Tr.T "telegram_checking"}},
+        enabling: {{.Tr.T "telegram_enabling"}},
+        connected: {{.Tr.T "telegram_enabled"}},
+        available: {{.Tr.T "telegram_setup"}},
+        unsaved: {{.Tr.T "telegram_save_first"}},
+    };
+    const telegramMessages = {
+        connected: {{.Tr.T "telegram_connected"}},
+        occupied: {{.Tr.T "telegram_occupied"}},
+        token: {{.Tr.T "telegram_token_error"}},
+        proxy: {{.Tr.T "telegram_proxy_required"}},
+        network: {{.Tr.T "telegram_network_error"}},
+        rejected: {{.Tr.T "telegram_webhook_error"}},
+        failed: {{.Tr.T "telegram_setup_error"}},
+    };
+    let telegramState = 'unconfigured';
+    function renderTelegramState() {
+        const changed = telegramFields.some(field => field.value !== field.defaultValue);
+        const state = changed ? 'unsaved' : telegramState;
+        const recheck = ['network', 'failed', 'rejected'].includes(state);
+        telegramButton.disabled = state !== 'available' && !recheck;
+        telegramButton.textContent = recheck ? {{.Tr.T "telegram_recheck"}} : telegramLabels[state] || telegramLabels.available;
+        telegramStatus.textContent = telegramMessages[state] || telegramHelp;
+        document.getElementById('telegramPreferences').hidden = state !== 'connected';
+    }
+    async function updateTelegramState(method) {
+        telegramState = method === 'POST' ? 'enabling' : 'checking';
+        renderTelegramState();
+        try {
+            const response = await fetch(telegramForm.action, {method, headers: {Accept: 'application/json'}, cache: 'no-store'});
+            if (!response.ok) throw new Error();
+            telegramState = (await response.json()).status;
+        } catch {
+            telegramState = 'failed';
+        }
+        renderTelegramState();
+    }
+    telegramFields.forEach(field => field.addEventListener('input', renderTelegramState));
+    telegramForm.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!telegramButton.disabled) updateTelegramState(telegramState === 'available' ? 'POST' : 'GET');
+    });
+    if (telegramFields[0].defaultValue) updateTelegramState('GET');
     settingsForm.addEventListener('input', () => { settingsDirty = true; });
     settingsForm.addEventListener('change', () => { settingsDirty = true; });
     window.addEventListener('beforeunload', function (event) {

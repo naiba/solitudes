@@ -264,7 +264,7 @@
     {"locale": "zh", "key": "follow_on_fediverse", "trans": "在联邦宇宙关注"},
     {"locale": "zh", "key": "profile_one_follower", "trans": "1 位关注者"},
     {"locale": "zh", "key": "profile_followers", "trans": "{0} 位关注者"},
-    {"locale": "zh", "key": "profile_back", "trans": "返回主页"},
+    {"locale": "zh", "key": "profile_back", "trans": "返回个人主页"},
     {"locale": "zh", "key": "profile_following", "trans": "正在关注 {0}"},
     {"locale": "zh", "key": "profile_following_title", "trans": "正在关注"},
     {"locale": "zh", "key": "profile_followers_title", "trans": "关注者"},

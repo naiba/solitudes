@@ -24,6 +24,7 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/egress"
 	"github.com/naiba/solitudes/pkg/notify"
 )
 
@@ -112,6 +113,81 @@ func notificationRequest(app http.Handler, session, path string, values url.Valu
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, req)
 	return w
+}
+
+func TestPostgresTelegramSetupStatus(t *testing.T) {
+	_, app := notificationSite(t)
+	cfg := solitudes.System.Config()
+	const origin = "https://example.test"
+	const token = "private-bot-token"
+	oldCheck, oldSetup := notificationWebhook, notificationBot
+	t.Cleanup(func() { notificationWebhook, notificationBot = oldCheck, oldSetup })
+	var checks, setups int
+	var failure error
+	notificationWebhook = func(_ context.Context, key, callback string) error {
+		checks++
+		if key != token || callback != origin+telegramWebhookPath {
+			t.Error("wrong bot or callback during status check")
+		}
+		return failure
+	}
+	notificationBot = func(_ context.Context, key, callback, secret string) (string, error) {
+		setups++
+		if key != token || callback != origin+telegramWebhookPath || secret != telegramWebhookSecret(token) {
+			t.Error("setup did not use the saved bot and authenticated callback")
+		}
+		return "sample_bot", failure
+	}
+	request := func(method, session, source string, code int, status string) {
+		t.Helper()
+		req := httptest.NewRequest(method, origin+"/admin/settings/telegram", nil)
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Origin", source)
+		if session != "" {
+			req.AddCookie(&http.Cookie{Name: solitudes.AuthCookie, Value: session})
+		}
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, req)
+		if w.Code != code || strings.Contains(w.Body.String(), token) {
+			t.Fatalf("%s with session %q: status %d, expected %d and no credentials", method, session, w.Code, code)
+		}
+		if status != "" && (w.Body.String() != `{"status":"`+status+`"}` || w.Header().Get("Content-Type") != "application/json" || w.Header().Get("Cache-Control") != "private, no-store") {
+			t.Errorf("%s: expected private status %q, got %s", method, status, w.Body)
+		}
+	}
+	cfg.TGBotToken = ""
+	request("GET", "author-session", origin, 200, "unconfigured")
+	request("POST", "author-session", origin, 400, "")
+	cfg.TGBotToken = token
+	for _, method := range []string{"GET", "POST"} {
+		request(method, "", origin, 302, "")
+		request(method, "reader-session", origin, 403, "")
+	}
+	request("POST", "author-session", "https://other.example", 403, "")
+	if checks != 0 || setups != 0 {
+		t.Fatal("contacted Telegram without configuration or authorization")
+	}
+	for i, tc := range []struct {
+		err   error
+		state string
+	}{
+		{nil, "connected"}, {notify.ErrWebhookMissing, "available"}, {notify.ErrWebhookInUse, "occupied"},
+		{notify.ErrTelegramToken, "token"}, {egress.ErrNoProxy, "proxy"}, {notify.ErrTelegramConnection, "network"},
+		{errors.New("private response"), "failed"},
+	} {
+		failure = tc.err
+		request("GET", "author-session", origin, 200, tc.state)
+		if checks != i+1 || setups != 0 {
+			t.Fatal("status check must query the webhook exactly once without changing it")
+		}
+	}
+	failure = notify.ErrWebhookRejected
+	request("POST", "author-session", origin, 200, "rejected")
+	failure = nil
+	request("POST", "author-session", origin, 200, "connected")
+	if setups != 2 {
+		t.Fatalf("setup calls = %d", setups)
+	}
 }
 
 func TestPostgresNotificationSettingsAndBinding(t *testing.T) {

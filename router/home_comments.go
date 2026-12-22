@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/naiba/solitudes/internal/model"
 )
 
 // publicComment contains only publicly displayable fields. Never fetch comment
@@ -18,6 +20,8 @@ type publicComment struct {
 	Markdown           bool
 	Source             string
 	RemoteEmojis       string
+	MentionTargets     map[string]string               `gorm:"serializer:json;type:jsonb" json:"-"`
+	MentionProfiles    map[string]model.CommentMention `gorm:"-" json:"-"`
 	ArticleSlug        string
 	ArticleTitle       string
 	GeneratedNoteTitle bool
@@ -35,7 +39,7 @@ func discoverableComments(db *gorm.DB) *gorm.DB {
 		Order("comments.created_at DESC, comments.id DESC")
 }
 
-const commentListingColumns = `comments.id, comments.created_at, comments.content, comments.markdown,
+const commentListingColumns = `comments.id, comments.created_at, comments.content, comments.markdown, comments.mention_targets,
 	COALESCE(NULLIF(a.nickname, ''), comments.nickname) AS nickname,
 	articles.slug AS article_slug, articles.title AS article_title, articles.generated_note_title`
 
@@ -46,5 +50,22 @@ func recentPublicComments(db *gorm.DB, limit int) ([]publicComment, error) {
 		CASE WHEN comments.source = 'activitypub' THEN 'fediverse'
 		     WHEN a.id IS NOT NULL THEN a.role::text
 		     ELSE 'guest' END AS role`).Limit(limit).Scan(&comments).Error
-	return comments, err
+	if err != nil {
+		return nil, err
+	}
+	return comments, loadPublicExcerptMentions(db, comments)
+}
+
+func loadPublicExcerptMentions(db *gorm.DB, comments []publicComment) error {
+	mentions := newCommentMentionLookup()
+	for _, c := range comments {
+		mentions.include(c.MentionTargets)
+	}
+	if err := mentions.load(db); err != nil {
+		return err
+	}
+	for i := range comments {
+		comments[i].MentionProfiles = mentions.profiles(comments[i].MentionTargets)
+	}
+	return nil
 }

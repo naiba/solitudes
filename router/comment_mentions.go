@@ -129,73 +129,99 @@ func commentHandle(cm model.Comment) string {
 	return cm.RemoteHandle
 }
 
-// Batch lookup for the whole visible page, including remote reply buttons.
-// The saved target, not today's owner of a handle, determines each link.
-func loadCommentMentionProfiles(db *gorm.DB, comments []*model.Comment) error {
-	local, remote := map[string]model.CommentMention{}, map[string]model.RemoteActor{}
-	for _, cm := range comments {
-		cm.MentionProfiles, cm.RemoteHandle = nil, ""
-		if cm.RemoteAuthorURL != "" {
-			remote[cm.RemoteAuthorURL] = model.RemoteActor{}
-		}
-		if cm.ReplyRemoteActor != "" {
-			remote[cm.ReplyRemoteActor] = model.RemoteActor{}
-		}
-		for _, id := range cm.MentionTargets {
-			if _, err := uuid.Parse(id); err == nil {
-				local[id] = model.CommentMention{}
-			} else {
-				remote[id] = model.RemoteActor{}
-			}
+// Collect pinned identities across a visible page. Excerpts only need the
+// targets in their row, while the full discussion also has reply buttons.
+type commentMentionLookup struct {
+	local  map[string]model.CommentMention
+	remote map[string]model.RemoteActor
+	blocks *fediverseBlockList
+}
+
+func newCommentMentionLookup() *commentMentionLookup {
+	return &commentMentionLookup{local: make(map[string]model.CommentMention), remote: make(map[string]model.RemoteActor)}
+}
+
+func (m *commentMentionLookup) include(targets map[string]string) {
+	for _, id := range targets {
+		if _, err := uuid.Parse(id); err == nil {
+			m.local[id] = model.CommentMention{}
+		} else {
+			m.remote[id] = model.RemoteActor{}
 		}
 	}
-	if len(local) > 0 {
+}
+
+func (m *commentMentionLookup) load(db *gorm.DB) error {
+	if len(m.local) > 0 {
 		var users []model.Account
-		if err := eligibleReaders(db).Select("id,username,nickname").Where("id IN ?", slices.Collect(maps.Keys(local))).Find(&users).Error; err != nil {
+		if err := eligibleReaders(db).Select("id,username,nickname").Where("id IN ?", slices.Collect(maps.Keys(m.local))).Find(&users).Error; err != nil {
 			return err
 		}
 		for i := range users {
-			local[users[i].ID] = model.CommentMention{Name: users[i].Nickname, URL: profilePath(&users[i])}
+			m.local[users[i].ID] = model.CommentMention{Name: users[i].Nickname, URL: profilePath(&users[i])}
 		}
 	}
-	var blocks *fediverseBlockList
-	if len(remote) > 0 {
-		var err error
-		blocks, err = readFediverseBlocks(db)
+	if len(m.remote) > 0 {
+		blocks, err := readFediverseBlocks(db)
 		if err != nil {
 			return err
 		}
+		m.blocks = blocks
 		var actors []model.RemoteActor
-		if err := db.Select("id,url,preferred_username,name").Where("id IN ?", slices.Collect(maps.Keys(remote))).Find(&actors).Error; err != nil {
+		if err := db.Select("id,url,preferred_username,name").Where("id IN ?", slices.Collect(maps.Keys(m.remote))).Find(&actors).Error; err != nil {
 			return err
 		}
 		for _, actor := range actors {
 			if allowedMentionActor(actor.ID, blocks) && validateFetchURL(actor.ID) == nil {
-				remote[actor.ID] = actor
+				m.remote[actor.ID] = actor
 			}
 		}
 	}
+	return nil
+}
+
+func (m *commentMentionLookup) profiles(targets map[string]string) map[string]model.CommentMention {
+	var profiles map[string]model.CommentMention
+	for handle, id := range targets {
+		profile := m.local[id]
+		if a := m.remote[id]; a.ID != "" && validCommentMentionHandle(handle, m.blocks) {
+			profile = model.CommentMention{Name: remoteDisplayName(&a), URL: externalLink(actorProfileURL(a.ID, a.URL))}
+		}
+		if profile.URL != "" {
+			if profiles == nil {
+				profiles = make(map[string]model.CommentMention)
+			}
+			profiles[handle] = profile
+		}
+	}
+	return profiles
+}
+
+func loadCommentMentionProfiles(db *gorm.DB, comments []*model.Comment) error {
+	mentions := newCommentMentionLookup()
 	for _, cm := range comments {
-		if a := remote[cm.RemoteAuthorURL]; a.ID != "" {
-			if handle := remoteHandle(&a); validCommentMentionHandle(handle, blocks) {
+		mentions.include(cm.MentionTargets)
+		if cm.RemoteAuthorURL != "" {
+			mentions.remote[cm.RemoteAuthorURL] = model.RemoteActor{}
+		}
+		if cm.ReplyRemoteActor != "" {
+			mentions.remote[cm.ReplyRemoteActor] = model.RemoteActor{}
+		}
+	}
+	if err := mentions.load(db); err != nil {
+		return err
+	}
+	for _, cm := range comments {
+		cm.MentionProfiles = mentions.profiles(cm.MentionTargets)
+		cm.RemoteHandle = ""
+		if a := mentions.remote[cm.RemoteAuthorURL]; a.ID != "" {
+			if handle := remoteHandle(&a); validCommentMentionHandle(handle, mentions.blocks) {
 				cm.RemoteHandle = handle
 			}
 		}
-		if a := remote[cm.ReplyRemoteActor]; a.ID != "" {
-			if handle := remoteHandle(&a); validCommentMentionHandle(handle, blocks) {
+		if a := mentions.remote[cm.ReplyRemoteActor]; a.ID != "" {
+			if handle := remoteHandle(&a); validCommentMentionHandle(handle, mentions.blocks) {
 				cm.ReplyHandle = handle
-			}
-		}
-		for handle, id := range cm.MentionTargets {
-			profile := local[id]
-			if a := remote[id]; a.ID != "" && validCommentMentionHandle(handle, blocks) {
-				profile = model.CommentMention{Name: remoteDisplayName(&a), URL: externalLink(actorProfileURL(a.ID, a.URL))}
-			}
-			if profile.URL != "" {
-				if cm.MentionProfiles == nil {
-					cm.MentionProfiles = map[string]model.CommentMention{}
-				}
-				cm.MentionProfiles[handle] = profile
 			}
 		}
 	}

@@ -711,6 +711,7 @@ func newAppWithRoutes(extraRoutes func(chi.Router)) *chi.Mux {
 			admin.Delete("/media", serveEndpoint(mediaHandler))
 			admin.Get("/settings", serveEndpoint(settings))
 			admin.Post("/settings", serveEndpoint(settingsHandler))
+			admin.Get("/settings/telegram", serveEndpoint(telegramSetupStatus))
 			admin.Post("/settings/telegram", serveEndpoint(configureTelegram))
 			admin.Post("/settings/egress-test", serveEndpoint(testEgressProxy))
 			admin.Get("/redirects", serveEndpoint(redirectManagement))

@@ -29,7 +29,6 @@ func settings(writer http.ResponseWriter, httpRequest *http.Request) error {
 		"title":          requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator).T("site_settings"),
 		"themeListSite":  availableThemes.Site,
 		"themeListAdmin": availableThemes.Admin,
-		"telegram":       queryValue(httpRequest, "telegram"),
 	}))
 
 }

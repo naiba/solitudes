@@ -764,7 +764,7 @@ func TestPostgresFollowingAFeedRepliesWithAWebmention(t *testing.T) {
 func TestPostgresFollowingNeedsTheFediverseAndKeepsToLimits(t *testing.T) {
 	site := newFollowingTestSite(t, "cactus")
 	remote := newFollowableServer(t)
-	// A reader has no fediverse account, and is told following is for authors.
+	// An ordinary reader cannot add either kind of source.
 	if err := site.db.Model(&site.reader).Update("role", model.RoleUser).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -772,8 +772,10 @@ func TestPostgresFollowingNeedsTheFediverseAndKeepsToLimits(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(body, `data-testid="following-join"`) || !strings.Contains(body, `data-testid="following-authors-only"`) {
 		t.Fatalf("a member outside the fediverse: %d %s", status, body)
 	}
-	if status, _, _ := site.page(t, http.MethodPost, "/following/sources", "reader-session", url.Values{"target": {"@bob@" + remote.host()}}); status != http.StatusForbidden {
-		t.Fatalf("a member outside the fediverse followed: %d", status)
+	for _, target := range []string{"@bob@" + remote.host(), remote.server.URL + "/feed.xml", "@other@" + siteHost()} {
+		if status, _, _ := site.page(t, http.MethodPost, "/following/sources", "reader-session", url.Values{"target": {target}}); status != http.StatusForbidden {
+			t.Fatalf("reader adding %q returned %d, want 403", target, status)
+		}
 	}
 	if status, _, location := site.page(t, http.MethodGet, "/following", "", nil); status != http.StatusFound || !strings.HasPrefix(location, "/login") {
 		t.Fatalf("a visitor: %d %s", status, location)

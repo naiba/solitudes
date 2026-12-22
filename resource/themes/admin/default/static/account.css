@@ -359,6 +359,7 @@ html:has(body[data-workspace="/account"]) { scrollbar-gutter: stable; }
 .reader-library > section > h2 { padding-top: 0; border: 0; margin-top: 0; }
 .reader-library .status-entry + .status-entry { padding-top: 1rem; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
 .reader-library .library-empty { opacity: .8; }
+.reader-library .excerpt-mention { color: var(--accent-primary); font-weight: 600; }
 .reader-library :is(#saved, #tags, #requests) form > a { flex: 1 1 10em; }
 #subscriptions.reader-library { margin-block: 1.5rem; padding-block: .65rem; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
 .reader-library summary { cursor: pointer; font-weight: 600; padding: .4rem 0; }

@@ -37,6 +37,14 @@ func TestPostgresPublicProfileConnections(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if status == http.StatusOK {
+					for _, selector := range []string{".public-profile .profile-back", ".public-profile-identity .p-name a"} {
+						link := doc.Find(selector)
+						if path == "" && link.Length() != 0 || path != "" && (link.Length() != 1 || link.AttrOr("href", "") != "/@morgan" || strings.TrimSpace(link.Text()) == "") {
+							t.Errorf("%s unexpected profile link %s", path, selector)
+						}
+					}
+				}
 				return doc
 			}
 			for _, tab := range []string{"followers", "following"} {

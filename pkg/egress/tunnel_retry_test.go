@@ -2,6 +2,8 @@ package egress_test
 
 import (
 	"context"
+	"crypto/tls"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -101,6 +103,59 @@ func TestProxyNeverRepeatsAcceptedWrite(t *testing.T) {
 	_, err := egress.Client(3*time.Second, false).Post(site.URL, "text/plain", strings.NewReader("one-use"))
 	if err == nil || calls.Load() != 1 || len(proxy.Targets()) != 1 {
 		t.Fatal(err, calls.Load(), proxy.Targets())
+	}
+}
+
+func TestServicePostRetriesPlaintextDuringTLSHandshake(t *testing.T) {
+	var handshakes atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect || r.Host != "service.example:443" {
+			t.Error("unexpected destination or unencrypted request")
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		conn, stream, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		conn.SetDeadline(time.Now().Add(3 * time.Second))
+		io.WriteString(conn, "HTTP/1.1 200 Connection established\r\n\r\n")
+		var record [5]byte
+		if _, err := io.ReadFull(stream, record[:]); err != nil || record[0] != 22 {
+			t.Errorf("expected TLS handshake, got %x, %v", record, err)
+			return
+		}
+		if _, err := io.CopyN(io.Discard, stream, int64(binary.BigEndian.Uint16(record[3:]))); err != nil {
+			t.Error(err)
+			return
+		}
+		handshakes.Add(1)
+		io.WriteString(conn, "HTTP/1.1 502 Bad Gateway\r\n\r\n")
+	}))
+	defer proxy.Close()
+	if err := egress.Configure(proxy.URL); err != nil {
+		t.Fatal(err)
+	}
+	defer egress.Configure("")
+	_, err := egress.ClientWithConnectRetry(3*time.Second).Post("https://service.example/send", "text/plain", strings.NewReader("one-use"))
+	stats := egress.Snapshot()
+	if !errors.Is(err, http.ErrSchemeMismatch) || handshakes.Load() != 3 || stats.TLS.Failed != 3 || stats.Response.Count != 0 {
+		t.Fatalf("handshakes=%d, err=%v, metrics=%+v", handshakes.Load(), err, stats)
+	}
+}
+
+func TestServicePostDoesNotRetryUntrustedCertificate(t *testing.T) {
+	site := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("untrusted service received the request")
+	}))
+	defer site.Close()
+	proxy := egresstest.Use(t, nil, func(target string) bool { return target == site.Listener.Addr().String() })
+	_, err := egress.ClientWithConnectRetry(3*time.Second).Post(site.URL, "text/plain", strings.NewReader("one-use"))
+	var cert *tls.CertificateVerificationError
+	if !errors.As(err, &cert) || len(proxy.Targets()) != 1 || egress.Snapshot().Retried != 0 {
+		t.Fatalf("expected a single failed certificate check, got %v, %v", proxy.Targets(), err)
 	}
 }
 

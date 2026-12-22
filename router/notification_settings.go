@@ -17,6 +17,7 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/egress"
 	"github.com/naiba/solitudes/pkg/notify"
 )
 
@@ -117,11 +118,44 @@ func notificationSettings(w http.ResponseWriter, r *http.Request) error {
 }
 
 var notificationBot = notify.NotificationBot
+var notificationWebhook = notify.TelegramWebhookStatus
 
 func telegramChallenge(token, key string) string {
 	return secretHash("telegram-link:" + token + ":" + key)
 }
 func telegramWebhookSecret(token string) string { return secretHash("telegram-webhook:" + token) }
+
+func telegramSetupState(err error) string {
+	switch {
+	case err == nil:
+		return "connected"
+	case errors.Is(err, notify.ErrWebhookMissing):
+		return "available"
+	case errors.Is(err, notify.ErrWebhookInUse):
+		return "occupied"
+	case errors.Is(err, notify.ErrTelegramToken):
+		return "token"
+	case errors.Is(err, notify.ErrWebhookRejected):
+		return "rejected"
+	case errors.Is(err, egress.ErrNoProxy):
+		return "proxy"
+	case errors.Is(err, notify.ErrTelegramConnection):
+		return "network"
+	default:
+		return "failed"
+	}
+}
+
+// Check Telegram separately so opening Settings never waits for the proxy.
+func telegramSetupStatus(w http.ResponseWriter, r *http.Request) error {
+	w.Header().Set("Cache-Control", "private, no-store")
+	cfg := solitudes.System.Config()
+	state := "unconfigured"
+	if cfg.TGBotToken != "" && validSiteDomain() {
+		state = telegramSetupState(notificationWebhook(r.Context(), cfg.TGBotToken, "https://"+cfg.Site.Domain+telegramWebhookPath))
+	}
+	return writeJSON(w, http.StatusOK, viewData{"status": state})
+}
 
 func configureTelegram(w http.ResponseWriter, r *http.Request) error {
 	cfg := solitudes.System.Config()
@@ -129,10 +163,12 @@ func configureTelegram(w http.ResponseWriter, r *http.Request) error {
 		return newHTTPError(400)
 	}
 	_, err := notificationBot(r.Context(), cfg.TGBotToken, "https://"+cfg.Site.Domain+telegramWebhookPath, telegramWebhookSecret(cfg.TGBotToken))
-	status := "connected"
-	if errors.Is(err, notify.ErrWebhookInUse) {
-		status = "occupied"
-	} else if err != nil {
+	status := telegramSetupState(err)
+	if r.Header.Get("Accept") == "application/json" {
+		w.Header().Set("Cache-Control", "private, no-store")
+		return writeJSON(w, http.StatusOK, viewData{"status": status})
+	}
+	if err != nil && status != "occupied" {
 		status = "failed"
 	}
 	return redirectResponse(w, r, "/admin/settings?telegram="+status+"#telegram", 303)

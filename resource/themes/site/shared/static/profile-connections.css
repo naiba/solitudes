@@ -1,3 +1,15 @@
+.public-profile .profile-back {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 44px;
+  margin-bottom: .75rem;
+  font-weight: 600;
+  text-underline-offset: .25em;
+}
+.profile-back span { font-size: 1.2em; }
+.public-profile-identity .p-name a { color: inherit; text-decoration: none; }
+.public-profile-identity .p-name a:is(:hover,:focus-visible) { text-decoration: underline; }
 .profile-connections {
   display: flex;
   flex-wrap: wrap;
@@ -9,15 +21,7 @@
 .profile-connections a { text-underline-offset: .25em; }
 .profile-connections [aria-current] { font-weight: 700; text-decoration: underline; }
 .profile-connection-list { margin-block: 1.25rem 3rem; }
-.connection-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: .75rem;
-  margin-bottom: .75rem;
-}
-.connection-heading h2 { margin: 0; }
-.connection-heading a { font-size: .85em; }
+.profile-connection-list h2 { margin: 0 0 .75rem; }
 .connection-list {
   --connection-rule: color-mix(in srgb, currentColor 15%, transparent);
   margin: 0;

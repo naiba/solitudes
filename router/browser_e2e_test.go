@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,6 +34,7 @@ import (
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/internal/theme"
+	"github.com/naiba/solitudes/pkg/notify"
 )
 
 // Browser suites apply the production constraints, including the one on
@@ -284,9 +286,19 @@ func TestBrowserThemeMatrix(t *testing.T) {
 	config.Email.User = "browser-test@localhost"
 	// Exercise native binding forms without contacting Telegram.
 	config.TGBotToken = "browser-test-bot"
-	previousBot := notificationBot
-	t.Cleanup(func() { notificationBot = previousBot })
-	notificationBot = func(context.Context, string, string, string) (string, error) {
+	previousBot, previousWebhook := notificationBot, notificationWebhook
+	t.Cleanup(func() { notificationBot, notificationWebhook = previousBot, previousWebhook })
+	var telegramEnabled atomic.Bool
+	notificationWebhook = func(context.Context, string, string) error {
+		if telegramEnabled.Load() {
+			return nil
+		}
+		return notify.ErrWebhookMissing
+	}
+	notificationBot = func(_ context.Context, _, _, secret string) (string, error) {
+		if secret != "" {
+			telegramEnabled.Store(true)
+		}
 		return "browser_test_bot", nil
 	}
 	solitudes.System = (&solitudes.SysVariable{DB: db, Search: search,
@@ -348,6 +360,7 @@ func TestBrowserThemeMatrix(t *testing.T) {
 				// settings saved by earlier themes always carried over.
 				config = solitudes.System.Config().Clone()
 				solitudes.System.SetConfig(config)
+				telegramEnabled.Store(false)
 				config.Site.Theme = site
 				config.Admin.Theme = adminTheme
 				config.Auth.GitHub.ClientID = "browser-github-client"

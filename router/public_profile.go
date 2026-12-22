@@ -111,12 +111,15 @@ func renderPublicProfile(writer http.ResponseWriter, httpRequest *http.Request, 
 	}
 	var comments []model.Comment
 	if err := publicComments.Session(&gorm.Session{}).
-		Select("comments.id, comments.content, comments.markdown, comments.source, comments.remote_emojis, comments.article_id, comments.remote_post_id, comments.created_at, comments.version").
+		Select("comments.id, comments.content, comments.markdown, comments.source, comments.remote_emojis, comments.mention_targets, comments.article_id, comments.remote_post_id, comments.created_at, comments.version").
 		Preload("Article", func(db *gorm.DB) *gorm.DB { return db.Select("id, slug, title, generated_note_title") }).
 		Preload("RemotePost", func(db *gorm.DB) *gorm.DB { return db.Select("id, kind, url, title, author_name, author_handle") }).
 		Order("comments.created_at DESC, comments.id DESC").Offset((commentPage - 1) * profilePageSize).
 		Limit(profilePageSize).Find(&comments).Error; err != nil {
 		return fmt.Errorf("load public comments: %w", err)
+	}
+	if err := loadCommentListMentions(solitudes.System.DB.WithContext(httpRequest.Context()), comments); err != nil {
+		return err
 	}
 	// A bio alone should not make a newly registered, inactive profile
 	// indexable. Index the canonical first page only when the account has

@@ -147,8 +147,11 @@ func localQuotedPost(db *gorm.DB, quote model.OutgoingQuote) (*remotePostView, e
 	}
 	p := model.RemotePost{AuthorName: a.Author.Nickname, AuthorURL: profilePath(a.Author)}
 	if c := a.comment; c != nil {
+		if err := loadCommentMentionProfiles(db, []*model.Comment{c}); err != nil {
+			return nil, err
+		}
 		p.URL = publishedArticleCommentPath(a.article, c.ID)
-		return &remotePostView{localQuote: true, Post: p, Text: clipText(commentText(c.Content, c.Markdown), 500)}, nil
+		return &remotePostView{localQuote: true, Post: p, Text: clipText(commentSummaryText(c.Content, c.Markdown, c.MentionProfiles), 500)}, nil
 	}
 	p.Title, p.URL = a.article.Title, articlePathOf(a.article)
 	return &remotePostView{localQuote: true, Post: p, Text: a.article.PublicExcerpt(500)}, nil

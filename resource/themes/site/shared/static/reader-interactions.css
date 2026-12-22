@@ -372,3 +372,8 @@ button.report-trigger:focus-visible, :is(#report-dialog,#report-menu) :is(button
 @media (max-width: 540px) { .comment-location:not([hidden]) { font-size: min(.9rem, 14px); } }
 .comment-location a { white-space: nowrap; }
 #comment-list a.mention { overflow-wrap: anywhere; font-weight: 500; }
+.excerpt-mention {
+  color: var(--hyperlink-text, var(--color-accent-text, var(--accent, currentColor)));
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

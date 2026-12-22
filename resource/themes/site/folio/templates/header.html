@@ -120,11 +120,11 @@
          article handler also sends this as an HTTP Link header. */}}
     {{if .Data.webmention_endpoint}}<link rel="webmention" href="{{.Data.webmention_endpoint}}">{{end}}
     {{if .Data.profile}}<link rel="stylesheet" href="/static/site/shared/profile-pin.css">{{end}}
-    {{if .Data.connections}}<link rel="stylesheet" href="/static/site/shared/profile-connections.css">{{end}}
+    {{if .Data.connections}}<link rel="stylesheet" href="/static/site/shared/profile-connections.css?v=profile-return">{{end}}
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
     <link rel="stylesheet" href="/static/site/shared/content-warning.css">
     <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
-    <link rel="stylesheet" href="/static/site/shared/reader-interactions.css?v=article-actions">
+    <link rel="stylesheet" href="/static/site/shared/reader-interactions.css?v=excerpt-mentions">
 </head>
 
 <body class="folio-page">

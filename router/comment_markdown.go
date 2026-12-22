@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/usercontent"
 )
 
@@ -49,17 +50,20 @@ func commentText(content string, markdown bool) string {
 	return strings.Join(strings.Fields(content), " ")
 }
 
-// commentExcerpt is one line inside a list or a link. Only emoji may add
-// markup. Count each image as one character so clipping never splits a
-// shortcode or its HTML. Note lists leave the length to CSS (limit 0).
-func commentExcerpt(content string, markdown bool, source, tags string, limit int) template.HTML {
+// Count emoji as one character and mentions by their displayed length.
+// Note lists leave the length to CSS (limit 0). Older themes omit profiles.
+func commentExcerpt(content string, markdown bool, source, tags string, limit int, mentions ...map[string]model.CommentMention) template.HTML {
+	var profiles map[string]model.CommentMention
+	if len(mentions) > 0 {
+		profiles = mentions[0]
+	}
 	var lookup func(string) string
 	if source == "" {
 		lookup = localEmojiURL()
 	} else if tags != "" {
 		lookup = remoteEmojiURL(tags)
 	}
-	if lookup == nil || !remoteShortcode.MatchString(content) {
+	if len(profiles) == 0 && (lookup == nil || !remoteShortcode.MatchString(content)) {
 		text := commentText(content, markdown)
 		if limit > 0 {
 			text = clipText(text, limit)
@@ -71,14 +75,18 @@ func commentExcerpt(content string, markdown bool, source, tags string, limit in
 	var out strings.Builder
 	var count, cut int
 	var space bool
+	var closeAtCut string
 	// Keep a valid HTML boundary before the final visible character.
 	// If one more character arrives, the ellipsis takes its place.
-	write := func(escaped string) {
+	flushSpace := func() {
 		if space && count > 0 {
 			count++
 			out.WriteByte(' ')
 		}
 		space = false
+	}
+	write := func(escaped string) {
+		flushSpace()
 		count++
 		out.WriteString(escaped)
 		if count < limit {
@@ -98,8 +106,8 @@ func commentExcerpt(content string, markdown bool, source, tags string, limit in
 			}
 		}
 	}
-	visit := func(text string, literal bool) {
-		if overflow() || literal || !strings.Contains(text, ":") {
+	prose := func(text string) {
+		if overflow() || lookup == nil || !strings.Contains(text, ":") {
 			plain(text)
 			return
 		}
@@ -117,13 +125,25 @@ func commentExcerpt(content string, markdown bool, source, tags string, limit in
 		}
 		plain(text[offset:])
 	}
-	if markdown {
-		usercontent.WalkCommentText(content, visit)
-	} else {
-		visit(content, false)
+	mention := func(handle, label string) {
+		if overflow() {
+			return
+		}
+		flushSpace()
+		start := out.Len()
+		out.WriteString(`<span class="excerpt-mention" title="` + html.EscapeString(handle) + `">`)
+		plain(label)
+		out.WriteString("</span>")
+		if count < limit {
+			cut = out.Len()
+		} else if cut > start {
+			// A long display name may itself cross the truncation point.
+			closeAtCut = "</span>"
+		}
 	}
+	walkCommentExcerpt(content, markdown, profiles, plain, prose, mention)
 	if overflow() {
-		return template.HTML(out.String()[:cut] + "…")
+		return template.HTML(out.String()[:cut] + closeAtCut + "…")
 	}
 	return template.HTML(out.String())
 }

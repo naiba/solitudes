@@ -61,6 +61,9 @@ func (s *commentSearch) loadBatch(size int) error {
 	if err := q.Scan(&s.batch).Error; err != nil {
 		return err
 	}
+	if err := loadPublicExcerptMentions(q.Session(&gorm.Session{NewDB: true}), s.batch); err != nil {
+		return err
+	}
 	if len(s.batch) < size {
 		s.query = nil
 	} else {
@@ -104,6 +107,12 @@ func (s *commentSearch) appendNewer(page *searchPage, cutoff time.Time) error {
 		}
 		if !c.Markdown {
 			text = commentText(c.Content, false)
+		}
+		if len(c.MentionProfiles) > 0 {
+			// Keep the original text when a search term matches only a handle.
+			if display := commentSummaryText(c.Content, c.Markdown, c.MentionProfiles); s.matches(display) {
+				text = display
+			}
 		}
 		fragment := s.excerpt(text)
 		if fragment == "" {
