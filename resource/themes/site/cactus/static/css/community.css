@@ -56,11 +56,6 @@
    article it answers. An identity rail beside the lists was tried and left
    most of its height empty. */
 .public-profile { margin:0 auto 4rem; overflow-wrap:anywhere; }
-.public-profile-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem 1rem; }
-.public-profile-toolbar a { display:inline-flex; align-items:center; gap:.4rem; min-height:44px; font-size:.85rem; text-decoration:none; background-image:none; }
-.public-profile-toolbar .public-profile-back { color:var(--color-accent-text); }
-.public-profile-toolbar .public-profile-edit { color:var(--color-text); font-weight:700; }
-.public-profile-toolbar a:hover { text-decoration:underline; text-underline-offset:3px; }
 .public-profile-header { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.35rem .85rem; align-items:start; padding:.25rem 0 1rem; }
 .public-profile-avatar { grid-row:1 / span 2; width:3rem; height:3rem; border:1px solid var(--community-border); border-radius:2px; object-fit:contain; }
 .public-profile-intro { display:flex; flex-wrap:wrap; align-items:baseline; gap:.1rem .75rem; min-width:0; }

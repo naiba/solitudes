@@ -41,7 +41,7 @@
     }
   },
   "datePublished": "{{iso8601 .Data.article.CreatedAt}}",
-  "dateModified": "{{iso8601 .Data.article.UpdatedAt}}",
+  {{if not .Data.article.UpdatedAt.IsZero}}"dateModified": "{{iso8601 .Data.article.UpdatedAt}}",{{end}}
   "description": "{{.Desc}}"{{if .Data.article.Tags}},
   "keywords": [{{range $i, $tag := .Data.article.Tags}}{{if $i}}, {{end}}"{{$tag}}"{{end}}]{{end}}
 }
@@ -77,7 +77,7 @@
                 </div>
                 {{if .Data.likes}}{{template "site/report_post" (dict "post" .Data.article "tr" .Tr "viewer" .Account)}}{{else}}{{template "site/share_button" .}}{{end}}
             </div>
-            {{$updated := ne (tf .Data.article.CreatedAt "2006-01-02") (tf .Data.article.UpdatedAt "2006-01-02")}}
+            {{$updated := and (.Data.article.UpdatedAt.After .Data.article.CreatedAt) (ne (tf .Data.article.CreatedAt "2006-01-02") (tf .Data.article.UpdatedAt "2006-01-02"))}}
             {{$showVersion := and (gt .Data.article.Version 1) (le .Data.article.NewVersion .Data.article.Version)}}
             {{if or .Data.article.Tags $updated $showVersion}}
             <div class="article-facts" data-testid="article-facts">

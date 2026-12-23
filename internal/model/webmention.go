@@ -13,9 +13,10 @@ const (
 // article ID and source document identify it across renames. The target is
 // the backlink to verify and can later belong to another article.
 type Webmention struct {
-	ID        string `gorm:"type:uuid;primary_key;default:uuid_generate_v4()"`
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ArticleVersion uint
+	ID             string `gorm:"type:uuid;primary_key;default:uuid_generate_v4()"`
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 
 	ArticleID string   `gorm:"type:uuid;not null;index;index:idx_webmention_document,priority:1;uniqueIndex:idx_webmention_article_source_target"`
 	Article   *Article `gorm:"constraint:OnDelete:CASCADE"`
@@ -83,13 +84,15 @@ func (w Webmention) Date() time.Time {
 	return w.CreatedAt
 }
 
-// SentWebmention records the links an article pointed to when Webmentions
-// were last sent for it. The specification asks a sender to notify targets
-// that were removed in an update, so the previous set must be remembered.
+// SentWebmention reserves a target for the first public edition that
+// cited it. Archived editions keep their links even when a later one
+// omits them. Only editing that edition or withdrawing the article can
+// release the target.
 type SentWebmention struct {
-	ArticleID string `gorm:"type:uuid;primaryKey"`
-	Target    string `gorm:"primaryKey"`
-	UpdatedAt time.Time
+	ArticleVersion uint
+	ArticleID      string `gorm:"type:uuid;primaryKey"`
+	Target         string `gorm:"primaryKey"`
+	UpdatedAt      time.Time
 }
 
 // Outgoing Webmention states.
@@ -106,6 +109,8 @@ const (
 // The source is an article or a member's direct reply to a feed entry or
 // verified Webmention (CommentID, its public reply page).
 type OutgoingWebmention struct {
+	// A withdrawn article link has no live citation left at this source.
+	Withdrawn bool    `gorm:"not null;default:false"`
 	ID        string  `gorm:"type:uuid;primary_key;default:uuid_generate_v4()"`
 	ArticleID *string `gorm:"type:uuid;index;default:NULL"`
 	CommentID *string `gorm:"type:uuid;index;default:NULL"`

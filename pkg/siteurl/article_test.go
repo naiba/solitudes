@@ -33,3 +33,19 @@ func TestArticleSlugDecodeIsSinglePathDecoding(t *testing.T) {
 		}
 	}
 }
+
+func TestArticleVersionPath(t *testing.T) {
+	for _, tc := range []struct {
+		slug    string
+		version uint
+		want    string
+	}{
+		{"story", 0, "/story"},
+		{"story", 1, "/story/v1"},
+		{"中文?%2F#", 12, "/%E4%B8%AD%E6%96%87%3F%252F%23/v12"},
+	} {
+		if got := ArticleVersionPath(tc.slug, tc.version); got != tc.want {
+			t.Errorf("version path: %q, want %q", got, tc.want)
+		}
+	}
+}

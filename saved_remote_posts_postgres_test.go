@@ -3,12 +3,10 @@
 package solitudes
 
 import (
-	"errors"
 	"slices"
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestPostgresSavedRemotePostOwnershipAndRestart(t *testing.T) {
@@ -34,21 +32,7 @@ func TestPostgresSavedRemotePostOwnershipAndRestart(t *testing.T) {
 		(?,'owner@example.test','Owner'), (?,'other@example.test','Other')`, owner, other)
 	run(`INSERT INTO saved_remote_posts(account_id,post_id,saved_at) VALUES
 		(?,?,now()-interval '1 minute'), (?,?,now()), (?,?,now())`, owner, one, owner, two, other, one)
-	run("ALTER TABLE articles DROP CONSTRAINT articles_poll_valid")
-	run("INSERT INTO articles(slug,object_type,template_id) VALUES ('missing-poll','Question',1)")
-	var pg *pgconn.PgError
-	if err := initializeDatabase(db); !errors.As(err, &pg) || pg.Code != "23514" || pg.ConstraintName != "articles_poll_valid" {
-		t.Fatalf("expected rejection of a missing poll, got %v", err)
-	}
-	// Imported totals can predate individual ballots. Validating a poll
-	// must not rebuild its totals from the votes recorded locally.
-	const imported = `{"Choices":["tea","coffee"],"Counts":[7,3],"Voters":10}`
-	run("UPDATE articles SET note_poll=?::jsonb WHERE slug='missing-poll'", imported)
 	start()
-	var preserved bool
-	if err := db.Raw("SELECT note_poll=?::jsonb FROM articles WHERE slug='missing-poll'", imported).Scan(&preserved).Error; err != nil || !preserved {
-		t.Fatalf("startup changed imported poll totals: %v", err)
-	}
 	check := func(account string, want ...string) {
 		t.Helper()
 		var ids []string

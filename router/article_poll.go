@@ -23,7 +23,7 @@ import (
 // restricted paragraphs have their own audience, independent of the host.
 func publicNotePolls(db *gorm.DB) *gorm.DB {
 	return model.ReadableArticles(db, nil, nil).
-		Where("template_id = ? AND object_type = ? AND note_poll IS NOT NULL AND note_poll <> 'null'::jsonb", solitudes.ArticleTemplateID, model.ObjectQuestion)
+		Where("template_id = ? AND object_type = ?", solitudes.ArticleTemplateID, model.ObjectQuestion)
 }
 
 func pollQuestion(a *model.Article) string {

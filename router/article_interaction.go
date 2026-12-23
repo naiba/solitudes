@@ -120,7 +120,7 @@ func changeArticleAnnounce(tx *gorm.DB, work *outgoingWork, a *model.Article, ac
 		if err := chargeOutgoing(tx, account, 1); err != nil {
 			return err
 		}
-		share = model.ArticleAction{ArticleID: a.ID, AccountID: account.ID, Kind: "announce", ActivityID: newActivityID(account.ID), Target: articleObjectIDOf(a)}
+		share = model.ArticleAction{ArticleID: a.ID, ArticleVersion: a.Version, AccountID: account.ID, Kind: "announce", ActivityID: newActivityID(account.ID), Target: articleObjectIDOf(a)}
 		if err := tx.Create(&share).Error; err != nil {
 			return err
 		}

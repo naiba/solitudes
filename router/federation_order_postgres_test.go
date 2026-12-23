@@ -531,11 +531,11 @@ func TestPostgresReactionAudienceAndRevocation(t *testing.T) {
 		send("undo"+kind, "Undo", bob+"/"+kind, pub)
 		send(kind, kind, target, pub)
 	}
-	s.inbox(t, r, "bob", map[string]any{"actor": bob, "id": bob + "/legacy-like", "type": "Like", "object": target})
-	if list, err := loadArticleWebmentions(s.db, s.post.ID); err != nil || list.Count() != 1 || len(list.Likes) != 1 || list.Likes[0].Source != bob+"/legacy-like" {
-		t.Fatalf("legacy Like %v %v", list, err)
+	s.inbox(t, r, "bob", map[string]any{"actor": bob, "id": bob + "/like-without-audience", "type": "Like", "object": target})
+	if list, err := loadArticleWebmentions(s.db, s.post.ID); err != nil || list.Count() != 1 || len(list.Likes) != 1 || list.Likes[0].Source != bob+"/like-without-audience" {
+		t.Fatalf("Like without recipients %v %v", list, err)
 	}
-	send("undo-legacy", "Undo", bob+"/legacy-like", pub)
+	send("undo-like-without-audience", "Undo", bob+"/like-without-audience", pub)
 	send("visible", "Announce", target, pub)
 	if list, err := loadArticleWebmentions(s.db, s.post.ID); err != nil || list.Count() != 1 || len(list.Reposts) != 1 || list.Reposts[0].Source != bob+"/visible" {
 		t.Errorf("public reactions %+v %v", list, err)

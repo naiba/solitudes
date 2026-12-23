@@ -35,7 +35,7 @@ func TestEditorPublishHandlerRejectsExecutableMarkdown(t *testing.T) {
 		{"existing article", articleID, "owned", `original\n[click](javascript:alert%281%29)`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fields := url.Values{"id": {tc.id}, "slug": {tc.slug}, "title": {"Owned"}, "content": {tc.content}, "template": {"1"}}
+			fields := url.Values{"id": {tc.id}, "slug": {tc.slug}, "title": {"Owned"}, "content": {tc.content}, "object_type": {model.ObjectArticle}, "visibility": {"public"}, "template": {"1"}}
 			req := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(fields.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			resp, err := testRequest(app, req)
@@ -52,7 +52,7 @@ func TestEditorPublishHandlerRejectsExecutableMarkdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	fields := url.Values{"id": {articleID}, "slug": {"owned"}, "title": {"Owned"},
-		"content": {"before <script>alert(2)</script> after"}, "template": {"1"}}
+		"content": {"before <script>alert(2)</script> after"}, "object_type": {model.ObjectArticle}, "visibility": {"public"}, "template": {"1"}}
 	req := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(fields.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := testRequest(app, req)

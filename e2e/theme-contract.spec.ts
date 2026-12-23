@@ -58,43 +58,62 @@ async function listColumnBottoms(page: Page, rows: string): Promise<number[]> {
 const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
 
 test('public profile lists RSS and ActivityPub and links to personal followers', async ({page}) => {
-  for (const width of [1366, 360]) {
+  const profile = '/@follower_reader';
+  const navigation = page.locator('nav.profile-connections');
+  const home = navigation.locator(`a[href="${profile}"]`);
+  const name = page.locator('.public-profile-identity .p-name a');
+  const followingCount = navigation.getByTestId('profile-following-count');
+  const followerCount = navigation.getByTestId('profile-follower-count');
+  const checkNavigation = async (path: string) => {
+    await expect(page).toHaveURL(profile + path);
+    await expect(navigation.locator('a[aria-current="page"]')).toHaveAttribute('href', profile + path);
+    await expect(home).toBeInViewport({ratio: 1});
+    await expect(followingCount).toHaveText('2');
+    await expect(followerCount).toHaveText('1');
+    await page.evaluate(() => document.fonts.ready);
+    const links = await navigation.locator('a').evaluateAll(links => links.map(link => {
+      const {x, y, width, height} = link.getBoundingClientRect();
+      return {x, y, width, height};
+    }));
+    expect(links).toHaveLength(3);
+    expect(spread(links.map(link => link.y))).toBe(0);
+    expect(Math.min(...links.map(link => link.height))).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+    return links;
+  };
+  for (const width of [1366, 360, 320]) {
     await page.setViewportSize({width, height: 900});
-    await page.goto('/@follower_reader');
-    const followingCount = page.getByTestId('profile-following-count');
-    const followerCount = page.getByTestId('profile-follower-count');
-    await expect(followingCount).toContainText('2');
+    await page.goto(profile, {waitUntil: 'domcontentloaded'});
+    const layout = await checkNavigation('');
     await followingCount.click();
+    expect(await checkNavigation('?tab=following')).toEqual(layout);
     const following = page.locator('.profile-connection-list[data-tab="following"]');
     await expect(following.locator('li')).toHaveCount(2);
     const feed = following.locator('li').filter({hasText: 'Garden Notes'});
     await expect(feed).toContainText('RSS');
     await expect(feed.locator('a')).toHaveAttribute('href', externalLink('https://notes.example/'));
     await expect(following.locator('li').filter({hasText: '@lin@social.example'})).toContainText('ActivityPub');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    expect((await followingCount.boundingBox())!.y).toBeCloseTo((await followerCount.boundingBox())!.y, 0);
-    const back = page.locator('.public-profile .profile-back');
-    const name = page.locator('.public-profile-identity .p-name a');
-    await expect(back).toHaveAttribute('href', '/@follower_reader');
-    await expect(back).toBeInViewport({ratio: 1});
-    await expect(name).toHaveAttribute('href', '/@follower_reader');
-    await back.click();
-    await expect(page).toHaveURL('/@follower_reader');
-    await expect(page.locator('#profile-comments')).toBeVisible();
-    await expect(back).toHaveCount(0);
+    await expect(name).toHaveAttribute('href', profile);
     await followerCount.click();
+    expect(await checkNavigation('?tab=followers')).toEqual(layout);
     await expect(page.locator('.profile-connection-list[data-tab="followers"]').locator('.connection-note')).toContainText('RSS');
-    await expect(followerCount).toContainText('1');
     const followers = page.locator('.profile-connection-list[data-tab="followers"]');
     await expect(followers.locator('li')).toHaveCount(1);
     await expect(followers.locator('li')).toContainText('@follower@remote.example');
     await expect(followers.locator('form')).toHaveCount(0);
-    await expect(back).toBeInViewport({ratio: 1});
-    await expect(back).toHaveAttribute('href', '/@follower_reader');
-    await name.click();
-    await expect(page).toHaveURL('/@follower_reader');
+    await home.click();
+    await expect(page).toHaveURL(profile);
     await expect(page.locator('#profile-articles')).toBeVisible();
+    await expect(page.locator('#profile-comments')).toBeVisible();
+    await expect(name).toHaveCount(0);
   }
+  await page.goto(profile + '?tab=following&page=2', {waitUntil: 'domcontentloaded'});
+  await home.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(profile);
+  await followerCount.click();
+  await name.click();
+  await expect(page).toHaveURL(profile);
   await signIn(page, followerEmail!, readerPassword!);
   await page.locator('[data-stat="followers"]').click();
   await expect(page.getByTestId('account-followers')).toBeVisible();
@@ -803,7 +822,7 @@ for (const role of ['guest', 'member', 'editor', 'admin'] as const) {
       const history = await page.request.get('/access-' + level + '/v1');
       expect(history.status()).toBe(canRead ? 200 : 404);
       const historicalHTML = await history.text();
-      expect(historicalHTML.includes('legacy-unguarded-secret')).toBe(canRead);
+      expect(historicalHTML.includes('history-public-token')).toBe(canRead);
       for (const [token, visible] of [['history-member-secret', allowed.members], ['history-editor-secret', allowed.editors], ['history-author-secret', allowed.private]] as const) {
         expect(historicalHTML.includes(token)).toBe(canRead && visible);
       }
@@ -813,7 +832,7 @@ for (const role of ['guest', 'member', 'editor', 'admin'] as const) {
     }
     await page.goto('/access-public/v1', {waitUntil:'domcontentloaded'});
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
-    await expect(page.locator('[data-reading-content]')).toContainText('legacy-unguarded-secret');
+    await expect(page.locator('[data-reading-content]')).toContainText('history-public-token');
     if (role === 'guest') {
       if (siteTheme === 'cactus') {
         await expect(page.locator('#toc .toc-text')).toHaveText(['Historical public heading']);
@@ -828,7 +847,7 @@ for (const role of ['guest', 'member', 'editor', 'admin'] as const) {
         await expect(page.locator('#toc-footer .toc-text')).toHaveText(['Public heading']);
       } else await expect(page.getByTestId('article-toc')).toHaveCount(0);
     }
-    const hiddenTokens = ['member-access-secret','editor-access-secret','author-access-secret','legacy-unguarded-secret'];
+    const hiddenTokens = ['member-access-secret','editor-access-secret','author-access-secret','history-public-token'];
     for (const url of ['/', '/posts/', '/tags/Access/', '/feed/rss', '/feed/atom', '/feed/json', '/sitemap.xml']) {
       const response = await page.request.get(url);
       expect(response.status()).toBe(200);
@@ -853,7 +872,7 @@ for (const role of ['guest', 'member', 'editor', 'admin'] as const) {
       }
     }
     if (role === 'guest' || role === 'member') {
-      const response = await page.request.post('/account/publish', {maxRedirects:0, form:{title:'Forbidden',slug:'forbidden-access',content:'not allowed',template:'1',visibility:'public'},headers:{Origin:new URL(page.url()).origin}});
+      const response = await page.request.post('/account/publish', {maxRedirects:0, form:{title:'Forbidden',slug:'forbidden-access',content:'not allowed',object_type: 'Article', template:'1',visibility:'public'},headers:{Origin:new URL(page.url()).origin}});
       expect(response.status()).not.toBe(200);
     }
     if (process.env.SOLITUDES_ACCESS_SCREENSHOTS) {
@@ -1497,7 +1516,7 @@ test('Unicode article URLs survive publishing, metadata, sign-in links and renam
   const renamed = `改名-${siteTheme} C#? % + &`;
   const origin = new URL(page.url()).origin;
   const published = await page.request.post('/account/publish', {headers:{Origin:origin}, form:{
-    id:articleID, title:'Unicode URL round-trip', slug:renamed, content:'Unicode URL body', template:'1', visibility:'public',
+    id:articleID, title:'Unicode URL round-trip', slug:renamed, content:'Unicode URL body', object_type: 'Article', template:'1', visibility:'public',
   }});
   expect(published.status()).toBe(200);
   const old = await page.request.get('/' + encodeURIComponent(slug), {maxRedirects:0});
@@ -1505,7 +1524,7 @@ test('Unicode article URLs survive publishing, metadata, sign-in links and renam
   expect(decodeURIComponent(new URL(old.headers().location!, origin).pathname)).toBe('/' + renamed);
   expect((await page.goto(old.headers().location!, {waitUntil:'domcontentloaded'}))!.status()).toBe(200);
   const rejected = await page.request.post('/account/publish', {headers:{Origin:origin}, form:{
-    id:articleID, title:'Unicode URL round-trip', slug:'POSTS', content:'Unicode URL body', template:'1', visibility:'public',
+    id:articleID, title:'Unicode URL round-trip', slug:'POSTS', content:'Unicode URL body', object_type: 'Article', template:'1', visibility:'public',
   }});
   expect(rejected.status()).toBe(400);
   expect((await page.request.get('/' + encodeURIComponent(renamed))).status()).toBe(200);
@@ -2758,7 +2777,7 @@ test('reader circle defaults to visible and supports opt-out and rejoin without 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(394);
 });
 
-test('public feeds credit the post authors without exposing the legacy admin address', async ({ page }) => {
+test('public feeds credit the post authors without exposing the administrator email address', async ({ page }) => {
   test.skip(!adminEmail || !articleSlug, 'Requires isolated multi-author feed fixtures.');
   const response = await page.request.get('/feed/json');
   expect(response.status()).toBe(200);
@@ -3963,8 +3982,9 @@ test('comment mentions pick real accounts at the caret without changing the repl
   await expect(page.getByTestId('site-article')).toContainText(articleTitle!);
   await expect(page.locator('.h-entry')).toHaveCount(1);
   await expect(page.locator('.h-entry .e-content a.mention')).toHaveText('@Browser Follower');
-  await expect(page.locator('.h-entry .u-in-reply-to')).toHaveAttribute('href', new RegExp('/' + articleSlug + '$'));
-  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href',new RegExp('/' + articleSlug + '$'));
+  const site = new URL(page.url());
+  await expect(page.locator('.h-entry .u-in-reply-to')).toHaveAttribute('href', `${site.origin}/${articleSlug}/v1`);
+  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', `https://${site.host}/${articleSlug}`);
   await expect(posted).toHaveClass(/comment-focused/);
   await expect(page.getByTestId('comment-location')).toBeInViewport();
   await page.getByTestId('comment-back-to-article').click();
@@ -4200,7 +4220,9 @@ test('closed articles and pages remain error-free for all viewer roles', async (
       await expect(page.getByTestId('comment-entry')).toHaveCount(1);
       await expect(page.getByTestId('comment-reply')).toHaveCount(0);
       // The notice says when comments closed; a reply held since then stays hidden (one entry above).
-      await expect(page.getByTestId('comments-closed')).toContainText('2026');
+      const closureTime = page.getByTestId('comments-closed').locator('time');
+      await expect(closureTime).toHaveAttribute('datetime', '2026-12-01T09:00:00Z');
+      await expect(closureTime).toContainText('2026');
       expect(errors).toEqual([]);
     }
     if (role !== 'guest') {
@@ -6569,7 +6591,7 @@ test('a pictured piece keeps its image in the article and follows the theme layo
   // Two pictured pieces: the newer becomes the lead, the older the first story below it.
   for (const [slug, title] of [[`pictured-older-${stamp}`, 'A pictured story'], [`pictured-newer-${stamp}`, 'A second pictured story']] as const) {
     const response = await page.request.post('/account/publish', { maxRedirects: 0, headers: { Origin: origin },
-      form: { title, slug, content: `The opening line of ${title}.\n\n![A desk](/logo.png)\n\nMore of the story follows here.`, template: '1', visibility: 'public' } });
+      form: { title, slug, content: `The opening line of ${title}.\n\n![A desk](/logo.png)\n\nMore of the story follows here.`, object_type: 'Article', template: '1', visibility: 'public' } });
     expect(response.status(), slug).toBeLessThan(400);
   }
   await page.context().clearCookies();

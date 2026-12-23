@@ -205,16 +205,19 @@ func TestPostgresQuoteApproval(t *testing.T) {
 		t.Fatal("the original author must receive the proposed text with the quote request")
 	}
 	id := rows[0].ObjectID
-	get := func(want int) string {
+	readQuote := func() activitypub.Object {
 		t.Helper()
 		code, b, _ := s.get(t, strings.TrimPrefix(id, publicBaseURL()), "")
-		if code != want {
-			t.Fatalf("quote GET %d want %d", code, want)
+		var obj activitypub.Object
+		if code != http.StatusOK || json.Unmarshal(b, &obj) != nil || obj.String("id") != id {
+			t.Fatalf("quote GET %d: %s", code, b)
 		}
-		return string(b)
+		return obj
 	}
-	if body := get(200); !strings.Contains(body, "my opinion") || strings.Contains(body, "quote-inline") || strings.Contains(body, "public text") {
-		t.Fatal(body)
+	pending := readQuote()
+	content := pending.String("content")
+	if pending.String("quote") != post.ObjectID || pending["quoteAuthorization"] != nil || !strings.Contains(content, "my opinion") || strings.Contains(content, post.ObjectID) || strings.Contains(content, "public text") {
+		t.Fatalf("unexpected pending quote: %v", pending)
 	}
 	stampID := f.server.URL + "/notes/stamp"
 	stamp := map[string]any{"id": stampID, "type": "QuoteAuthorization", "attributedTo": actor.ID, "interactingObject": id, "interactionTarget": post.ObjectID}
@@ -226,8 +229,8 @@ func TestPostgresQuoteApproval(t *testing.T) {
 	if err := handleActivity(t.Context(), answer, &impersonator, &s.author); err != nil {
 		t.Fatal(err)
 	}
-	if body := get(200); !strings.Contains(body, "my opinion") || strings.Contains(body, "quote-inline") || strings.Contains(body, "public text") {
-		t.Fatal(body)
+	if obj := readQuote(); obj.String("content") != content || obj.String("quote") != post.ObjectID || obj["quoteAuthorization"] != nil {
+		t.Fatalf("wrong signer changed public quote: %v", obj)
 	}
 	if err := s.db.Order("activity desc").Find(&rows).Error; err != nil || len(rows) != 2 || rows[1].Activity != "Create Note" || !strings.Contains(rows[1].Payload, "my opinion") || rows[0].Activity != "QuoteRequest" || rows[0].ObjectID != id || rows[0].Inbox != actor.Inbox {
 		t.Fatalf("wrong signer changed pending quote: %v %+v", err, rows)
@@ -235,8 +238,8 @@ func TestPostgresQuoteApproval(t *testing.T) {
 	if err := handleActivity(t.Context(), answer, actor, &s.author); err != nil {
 		t.Fatal(err)
 	}
-	if body := get(200); !strings.Contains(body, stampID) || !strings.Contains(body, "quote-inline") {
-		t.Fatal("missing approved quote or stamp")
+	if obj := readQuote(); obj.String("content") != content || obj.String("quote") != post.ObjectID || obj.String("quoteAuthorization") != stampID {
+		t.Fatalf("approval must only add authorization: %v", obj)
 	}
 	if err := s.db.Order("activity desc").Find(&rows).Error; err != nil || len(rows) != 2 || rows[0].Activity != "Update Note" || !strings.Contains(rows[0].Payload, stampID) {
 		t.Fatalf("approval must update the existing post %v %+v", err, rows)
@@ -247,8 +250,8 @@ func TestPostgresQuoteApproval(t *testing.T) {
 	if err := handleActivity(t.Context(), answer, actor, &s.author); err != nil {
 		t.Fatal(err)
 	}
-	if body := get(200); !strings.Contains(body, "my opinion") || strings.Contains(body, post.ObjectID) || strings.Contains(body, stampID) {
-		t.Fatal(body)
+	if obj := readQuote(); obj.String("content") != content || obj.Embedded("quote").Type() != "Tombstone" || obj["quoteAuthorization"] != nil {
+		t.Fatalf("revoked quote: %v", obj)
 	}
 	if err := s.db.Find(&rows).Error; err != nil || len(rows) == 0 {
 		t.Fatal(err)
@@ -788,7 +791,7 @@ func TestPostgresPublicQuoteLifecycle(t *testing.T) {
 		t.Fatalf("pending quote missing from outbox: %v", ids)
 	}
 	obj := read(id + "/activity").Embedded("object")
-	if !obj.IsPublic() || obj.String("quote") != post.ObjectID || !strings.Contains(obj.String("content"), "my public sentence") || strings.Contains(obj.String("content"), "quote-inline") || strings.Contains(obj.String("content"), "remote sentence") {
+	if !obj.IsPublic() || obj.String("quote") != post.ObjectID || obj["quoteAuthorization"] != nil || !strings.Contains(obj.String("content"), "my public sentence") || strings.Contains(obj.String("content"), post.ObjectID) || strings.Contains(obj.String("content"), "remote sentence") || strings.Contains(obj.String("content"), "forbidden") {
 		t.Fatalf("public Create: %v", obj)
 	}
 	edit := func(visibility model.ArticleVisibility, text string) {
@@ -840,13 +843,14 @@ func TestPostgresPublicQuoteLifecycle(t *testing.T) {
 		t.Errorf("authorization missing from the original author's copy: %v", updates)
 	}
 	edit(model.VisibilityPublic, "edited after approval")
-	if obj := read(id); obj.String("quoteAuthorization") != stamp || !strings.Contains(obj.String("content"), "quote-inline") {
-		t.Fatalf("lost quote on edit: %v", obj)
+	approved := read(id)
+	if approved.String("quote") != post.ObjectID || approved.String("quoteAuthorization") != stamp || !strings.Contains(approved.String("content"), "edited after approval") || strings.Contains(approved.String("content"), post.ObjectID) {
+		t.Fatalf("unexpected quote on edit: %v", approved)
 	}
 	if err := handleActivity(t.Context(), activitypub.Object{"type": "Delete", "actor": bob.ID, "object": stamp}, bob, &s.author); err != nil {
 		t.Fatal(err)
 	}
-	if obj := read(id); obj.Embedded("quote").Type() != "Tombstone" || !strings.Contains(obj.String("content"), "edited after approval") || strings.Contains(obj.String("content"), "quote-inline") {
+	if obj := read(id); obj.Embedded("quote").Type() != "Tombstone" || obj["quoteAuthorization"] != nil || obj.String("content") != approved.String("content") {
 		t.Errorf("revoked quote: %v", obj)
 	}
 	var stale int64

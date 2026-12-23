@@ -47,7 +47,7 @@
             <a href="/{{pathEscape .Data.article.Slug}}" data-testid="comment-back-to-article">↑ {{.Tr.T "comment_back_to_article"}}</a>
         </div>
         {{template "site/comments_entry" (dict "viewer" (and .Data.current_public_article .Account) "comments" .Data.article.Comments "tr" .Tr "Conf" $.Conf "webmention_form" .Data.webmention_form "closed" .Data.article.DisableComment)}}
-        {{if .Data.article.DisableComment}}<p class="comments-closed" data-testid="comments-closed">{{with .Data.article.CommentsClosedDate}}{{if not .IsZero}}{{$.Tr.T "comments_closed_on" (tf . ($.Tr.T "date_format"))}}{{else}}{{$.Tr.T "comments_closed"}}{{end}}{{end}}</p>{{end}}
+        {{if .Data.article.DisableComment}}<p class="comments-closed" data-testid="comments-closed">{{.Tr.T "comments_closed"}}{{with .Data.article.CommentsClosedAt}} <time datetime="{{iso8601 .}}">{{tf . ($.Tr.T "date_format")}}</time>{{end}}</p>{{end}}
         {{template "site/pagination" (dict "nav" .Data.comment_navigation "tr" .Tr)}}
     </div>
   </div>

@@ -11,16 +11,6 @@ import (
 	"github.com/naiba/solitudes/pkg/translator"
 )
 
-const privateArticleContent = "Private Article"
-
-func maskPrivateArticleContent(article *model.Article, authorized bool) {
-	if article == nil || article.Public() || authorized {
-		return
-	}
-	article.Content = privateArticleContent
-	article.Toc = nil
-}
-
 func canReadArticle(account *model.Account, article *model.Article) bool {
 	if article == nil {
 		return false

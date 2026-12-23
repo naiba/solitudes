@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -15,6 +15,50 @@ import (
 	"github.com/naiba/solitudes/pkg/siteurl"
 	"github.com/naiba/solitudes/pkg/translator"
 )
+
+func parseArticleVersion(value string, maximum uint) (uint, bool) {
+	if len(value) < 2 || len(value) > 21 || value[0] != 'v' {
+		return 0, false
+	}
+	version, err := strconv.ParseUint(value[1:], 10, strconv.IntSize)
+	if err != nil || version == 0 || version > uint64(maximum) || value != "v"+strconv.FormatUint(version, 10) {
+		return 0, false
+	}
+	return uint(version), true
+}
+
+// The main document and explicit editions have distinct backlink identities.
+// Only a canonical, positive version may follow the escaped slug.
+func articleLinkParts(path string) (string, uint, bool) {
+	segment, edition, versioned := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+	slug, err := siteurl.DecodeArticleSlug(segment)
+	if err != nil || !versioned {
+		return slug, 0, err == nil
+	}
+	version, ok := parseArticleVersion(edition, ^uint(0))
+	return slug, version, ok
+}
+
+func articleLinkVersion(address string) uint {
+	u, err := url.Parse(address)
+	if err != nil {
+		return 0
+	}
+	_, version, _ := articleLinkParts(u.EscapedPath())
+	return version
+}
+
+func articleVersionExists(db *gorm.DB, article *model.Article, version uint) (bool, error) {
+	if version == 0 || version == article.Version {
+		return true, nil
+	}
+	if version > article.Version {
+		return false, nil
+	}
+	var count int64
+	err := db.Model(&model.ArticleHistory{}).Where("article_id=? AND version=?", article.ID, version).Count(&count).Error
+	return count != 0, err
+}
 
 func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	// Route parameters are escaped path segments; decode once before lookup so
@@ -33,12 +77,23 @@ func article(writer http.ResponseWriter, httpRequest *http.Request) error {
 	return renderArticle(writer, httpRequest, a, "")
 }
 
+// Keep server-side comment pagination when the current edition resolves
+// to its canonical URL. Browsers carry the original fragment across the hop.
+func redirectArticleVersion(w http.ResponseWriter, r *http.Request, path string) error {
+	target, err := mergeRedirectDestination(path, r.URL.RequestURI())
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	return redirectResponse(w, r, target, http.StatusMovedPermanently)
+}
+
 // A comment's stable Webmention source is a view of the same article. It
 // must use the same permissions, pagination, canonical URL and templates.
 func renderArticle(writer http.ResponseWriter, httpRequest *http.Request, a model.Article, verificationID string) error {
-	// BugFix: TemplateID 为 0 时 TemplateIndex 查不到映射，导致模板名变成 "site/" 而报错
-	if _, ok := solitudes.TemplateIndex[a.TemplateID]; !ok {
-		a.TemplateID = solitudes.ArticleTemplateID
+	templateName, ok := solitudes.TemplateIndex[a.TemplateID]
+	if !ok {
+		return page404(writer, httpRequest)
 	}
 	if len(a.Tags) == 0 {
 		a.Tags = nil
@@ -67,19 +122,16 @@ func renderArticle(writer http.ResponseWriter, httpRequest *http.Request, a mode
 	}
 	var title string
 	// load history
-	if routeParam(httpRequest, "version") != "" {
-		versionParam := routeParam(httpRequest, "version")
-		if len(versionParam) < 2 || versionParam[0] != 'v' {
+	if versionParam := routeParam(httpRequest, "version"); versionParam != "" {
+		version, ok := parseArticleVersion(versionParam, a.Version)
+		if !ok {
 			return page404(writer, httpRequest)
 		}
-		version, err := strconv.ParseUint(versionParam[1:], 10, strconv.IntSize)
-		if err != nil || version == 0 {
-			return page404(writer, httpRequest)
+		if version == a.Version {
+			return redirectArticleVersion(writer, httpRequest, siteurl.ArticlePath(a.Slug))
 		}
-		if uint(version) == a.Version {
-			return redirectResponse(writer, httpRequest, siteurl.ArticlePath(a.Slug), http.StatusMovedPermanently)
-		}
-		a, err = loadArticleRevision(writer, httpRequest, a, uint(version))
+		var err error
+		a, err = loadArticleRevision(solitudes.System.DB.WithContext(httpRequest.Context()), a, version)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return page404(writer, httpRequest)
@@ -87,7 +139,7 @@ func renderArticle(writer http.ResponseWriter, httpRequest *http.Request, a mode
 			return fmt.Errorf("failed to fetch article history: %w", err)
 		}
 		a.Title = noteTitle(a.Title, a.GeneratedNoteTitle, dateLayout)
-		title = fmt.Sprintf("%s v%d", a.Title, a.Version)
+		title = strings.TrimSpace(fmt.Sprintf("%s v%d", a.Title, a.Version))
 	} else {
 		a.Title = noteTitle(a.Title, a.GeneratedNoteTitle, dateLayout)
 		title = a.Title
@@ -178,6 +230,7 @@ func renderArticle(writer http.ResponseWriter, httpRequest *http.Request, a mode
 			return fmt.Errorf("failed to load webmentions: %w", err)
 		}
 		data["webmentions"] = mentions
+		var links []string
 		if !isOldVersion {
 			data["current_public_article"] = &a
 			if err := loadCommentInteractions(solitudes.System.DB, &a, currentAccount(writer, httpRequest)); err != nil {
@@ -194,20 +247,19 @@ func renderArticle(writer http.ResponseWriter, httpRequest *http.Request, a mode
 				}
 				data["likes"] = likes
 			}
-			links := "<" + articleMarkdownURL(&a) + ">; rel=\"alternate\"; type=\"text/markdown\", <" + publicBaseURL() + "/llms.txt>; rel=\"describedby\""
-			// Webmention discovery (§3.1.2): the HTTP header works for every
-			// theme, including custom ones that do not print <link rel>.
-			// Closed comments still accept Webmentions (held until comments
-			// reopen), so the endpoint stays advertised; only the form goes.
-			if webmentionEnabled() {
-				links += ", <" + webmentionEndpointURL() + ">; rel=\"webmention\""
-				data["webmention_endpoint"] = webmentionEndpointURL()
-				data["webmention_form"] = !a.DisableComment
-			}
-			writer.Header().Set("Link", links)
+			links = append(links, "<"+articleMarkdownURL(&a)+`>; rel="alternate"; type="text/markdown"`, "<"+publicBaseURL()+`/llms.txt>; rel="describedby"`)
+		}
+		// Discovery also works on historical pages and while comments are closed.
+		if webmentionEnabled() {
+			data["webmention_endpoint"] = webmentionEndpointURL()
+			data["webmention_form"] = !isOldVersion && !a.DisableComment
+			links = append(links, "<"+webmentionEndpointURL()+`>; rel="webmention"`)
+		}
+		if len(links) > 0 {
+			writer.Header().Set("Link", strings.Join(links, ", "))
 		}
 	}
-	return renderPage(writer, httpRequest, http.StatusOK, "site/"+solitudes.TemplateIndex[a.TemplateID], injectSiteData(writer, httpRequest, data))
+	return renderPage(writer, httpRequest, http.StatusOK, "site/"+templateName, injectSiteData(writer, httpRequest, data))
 }
 
 func relatedSiblingArticle(p *model.Article, account *model.Account) (prev model.Article, next model.Article) {

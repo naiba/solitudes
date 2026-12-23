@@ -326,7 +326,7 @@ func (s *oidcStorage) GetRefreshTokenInfo(ctx context.Context, clientID, raw str
 
 func (s *oidcStorage) RevokeToken(ctx context.Context, tokenOrID, subject, clientID string) *oidc.Error {
 	if subject != "" {
-		// SDK legacy decryption can misidentify opaque garbage as ID:subject.
+		// The SDK can misidentify a malformed token as ID:subject.
 		// Unknown credentials are RFC 7009 no-ops, not UUID/UTF-8 SQL errors.
 		if _, err := uuid.ParseUUID(tokenOrID); err != nil {
 			return nil

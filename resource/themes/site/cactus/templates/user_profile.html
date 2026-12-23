@@ -5,9 +5,6 @@
 <main id="main-content" class="public-profile" data-testid="public-profile">
   {{template "site/delivery_owner_notice" (dict "problems" .Data.delivery_problems "tr" .Tr)}}
   {{$showConnections := and .Data.connections .Data.connections.Tab}}
-  {{if $showConnections}}
-    <a class="profile-back" href="{{profilePath .Data.profile}}"><span aria-hidden="true">←</span> {{.Tr.T "profile_back"}}</a>
-  {{end}}
   <header class="public-profile-header h-card">
     <img class="public-profile-avatar u-photo" src="{{generatedAvatarURL .Data.profile.ID}}" alt="" width="112" height="112" data-testid="profile-avatar">
     <div class="public-profile-identity">
@@ -15,23 +12,31 @@
       {{if and .Account (ne .Account.ID .Data.profile.ID)}}{{template "site/report_button" (dict "kind" "user" "context" .Data.profile.Nickname "id" .Data.profile.ID "label" (.Tr.T "user_report"))}}{{end}}
       <p class="public-profile-meta">{{if ne .Data.profile.Role "user"}}<span class="comment-role role-{{.Data.profile.Role}}">{{if eq .Data.profile.Role "admin"}}{{.Tr.T "role_admin"}}{{else if eq .Data.profile.Role "editor"}}{{.Tr.T "role_editor"}}{{end}}</span>{{end}}<span>{{.Tr.T "joined_at"}} <time datetime="{{iso8601 .Data.profile.CreatedAt}}">{{tf .Data.profile.CreatedAt (.Tr.T "date_format")}}</time></span><a href="/readers/" data-testid="profile-reader-circle">{{.Tr.T "reader_circle"}}</a>{{if and .Account (eq .Account.ID .Data.profile.ID)}}<a href="/account/profile" data-testid="profile-edit-link">{{.Tr.T "edit_profile"}}</a>{{end}}</p>
       {{with .Data.connections}}
+      {{if not .Public}}
       <div class="profile-connections">
-        {{if .Following}}
-          {{if .Public}}<a href="{{profilePath $.Data.profile}}?tab=following"{{if eq .Tab "following"}} aria-current="page"{{end}}>{{end}}<span data-testid="profile-following-count">{{$.Tr.T "profile_following" .Following}}</span>{{if .Public}}</a>{{end}}
-        {{end}}
-        {{if .Followers}}
-          {{if .Public}}<a href="{{profilePath $.Data.profile}}?tab=followers"{{if eq .Tab "followers"}} aria-current="page"{{end}}>{{end}}<span data-testid="profile-follower-count">{{if eq .Followers "1"}}{{$.Tr.T "profile_one_follower"}}{{else}}{{$.Tr.T "profile_followers" .Followers}}{{end}}</span>{{if .Public}}</a>{{end}}
-        {{end}}
+        {{if .Following}}<span data-testid="profile-following-count">{{$.Tr.T "profile_following" .Following}}</span>{{end}}
+        {{if .Followers}}<span data-testid="profile-follower-count">{{if eq .Followers "1"}}{{$.Tr.T "profile_one_follower"}}{{else}}{{$.Tr.T "profile_followers" .Followers}}{{end}}</span>{{end}}
       </div>
+      {{end}}
       {{end}}
     </div>
   </header>
+  {{with .Data.connections}}
+  {{if and .Public (or .Following .Followers)}}
+  {{$profile := profilePath $.Data.profile}}
+  <nav class="profile-connections" aria-label="{{$.Tr.T "profile_navigation"}}">
+    <a href="{{$profile}}"{{if not .Tab}} aria-current="{{if $.Data.media_tab}}location{{else}}page{{end}}"{{end}}>{{$.Tr.T "profile_home"}}</a>
+    {{if .Following}}<a href="{{$profile}}?tab=following"{{if eq .Tab "following"}} aria-current="page"{{end}}>{{$.Tr.T "profile_following_title"}} <span data-testid="profile-following-count">{{.Following}}</span></a>{{end}}
+    {{if .Followers}}<a href="{{$profile}}?tab=followers"{{if eq .Tab "followers"}} aria-current="page"{{end}}>{{$.Tr.T "profile_followers_title"}} <span data-testid="profile-follower-count">{{.Followers}}</span></a>{{end}}
+  </nav>
+  {{end}}
+  {{end}}
   {{if $showConnections}}
     {{with .Data.connections}}
     {{$following := eq .Tab "following"}}
     {{$title := $.Tr.T "profile_followers_title"}}{{if $following}}{{$title = $.Tr.T "profile_following_title"}}{{end}}
     <section class="profile-connection-list" aria-labelledby="connection-title" data-tab="{{.Tab}}">
-      <h2 id="connection-title">{{$title}}</h2>
+      <h2 id="connection-title" class="sr-only">{{$title}}</h2>
       {{if .Entries}}
       <ul class="connection-list">
         {{range .Entries}}

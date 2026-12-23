@@ -617,10 +617,28 @@ func storeReaction(activity activitypub.Object, sender *model.RemoteActor) error
 		if err := tx.Model(&model.Webmention{}).Where("article_id=? AND source_digest=? AND remote_actor_id=? AND source=?", locked.ID, model.WebmentionSourceDigest(reaction.Source, sender.ID), sender.ID, reaction.Source).Count(&count).Error; err != nil || count != 0 {
 			return err
 		}
-		reaction.Target = publicBaseURL() + articlePathOf(locked)
+		reaction.ArticleVersion = federatedTargetVersion(activitypub.ID(activity["object"]), locked, nil)
+		reaction.Target = publicBaseURL() + siteurl.ArticleVersionPath(locked.Slug, reaction.ArticleVersion)
+		if !fitsWebmentionIndex(reaction.Source, reaction.Target) {
+			return rejectActivity("reaction has no usable id")
+		}
 		reaction.HeldWhileClosed = locked.DisableComment
 		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&reaction).Error
 	})
+}
+
+// localObjectFor has verified the address and the visibility of its target.
+// Object IDs have no edition, so resolve those under the article lock.
+func federatedTargetVersion(ref string, article *model.Article, parent *model.Comment) uint {
+	if strings.HasPrefix(ref, publicBaseURL()+"/") {
+		if version := articleLinkVersion(ref); version != 0 {
+			return version
+		}
+	}
+	if parent != nil && parent.Version != 0 {
+		return parent.Version
+	}
+	return article.Version
 }
 
 // storeRemoteReply turns a public reply to an article, or to a comment on
@@ -745,6 +763,7 @@ func storeRemoteReplyOnce(ctx context.Context, activity activitypub.Object, send
 		if ok, err := acceptsReplyToParent(tx, &comment, parent); err != nil || !ok {
 			return err
 		}
+		comment.Version = federatedTargetVersion(activitypub.ID(note["inReplyTo"]), locked, parent)
 		comment.HeldWhileClosed = locked.DisableComment
 		comment.MentionTargets, err = addressedCommentMentions(tx, note, sender.ID)
 		if err != nil {

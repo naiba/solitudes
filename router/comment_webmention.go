@@ -40,7 +40,7 @@ func refreshArticleWebmentions(tx *gorm.DB, article *model.Article, cm *model.Co
 	now := time.Now()
 	links := tx.Model(&model.SentWebmention{}).Select("target").Where("article_id=?", article.ID)
 	return tx.Model(&model.OutgoingWebmention{}).
-		Where("article_id=? AND source=? AND target IN (?)", article.ID, publicBaseURL()+articlePathOf(article), links).
+		Where("article_id=? AND source=? AND target IN (?) AND NOT withdrawn", article.ID, publicBaseURL()+articleVersionPath(article), links).
 		Where("status='sent' OR (status='pending' AND next_attempt_at<=?)", now).
 		Updates(map[string]any{
 			"status": model.OutgoingWebmentionPending, "next_attempt_at": gorm.Expr("CASE WHEN status='sent' THEN ? ELSE next_attempt_at END", now.Add(time.Minute)),
@@ -199,9 +199,9 @@ func markVerificationComment(a *model.Article, id string) error {
 		case cm.ReplyTo != nil && cm.ReplyAccountID != "":
 			cm.VerificationTarget = publicBaseURL() + "/replies/" + *cm.ReplyTo
 		case cm.ReplyTo != nil:
-			cm.VerificationTarget = publicBaseURL() + articlePathOf(a) + "#comment-" + *cm.ReplyTo
+			cm.VerificationTarget = publicBaseURL() + siteurl.ArticleVersionPath(a.Slug, cm.Version) + "#comment-" + *cm.ReplyTo
 		default:
-			cm.VerificationTarget = publicBaseURL() + articlePathOf(a)
+			cm.VerificationTarget = publicBaseURL() + siteurl.ArticleVersionPath(a.Slug, cm.Version)
 		}
 		return nil
 	}

@@ -10,7 +10,7 @@
   "url": "https://{{.Conf.Site.Domain}}/{{pathEscape .Data.article.Slug}}",
   "description": "{{.Desc}}",
   "datePublished": "{{iso8601 .Data.article.CreatedAt}}",
-  "dateModified": "{{iso8601 .Data.article.UpdatedAt}}",
+  {{if not .Data.article.UpdatedAt.IsZero}}"dateModified": "{{iso8601 .Data.article.UpdatedAt}}",{{end}}
   "author": {
     "@type": "Person",
     "name": "{{.Data.article.Author.Nickname}}",

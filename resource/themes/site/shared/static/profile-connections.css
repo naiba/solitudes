@@ -1,27 +1,54 @@
-.public-profile .profile-back {
-  display: inline-flex;
-  align-items: center;
-  gap: .4rem;
-  min-height: 44px;
-  margin-bottom: .75rem;
-  font-weight: 600;
-  text-underline-offset: .25em;
-}
-.profile-back span { font-size: 1.2em; }
 .public-profile-identity .p-name a { color: inherit; text-decoration: none; }
 .public-profile-identity .p-name a:is(:hover,:focus-visible) { text-decoration: underline; }
 .profile-connections {
   display: flex;
-  flex-wrap: wrap;
-  gap: .35rem 1.25rem;
-  margin-top: .35rem;
   font-size: .9em;
   font-variant-numeric: tabular-nums;
 }
-.profile-connections a { text-underline-offset: .25em; }
-.profile-connections [aria-current] { font-weight: 700; text-decoration: underline; }
-.profile-connection-list { margin-block: 1.25rem 3rem; }
-.profile-connection-list h2 { margin: 0 0 .75rem; }
+.public-profile-identity .profile-connections {
+  flex-wrap: wrap;
+  gap: .35rem 1.25rem;
+  margin-top: .35rem;
+}
+.public-profile-header:has(+ nav.profile-connections) { padding-bottom: .75rem; }
+#main-content > nav.profile-connections { margin-top: 0; }
+nav.profile-connections {
+  --profile-accent: var(--color-accent-text, var(--accent));
+  gap: 1.5em;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+.folio-container nav.profile-connections { justify-content: center; }
+.profile-connections a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .2em .45em;
+  min-height: 44px;
+  padding: .65em .3em;
+  margin-bottom: -1px;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: inherit;
+  text-decoration: none;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+.profile-connections a span {
+  min-width: 1.65em;
+  padding: 0 .45em;
+  border-radius: 1em;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  font: 600 .85em/1.65 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.profile-connections a:is(:hover,:focus-visible,[aria-current]) { color: var(--profile-accent); }
+.profile-connections a[aria-current] { border-bottom-color: currentColor; }
+nav.profile-connections + :not(.profile-connection-list) { margin-top: 1.25rem; }
+#main-content > .profile-connection-list { margin-block: 0 3rem; }
+.profile-connection-list .public-profile-empty { padding-block: 1rem; border-top: none; }
+.profile-connection-list .connection-list { border-top: none; }
 .connection-list {
   --connection-rule: color-mix(in srgb, currentColor 15%, transparent);
   margin: 0;
@@ -87,7 +114,8 @@
   font: 500 .75rem/1.6 system-ui, sans-serif;
 }
 @media (max-width: 480px) {
-  .profile-connections { column-gap: .85rem; }
+  nav.profile-connections { gap: 0; font-size: clamp(14px, 4.2vw, 1em); }
+  .profile-connections a { flex: 1 1 auto; padding-inline: .2em; }
   .connection-identity small { grid-column: 1 / -1; font-size: 14px; }
   .connection-kind { grid-row: 1; }
   .connection-list .connection-person { gap: .5rem; }

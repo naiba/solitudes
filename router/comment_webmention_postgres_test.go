@@ -22,7 +22,7 @@ import (
 func TestPostgresPublicCommentsRefreshArticleWebmentions(t *testing.T) {
 	s := readerInteractionSite(t, "indie")
 	verifyReader(t, s)
-	source := publicBaseURL() + articlePathOf(&s.post)
+	source := publicBaseURL() + articlePathOf(&s.post) + "/v1"
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	jobs := []model.OutgoingWebmention{}
 	for _, name := range []string{"active", "old-slug", "removed", "backoff", "failed", "no-endpoint", "in-flight"} {

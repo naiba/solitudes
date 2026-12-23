@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/blevesearch/bleve/v2"
@@ -53,7 +54,7 @@ func TestPostgresPublishSnapshotsTitleWithContent(t *testing.T) {
 	})
 	save := func(title, body, slug, newVersion string) int {
 		t.Helper()
-		form := url.Values{"id": {a.ID}, "title": {title}, "content": {body}, "slug": {slug}, "template": {"1"}, "new_version": {newVersion}}
+		form := url.Values{"id": {a.ID}, "title": {title}, "content": {body}, "slug": {slug}, "object_type": {model.ObjectArticle}, "visibility": {"public"}, "template": {"1"}, "new_version": {newVersion}}
 		form.Set("author_id", reader.ID)
 		form.Set("updated_by_id", reader.ID)
 		req := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(form.Encode()))
@@ -124,7 +125,7 @@ func TestPostgresPublishSnapshotsTitleWithContent(t *testing.T) {
 	}
 }
 
-func TestPostgresHistoricalTitleRenderingAndMissingTitle(t *testing.T) {
+func TestPostgresRevisionTitlesAcrossThemes(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)
 	if err := db.AutoMigrate(&model.Article{}, &model.ArticleHistory{}, &model.Comment{}, &model.Webmention{}); err != nil {
 		t.Fatal(err)
@@ -133,10 +134,11 @@ func TestPostgresHistoricalTitleRenderingAndMissingTitle(t *testing.T) {
 	if err := db.Create(&a).Error; err != nil {
 		t.Fatal(err)
 	}
+	earlierEdit := a.CreatedAt.Add(-24 * time.Hour).UTC().Truncate(time.Second)
 	historicalTitle := `旧标题 <img src=x onerror=alert(1)> & "引号"`
 	for _, row := range []model.ArticleHistory{
-		{ArticleID: a.ID, Version: 1, Content: "Title was never recorded"},
-		{ArticleID: a.ID, Version: 2, Title: historicalTitle, Content: "Previous body"},
+		{ArticleID: a.ID, Version: 1, Title: "First title", Content: "Original body"},
+		{ArticleID: a.ID, Version: 2, Title: historicalTitle, Content: "Previous body", CreatedAt: earlierEdit.Add(-time.Hour), UpdatedAt: earlierEdit},
 	} {
 		if err := db.Create(&row).Error; err != nil {
 			t.Fatal(err)
@@ -161,12 +163,12 @@ func TestPostgresHistoricalTitleRenderingAndMissingTitle(t *testing.T) {
 			if err := db.Model(&a).Update("template_id", template).Error; err != nil {
 				t.Fatal(err)
 			}
-			for _, locale := range []struct{ language, missing string }{{"zh-CN", "标题未记录"}, {"en", "Title not recorded"}} {
+			for _, language := range []string{"zh-CN", "en"} {
 				for _, version := range []struct{ path, title, suffix string }{
-					{"/v1", locale.missing, " v1"}, {"/v2", historicalTitle, " v2"}, {"", a.Title, ""},
+					{"/v1", "First title", " v1"}, {"/v2", historicalTitle, " v2"}, {"", a.Title, ""},
 				} {
 					req := httptest.NewRequest(http.MethodGet, "/"+a.Slug+version.path, nil)
-					req.Header.Set("Accept-Language", locale.language)
+					req.Header.Set("Accept-Language", language)
 					resp, err := testRequest(app, req)
 					if err != nil {
 						t.Fatal(err)
@@ -186,6 +188,13 @@ func TestPostgresHistoricalTitleRenderingAndMissingTitle(t *testing.T) {
 						}
 					}
 					if template == solitudes.ArticleTemplateID {
+						modified := doc.Find(`meta[property="article:modified_time"]`)
+						if version.path == "/v1" && modified.Length() != 0 {
+							t.Fatalf("%s emitted a modification date for an undated revision", theme)
+						}
+						if version.path == "/v2" && modified.AttrOr("content", "") != earlierEdit.Format(time.RFC3339) {
+							t.Fatalf("%s wrong modification date: %q", theme, modified.AttrOr("content", ""))
+						}
 						heading := doc.Find(`[data-testid="site-article"] h1`).First()
 						if strings.TrimSpace(heading.Text()) != version.title || heading.Find("img,script").Length() != 0 {
 							t.Fatalf("%s heading title missing or unescaped: %s", theme, heading.Text())
@@ -196,10 +205,6 @@ func TestPostgresHistoricalTitleRenderingAndMissingTitle(t *testing.T) {
 				}
 			}
 		}
-	}
-	var stored model.ArticleHistory
-	if err := db.Take(&stored, "article_id = ? AND version = 1", a.ID).Error; err != nil || stored.Title != "" {
-		t.Fatalf("missing title was backfilled: %+v %v", stored, err)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -51,6 +52,83 @@ func (r *webmentionReceiver) drain() []string {
 	return pings
 }
 
+func (r *webmentionReceiver) expect(t *testing.T, want ...string) {
+	t.Helper()
+	got := r.drain()
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("received %v, want %v", got, want)
+	}
+}
+
+func TestPostgresWebmentionFirstCitationSurvivesLaterEditions(t *testing.T) {
+	site, publish := editorSite(t)
+	other := newWebmentionReceiver(t)
+	first, second, third := other.server.URL+"/first", other.server.URL+"/second", other.server.URL+"/third"
+	const original = "https://example.test/hello-fediverse/v1 -> "
+	const next = "https://example.test/renamed/v2 -> "
+	article := site.post
+	save := func(version uint, links ...string) {
+		t.Helper()
+		article.Content = "Body."
+		for _, link := range links {
+			article.Content += " [link](" + link + ")"
+		}
+		form := articleForm(article, model.VisibilityPublic, "")
+		if article.Version != version {
+			form.Set("new_version", "1")
+		}
+		if code := publish(form); code != http.StatusOK {
+			t.Fatalf("publish v%d: %d", version, code)
+		}
+		if err := site.db.Take(&article, "id=?", article.ID).Error; err != nil || article.Version != version {
+			t.Fatalf("stored version %d, want %d: %v", article.Version, version, err)
+		}
+		sendDueWebmentions(newFediverseClient())
+	}
+	save(1, first, second)
+	other.expect(t, original+first, original+second)
+	save(1, second, first+"#other")
+	other.expect(t)
+	article.Slug = "renamed"
+	save(2, first, third)
+	other.expect(t, next+third)
+	save(3, first, second, third)
+	other.expect(t)
+	verifyReader(t, site)
+	if code, id := postComment(t, site, "Comment on the latest edition"); code != http.StatusOK || id == "" {
+		t.Fatalf("comment on v3: %d %q", code, id)
+	}
+	var pending int64
+	if err := site.db.Model(&model.OutgoingWebmention{}).Where("article_id=? AND status=?", article.ID, model.OutgoingWebmentionPending).Count(&pending).Error; err != nil || pending != 0 {
+		t.Fatalf("comment refreshed archived citations: %d pending, %v", pending, err)
+	}
+	save(3, first)
+	other.expect(t)
+	var links []model.SentWebmention
+	if err := site.db.Order("target").Find(&links).Error; err != nil || len(links) != 3 ||
+		links[0].Target != first || links[0].ArticleVersion != 1 || links[1].Target != second || links[1].ArticleVersion != 1 ||
+		links[2].Target != third || links[2].ArticleVersion != 2 {
+		t.Fatalf("first citations: %+v %v", links, err)
+	}
+	var history []model.ArticleHistory
+	if err := site.db.Order("version").Find(&history).Error; err != nil || len(history) != 2 ||
+		!strings.Contains(history[0].Content, second) || strings.Contains(history[1].Content, second) {
+		t.Fatalf("archived citations: %+v %v", history, err)
+	}
+	if code := publish(articleForm(article, model.VisibilityPrivate, "")); code != http.StatusOK {
+		t.Fatalf("withdraw: %d", code)
+	}
+	sendDueWebmentions(newFediverseClient())
+	other.expect(t, original+first, original+second, next+third)
+	if err := sendArticleWebmentions(&article, true); err != nil {
+		t.Fatal(err)
+	}
+	sendDueWebmentions(newFediverseClient())
+	other.expect(t)
+}
+
 func TestPostgresSendingWebmentionsTellsAddedRemovedAndWithdrawnLinks(t *testing.T) {
 	site := newFediverseTestSite(t)
 	other := newWebmentionReceiver(t)
@@ -61,18 +139,8 @@ func TestPostgresSendingWebmentionsTellsAddedRemovedAndWithdrawnLinks(t *testing
 		t.Fatal(err)
 	}
 	sendDueWebmentions(newFediverseClient())
-	source := "https://example.test/hello-fediverse"
-	checkBoth := func() {
-		t.Helper()
-		got := map[string]int{}
-		for _, ping := range other.drain() {
-			got[ping]++
-		}
-		if len(got) != 2 || got[source+" -> "+first] != 1 || got[source+" -> "+second] != 1 {
-			t.Fatalf("notifications: %v", got)
-		}
-	}
-	checkBoth()
+	source := "https://example.test/hello-fediverse/v1"
+	other.expect(t, source+" -> "+first, source+" -> "+second)
 	var remembered int64
 	if err := site.db.Model(&model.SentWebmention{}).Where("article_id = ?", article.ID).Count(&remembered).Error; err != nil {
 		t.Errorf("query: %v", err)
@@ -81,13 +149,13 @@ func TestPostgresSendingWebmentionsTellsAddedRemovedAndWithdrawnLinks(t *testing
 		t.Fatalf("remembered %d targets", remembered)
 	}
 
-	// The second link is removed: both are told, so the second site can withdraw the mention.
+	// Only the removed link needs to be rechecked.
 	article.Content = "Read [this](" + first + ")."
 	if err := sendArticleWebmentions(&article, false); err != nil {
 		t.Fatal(err)
 	}
 	sendDueWebmentions(newFediverseClient())
-	checkBoth()
+	other.expect(t, source+" -> "+second)
 	var remaining []model.SentWebmention
 	if err := site.db.Find(&remaining, "article_id=?", article.ID).Error; err != nil || len(remaining) != 1 || remaining[0].Target != first {
 		t.Fatalf("after edit: %v %v", remaining, err)
@@ -117,7 +185,7 @@ func TestPostgresSendingWebmentionsTellsAddedRemovedAndWithdrawnLinks(t *testing
 		t.Fatalf("outgoing log has %d rows, want 2", len(rows))
 	}
 	for _, row := range rows {
-		if row.Status != model.OutgoingWebmentionSent || row.Endpoint != other.server.URL+"/endpoint" || row.SentAt == nil || row.Error != "" {
+		if !row.Withdrawn || row.Status != model.OutgoingWebmentionSent || row.Endpoint != other.server.URL+"/endpoint" || row.SentAt == nil || row.Error != "" {
 			t.Errorf("outgoing row %+v, want sent through the endpoint", row)
 		}
 	}
@@ -183,6 +251,27 @@ func TestPostgresOutgoingWebmentionRecordsEachOutcome(t *testing.T) {
 	retry := find(post)
 	if retry.Status != model.OutgoingWebmentionPending || retry.Attempts != 1 || !strings.Contains(retry.Error, "503") || !retry.NextAttemptAt.After(time.Now()) {
 		t.Fatalf("server error must be retried later: %+v", retry)
+	}
+
+	// Dropping and restoring a link in later editions must not replace a
+	// pending first citation, reset its backoff or restart endpoint discovery.
+	for _, body := range []string{"removed", article.Content} {
+		article.Version++
+		article.Content = body
+		if err := sendArticleWebmentions(&article, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if row := find(post); row.ID != retry.ID || row.Source != retry.Source || row.Attempts != retry.Attempts ||
+		!row.NextAttemptAt.Equal(retry.NextAttemptAt) || !row.UpdatedAt.Equal(retry.UpdatedAt) || row.Withdrawn {
+		t.Fatalf("pending delivery changed: %+v", row)
+	}
+	if row := find(plain); row.Status != model.OutgoingWebmentionNoEndpoint || row.Attempts != 1 {
+		t.Fatalf("repeated discovery: %+v", row)
+	}
+	var countAfterEdits int64
+	if err := site.db.Model(&model.OutgoingWebmention{}).Count(&countAfterEdits).Error; err != nil || countAfterEdits != 2 {
+		t.Fatalf("unexpected deliveries: %d %v", countAfterEdits, err)
 	}
 
 	// Due again, the endpoint now refuses: that is final.

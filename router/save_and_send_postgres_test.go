@@ -168,7 +168,7 @@ func TestPostgresAnArticleChangeIsSavedWithItsDelivery(t *testing.T) {
 	})
 	failInserts(t, site.db, "fediverse_deliveries")
 	form := url.Values{"id": {site.post.ID}, "title": {site.post.Title}, "content": {"An edit nobody hears of"}, "slug": {site.post.Slug},
-		"template": {strconv.Itoa(int(solitudes.ArticleTemplateID))}, "visibility": {string(model.VisibilityPublic)}, "new_version": {"0"}}
+		"object_type": {model.ObjectArticle}, "template": {strconv.Itoa(int(solitudes.ArticleTemplateID))}, "visibility": {string(model.VisibilityPublic)}, "new_version": {"0"}}
 	request := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response, err := testRequest(app, request)

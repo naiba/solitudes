@@ -15,13 +15,13 @@ import (
 // like mention_targets. Never infer a relationship from text or a display name.
 var commentMentionContacts = `WITH RECURSIVE discussion_articles AS (
 	SELECT id, author_id, visibility FROM articles
-	WHERE id = @article OR (visibility IN ('public','') AND (author_id = @viewer OR id IN (
+	WHERE id = @article OR (visibility = 'public' AND (author_id = @viewer OR id IN (
 		SELECT article_id FROM comments WHERE account_id = @viewer
 		   OR (@remote AND @query <> '' AND source = 'activitypub')
 	)))
 ), ` + model.ArticleDiscussionCTE + `, participants AS (
 	SELECT c.id, c.account_id, c.created_at, c.remote_author_url, c.mention_targets,
-	       a.visibility IN ('public','') AS public_article, coalesce(c.article_id = @article, false) AS here,
+	       a.visibility = 'public' AS public_article, coalesce(c.article_id = @article, false) AS here,
 	       a.author_id = @viewer OR parent.account_id = @viewer AS responding,
 	       CASE WHEN c.reply_to IS NULL THEN a.author_id::text
 	            WHEN parent.source = '' THEN parent.account_id::text

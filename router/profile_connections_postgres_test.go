@@ -37,20 +37,35 @@ func TestPostgresPublicProfileConnections(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if status == http.StatusOK {
-					for _, selector := range []string{".public-profile .profile-back", ".public-profile-identity .p-name a"} {
-						link := doc.Find(selector)
-						if path == "" && link.Length() != 0 || path != "" && (link.Length() != 1 || link.AttrOr("href", "") != "/@morgan" || strings.TrimSpace(link.Text()) == "") {
-							t.Errorf("%s unexpected profile link %s", path, selector)
-						}
+				if status != http.StatusOK {
+					return doc
+				}
+				name := doc.Find(".public-profile-identity .p-name a")
+				if path == "" && name.Length() != 0 || path != "" && (name.Length() != 1 || name.AttrOr("href", "") != "/@morgan" || strings.TrimSpace(name.Text()) == "") {
+					t.Errorf("%s unexpected profile name link", path)
+				}
+				nav := doc.Find("nav.profile-connections")
+				if path != "" || nav.Length() > 0 {
+					current := "/@morgan"
+					if tab := r.URL.Query().Get("tab"); tab != "" {
+						current += "?tab=" + tab
+					}
+					selected := nav.Find("a[aria-current=page]")
+					if nav.Length() != 1 || nav.AttrOr("aria-label", "") == "" || selected.Length() != 1 || selected.AttrOr("href", "") != current {
+						t.Errorf("%s expected one current profile link to %s", path, current)
+					}
+					if first := nav.Find("a").First(); first.AttrOr("href", "") != "/@morgan" || first.Text() != "Profile" {
+						t.Errorf("%s missing first link back to profile", path)
 					}
 				}
 				return doc
 			}
 			for _, tab := range []string{"followers", "following"} {
-				if get("?tab="+tab, 200).Find(".public-profile-empty").Length() != 1 {
-					t.Errorf("missing empty state for %s", tab)
+				empty := get("?tab="+tab, 200)
+				if empty.Find(".public-profile-empty").Length() != 1 || empty.Find("nav.profile-connections a[aria-current] span").Text() != "0" {
+					t.Errorf("missing empty state or zero count for %s", tab)
 				}
+				get("?tab="+tab+"&page=2", 200)
 				get("?tab="+tab+"&page=0", 400)
 			}
 			const actor = "https://social.example/users/lin"
@@ -75,9 +90,9 @@ func TestPostgresPublicProfileConnections(t *testing.T) {
 				}
 			}
 			home := get("", 200)
-			for tab, total := range map[string]string{"followers": "2 followers", "following": "3 following"} {
-				link := home.Find(".profile-connections a[href='/@morgan?tab=" + tab + "']")
-				if strings.ReplaceAll(link.Text(), "\u00a0", " ") != total {
+			for tab, total := range map[string]string{"followers": "Followers 2", "following": "Following 3"} {
+				link := home.Find("nav.profile-connections a[href='/@morgan?tab=" + tab + "']")
+				if link.Length() != 1 || link.Text() != total {
 					t.Errorf("wrong %s link: %q", tab, link.Text())
 				}
 			}
@@ -123,7 +138,7 @@ func TestPostgresPublicProfileConnections(t *testing.T) {
 				t.Fatal(err)
 			}
 			private := get("", 200)
-			if private.Find(".profile-connections a").Length() != 0 || private.Find(".profile-connections span").Length() != 2 {
+			if private.Find("nav.profile-connections, .profile-connections a").Length() != 0 || private.Find(".profile-connections span").Length() != 2 {
 				t.Fatal("hidden lists must keep only the counts")
 			}
 			for _, tab := range []string{"following", "followers"} {

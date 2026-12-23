@@ -100,6 +100,7 @@ type RemoteBallot struct {
 // A quote grant binds one remote post to one publication generation. A
 // terminal decision survives replays of either the request or the quote.
 type QuoteGrant struct {
+	ArticleVersion uint
 	Public         bool `gorm:"not null;default:false"`
 	PublicRevision *time.Time
 	ID             string   `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`

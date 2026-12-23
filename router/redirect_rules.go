@@ -149,10 +149,7 @@ func resolveRedirect(db *gorm.DB, start string, viewer *model.Account, checkAcce
 		}
 		var target string
 		if result.RowsAffected == 0 {
-			if !matched {
-				return current, false, nil
-			}
-			target, err = currentRevisionRedirect(db, path, viewer, checkAccess)
+			target, err = articleRevisionRedirect(db, path, viewer, checkAccess)
 			if err != nil {
 				return "", matched, err
 			}

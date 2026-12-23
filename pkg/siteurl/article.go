@@ -5,6 +5,7 @@ package siteurl
 import (
 	"errors"
 	"net/url"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -37,6 +38,16 @@ func IsSystemPath(path string) bool {
 }
 
 func ArticlePath(slug string) string { return "/" + url.PathEscape(slug) }
+
+// ArticleVersionPath pins a link to the edition an event refers to. An
+// event with no known version can only identify the article itself.
+func ArticleVersionPath(slug string, version uint) string {
+	path := ArticlePath(slug)
+	if version == 0 {
+		return path
+	}
+	return path + "/v" + strconv.FormatUint(uint64(version), 10)
+}
 
 func validArticleSegment(slug string) bool {
 	return slug != "" && utf8.ValidString(slug) && slug != "." && slug != ".." &&

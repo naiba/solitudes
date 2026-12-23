@@ -11,79 +11,25 @@ import (
 	"github.com/naiba/solitudes/internal/model"
 )
 
-func TestMaskPrivateArticleContent(t *testing.T) {
-	tests := []struct {
-		name        string
-		article     model.Article
-		authorized  bool
-		wantContent string
-		wantTOC     bool
-	}{
-		{
-			name: "anonymous private article",
-			article: model.Article{
-				Visibility: model.VisibilityPrivate,
-				Content:    "secret body",
-				Toc:        []*model.ArticleTOC{{Title: "secret heading"}},
-			},
-			wantContent: privateArticleContent,
-		},
-		{
-			name: "authorized private article",
-			article: model.Article{
-				Visibility: model.VisibilityPrivate,
-				Content:    "secret body",
-				Toc:        []*model.ArticleTOC{{Title: "secret heading"}},
-			},
-			authorized:  true,
-			wantContent: "secret body",
-			wantTOC:     true,
-		},
-		{
-			name: "public article",
-			article: model.Article{
-				Content: "public body",
-				Toc:     []*model.ArticleTOC{{Title: "public heading"}},
-			},
-			wantContent: "public body",
-			wantTOC:     true,
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			maskPrivateArticleContent(&test.article, test.authorized)
-			if test.article.Content != test.wantContent {
-				t.Fatalf("content = %q, want %q", test.article.Content, test.wantContent)
-			}
-			if got := len(test.article.Toc) > 0; got != test.wantTOC {
-				t.Fatalf("TOC present = %t, want %t", got, test.wantTOC)
-			}
-		})
-	}
-}
-
 func TestPublicFeedItemsNeverIncludePrivateBody(t *testing.T) {
 	previous := solitudes.System
 	t.Cleanup(func() { solitudes.System = previous })
 	solitudes.System = (&solitudes.SysVariable{}).WithConfig(&model.Config{})
 	articles := []model.Article{
-		{ID: "private", Slug: "private", Visibility: model.VisibilityPrivate, Content: "unique-private-feed-secret", ContentWarning: "private-warning"},
-		{ID: "public", Slug: "public", Content: "public feed entry"},
-		{ID: "warned", Slug: "warned", ObjectType: model.ObjectNote, ContentWarning: "**ending**", Content: "unfolded"},
+		{ID: "private", Slug: "private", Visibility: model.VisibilityPrivate, Content: "restricted body", ContentWarning: "private warning"},
+		{ID: "unspecified", Slug: "unspecified", Content: "unspecified audience"},
+		{ID: "public", Slug: "public", Visibility: model.VisibilityPublic, Content: "public feed entry"},
+		{ID: "warned", Slug: "warned", Visibility: model.VisibilityPublic, ObjectType: model.ObjectNote, ContentWarning: "**ending**", Content: "unfolded"},
 	}
 	items := publicFeedItems(articles)
-	if len(items) != 3 || strings.Contains(items[0].Content+items[0].Description, "unique-private-feed-secret") {
-		t.Fatalf("private feed item leaked content: %+v", items)
+	if len(items) != 2 || items[0].Id != "urn:uuid:public" || items[1].Id != "urn:uuid:warned" {
+		t.Fatalf("feed should only contain explicitly public articles: %+v", items)
 	}
-	if strings.Contains(items[0].Content+items[0].Description, "private-warning") {
-		t.Error("private warning bypassed body masking")
+	if items[1].Description != "**ending**" || items[1].Content != "**ending**" {
+		t.Errorf("warning should be plain text in both fields: %+v", items[1])
 	}
-	if items[2].Description != "**ending**" || items[2].Content != "**ending**" {
-		t.Errorf("warning should be plain text in both fields: %+v", items[2])
-	}
-	if !strings.Contains(items[1].Content, "public feed entry") {
-		t.Fatalf("public feed item was redacted: %+v", items[1])
+	if !strings.Contains(items[0].Content, "public feed entry") {
+		t.Fatalf("public feed item was redacted: %+v", items[0])
 	}
 }
 
@@ -103,21 +49,10 @@ func TestBuildSearchQueryLimitsPrivateDocumentsToTitle(t *testing.T) {
 	}
 	defer index.Close()
 
-	documents := map[string]interface{}{
-		"private.1": struct {
-			Title     string
-			Content   string
-			IsPrivate bool
-		}{Title: "Confidential Roadmap", Content: "legacyprivatebodytoken", IsPrivate: true},
-		"public.1": struct {
-			Title     string
-			Content   string
-			IsPrivate bool
-		}{Title: "Public Roadmap", Content: "publicbodytoken", IsPrivate: false},
-		"legacy-public.1": struct {
-			Title   string
-			Content string
-		}{Title: "Legacy Public", Content: "legacypublicbodytoken"},
+	documents := map[string]any{
+		"private.1":      solitudes.ArticleSearchDocument{Title: "Confidential Roadmap", Content: "privatebodytoken", IsPrivate: true},
+		"public.1":       solitudes.ArticleSearchDocument{Title: "Public Roadmap", Content: "publicbodytoken"},
+		"unclassified.1": map[string]string{"Title": "Unclassified", "Content": "unclassifiedbodytoken"},
 	}
 	for id, document := range documents {
 		if err := index.Index(id, document); err != nil {
@@ -125,12 +60,12 @@ func TestBuildSearchQueryLimitsPrivateDocumentsToTitle(t *testing.T) {
 		}
 	}
 
-	privateBodyResult, err := index.Search(bleve.NewSearchRequest(buildSearchQuery("legacyprivatebodytoken")))
+	privateBodyResult, err := index.Search(bleve.NewSearchRequest(buildSearchQuery("privatebodytoken")))
 	if err != nil {
-		t.Fatalf("failed to search legacy private body: %v", err)
+		t.Fatalf("failed to search private body: %v", err)
 	}
 	if privateBodyResult.Total != 0 {
-		t.Fatalf("legacy private body matched %d document(s), want 0", privateBodyResult.Total)
+		t.Fatalf("private body matched %d document(s), want 0", privateBodyResult.Total)
 	}
 
 	privateTitleResult, err := index.Search(bleve.NewSearchRequest(buildSearchQuery("confidential")))
@@ -149,12 +84,12 @@ func TestBuildSearchQueryLimitsPrivateDocumentsToTitle(t *testing.T) {
 		t.Fatalf("public body result = %+v, want public.1", publicBodyResult.Hits)
 	}
 
-	legacyPublicResult, err := index.Search(bleve.NewSearchRequest(buildSearchQuery("legacypublicbodytoken")))
+	unclassified, err := index.Search(bleve.NewSearchRequest(buildSearchQuery("unclassifiedbodytoken")))
 	if err != nil {
-		t.Fatalf("failed to search legacy public body: %v", err)
+		t.Fatalf("failed to search unclassified body: %v", err)
 	}
-	if legacyPublicResult.Total != 0 {
-		t.Fatalf("legacy public body result = %+v, want no results for a document without an access policy", legacyPublicResult.Hits)
+	if unclassified.Total != 0 {
+		t.Fatalf("unclassified body result = %+v, want no results for a document without an access policy", unclassified.Hits)
 	}
 }
 
@@ -187,7 +122,7 @@ func TestBuildSearchResponsesRedactsUsingCurrentDatabaseState(t *testing.T) {
 		{
 			ID: "private-content.1",
 			Fragments: blevesearch.FieldFragmentMap{
-				"Content": {"legacy secret body"},
+				"Content": {"stale public highlight"},
 			},
 		},
 		{
@@ -207,7 +142,7 @@ func TestBuildSearchResponsesRedactsUsingCurrentDatabaseState(t *testing.T) {
 	articles := map[string]*model.Article{
 		"private-content": {ID: "private-content", Title: "Private content", Slug: "private-content", Version: 1, Visibility: model.VisibilityPrivate},
 		"private-title":   {ID: "private-title", Title: "Private title", Slug: "private-title", Version: 2, Visibility: model.VisibilityPrivate},
-		"public":          {ID: "public", Title: "Public", Slug: "public", Version: 1},
+		"public":          {ID: "public", Title: "Public", Slug: "public", Version: 1, Visibility: model.VisibilityPublic},
 	}
 
 	var matches []publicationMatch

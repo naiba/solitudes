@@ -213,7 +213,7 @@ func TestPostgresShortPostsGoOutAsNotes(t *testing.T) {
 	if len(tags) != 1 || activitypub.Object(tags[0].(map[string]any)).String("name") != "#life" {
 		t.Fatalf("tags %+v", tags)
 	}
-	if object.String("url") != publicBaseURL()+"/20261215093000" {
+	if object.String("url") != publicBaseURL()+"/20261215093000/v1" {
 		t.Fatalf("url %q", object.String("url"))
 	}
 	long := activitypub.Object(articleObject(&site.post))

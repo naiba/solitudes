@@ -4,7 +4,7 @@ import "gorm.io/gorm"
 
 // articleTree is a metadata-only adjacency traversal. The supplied visibility
 // scope is applied at every level, so an unreadable subtree cannot leak titles
-// or counters. UNION terminates even if old data contains a parent cycle.
+// or counters. UNION terminates even when the hierarchy contains a cycle.
 type articleTreeRow struct {
 	Article
 	RootID string

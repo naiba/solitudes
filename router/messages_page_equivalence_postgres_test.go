@@ -116,8 +116,7 @@ func TestPostgresMessagesPageMatchesMessagesReadWhole(t *testing.T) {
 			AuthorName: fmt.Sprintf("Sender %d", i), Summary: map[bool]string{true: "a warning"}[i%7 == 0]})
 	}
 
-	// Rows written before these columns had defaults, or by hand, hold
-	// NULL: read as empty, as gorm reads them.
+	// Optional reply and profile fields are nullable in remote_posts.
 	if err := db.Exec("UPDATE remote_posts SET in_reply_to = NULL, author_handle = NULL, author_url = NULL WHERE object_id LIKE ?", "%/notes/single-1%").Error; err != nil {
 		t.Fatal(err)
 	}

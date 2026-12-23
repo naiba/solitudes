@@ -137,9 +137,7 @@ func TestInvalidSettingsDoNotChangeConfigOrSave(t *testing.T) {
 	}
 }
 
-// The admin page posts both protocol switches with the rest of the form. A
-// client that leaves them out (an older page, a script) must not turn
-// federation off by omission: the switches are opt-out and default to on.
+// A partial settings update leaves omitted protocol switches unchanged.
 func TestSettingsSwitchFederationProtocols(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for _, dir := range []string{"resource/themes/site/cactus", "resource/themes/admin/default"} {

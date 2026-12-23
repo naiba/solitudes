@@ -459,7 +459,7 @@ func TestPostgresActorsThatCannotPublishArePausedAtStart(t *testing.T) {
 	if _, err := actorKey(site.reader.ID); err != nil {
 		t.Fatal(err)
 	}
-	// Left as an earlier version left a reader who opted in to federate.
+	// The editor lost publishing rights before the pause was queued.
 	if err := site.db.Model(&model.Account{}).Where("id = ?", site.reader.ID).Update("role", model.RoleUser).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -30,7 +30,7 @@ func shortPostObject(article *model.Article, content string) map[string]any {
 		"attributedTo": author,
 		"content":      body,
 		"mediaType":    "text/html",
-		"url":          publicBaseURL() + articlePathOf(article),
+		"url":          publicBaseURL() + articleVersionPath(article),
 		"published":    article.CreatedAt.UTC().Format(time.RFC3339Nano),
 		"to":           []string{activitypub.PublicAudience},
 		"cc":           []string{author + "/followers"},

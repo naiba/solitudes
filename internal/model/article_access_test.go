@@ -32,6 +32,20 @@ func TestArticleVisibilityMatrix(t *testing.T) {
 	}
 }
 
+func TestInvalidVisibilityDoesNotGrantReadAccess(t *testing.T) {
+	for _, visibility := range []ArticleVisibility{"", "unknown"} {
+		a := Article{Visibility: visibility, Content: "restricted", ContentWarning: "warning"}
+		if a.Public() || a.PublicPreview() != "" || a.PublicExcerpt(10) != "" {
+			t.Errorf("visibility %q exposed a public preview", visibility)
+		}
+		for _, account := range []*Account{nil, {Role: RoleUser}, {Role: RoleAdmin}} {
+			if a.CanRead(account) || a.ContentFor(account, nil) != "" {
+				t.Errorf("visibility %q granted access to %+v", visibility, account)
+			}
+		}
+	}
+}
+
 func TestTOCUsesMarkdownAST(t *testing.T) {
 	a := Article{Content: "# Visible\n\n```text\n# Not a heading\n```\n\nVisible setext\n---\n\n## Nested"}
 	a.GenTOC()

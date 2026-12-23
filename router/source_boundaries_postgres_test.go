@@ -161,9 +161,14 @@ func TestPostgresWebmentionPublicSourceHistory(t *testing.T) {
 		s := newFediverseTestSite(t)
 		before := s.post
 		before.TemplateID = solitudes.PageTemplateID
-		old := "https://example.test/" + before.Slug
+		old := "https://example.test/" + before.Slug + "/v1"
 		target := "https://other.example/story"
 		if err := s.db.Create(&model.SentWebmention{ArticleID: before.ID, Target: target}).Error; err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now()
+		if err := s.db.Create(&model.OutgoingWebmention{ArticleID: &before.ID, Source: old, Target: target,
+			Status: model.OutgoingWebmentionSent, SentAt: &now, NextAttemptAt: now}).Error; err != nil {
 			t.Fatal(err)
 		}
 		solitudes.System.Config().Federation.WebmentionDisabled = disabled
@@ -178,7 +183,7 @@ func TestPostgresWebmentionPublicSourceHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 		var rows []model.OutgoingWebmention
-		if err := s.db.Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].Source != old || rows[0].Target != target || rows[0].Status != model.OutgoingWebmentionPending {
+		if err := s.db.Find(&rows).Error; err != nil || len(rows) != 1 || !rows[0].Withdrawn || rows[0].Source != old || rows[0].Target != target || rows[0].Status != model.OutgoingWebmentionPending {
 			t.Errorf("disabled=%v withdrawal %+v %v", disabled, rows, err)
 		}
 	}

@@ -13,14 +13,14 @@ BEGIN
                WHERE c.article_id IS NOT NULL AND a.id IS NULL) THEN
         RAISE EXCEPTION 'Missing comment target';
     END IF;
-    IF EXISTS (SELECT FROM articles WHERE note_poll IS NOT NULL AND note_poll <> 'null'
-               AND (jsonb_array_length(note_poll->'Choices') IS NULL
-                    OR jsonb_array_length(note_poll->'Choices') < 2
-                    OR jsonb_array_length(note_poll->'Choices') IS DISTINCT FROM
-                       jsonb_array_length(note_poll->'Counts'))) THEN
+    IF EXISTS (SELECT FROM articles WHERE CASE
+               WHEN object_type <> 'Question' THEN note_poll IS NOT NULL
+               WHEN jsonb_typeof(note_poll->'Choices')='array' AND jsonb_typeof(note_poll->'Counts')='array'
+               THEN jsonb_array_length(note_poll->'Choices') < 2
+                    OR jsonb_array_length(note_poll->'Choices') <> jsonb_array_length(note_poll->'Counts')
+               ELSE true END) THEN
         RAISE EXCEPTION 'Invalid poll choices or tally';
     END IF;
-    -- Imported historical totals can exceed the number of recorded ballots.
     IF EXISTS (SELECT FROM note_votes v LEFT JOIN articles a ON v.article_id = a.id
                WHERE v.choice < 0 OR v.choice >= coalesce(jsonb_array_length(a.note_poll->'Choices'), 0)) THEN
         RAISE EXCEPTION 'Ballot refers to a missing choice';

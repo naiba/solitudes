@@ -29,7 +29,6 @@
     {"locale": "en", "key": "reader_library", "trans": "Notifications"},
     {"locale": "en", "key": "import_subscriptions", "trans": "Import subscriptions"},
     {"locale": "en", "key": "manage_redirects", "trans": "Manage redirects"},
-    {"locale": "en", "key": "revision_title_unavailable", "trans": "Title not recorded"},
     {"locale": "en", "key": "403_title", "trans": "403 Access denied"},
     {"locale": "en", "key": "403_msg", "trans": "You don't have permission to view this page."},
     {"locale": "en", "key": "500_title", "trans": "500 Something went wrong"},

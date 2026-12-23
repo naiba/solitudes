@@ -113,10 +113,7 @@ func (t Article) GetIndexID() string {
 
 // BeforeSave hook
 func (t *Article) BeforeSave(tx *gorm.DB) (err error) {
-	if t.Visibility == "" {
-		t.Visibility = VisibilityPublic
-	}
-	if !t.Visibility.Valid() {
+	if t.Visibility != "" && !t.Visibility.Valid() {
 		return fmt.Errorf("invalid article visibility %q", t.Visibility)
 	}
 	t.ParseTags()
@@ -239,15 +236,6 @@ func (t *Article) GenTOC() {
 	})
 }
 
-// CommentsClosedDate returns when comments were closed, or the zero time when
-// they are open or the date is unknown, so templates can print it directly.
-func (a Article) CommentsClosedDate() time.Time {
-	if !a.DisableComment || a.CommentsClosedAt == nil {
-		return time.Time{}
-	}
-	return *a.CommentsClosedAt
-}
-
 // ArticleMentionRetry contains only a handle visible to anonymous readers.
 type ArticleMentionRetry struct {
 	Handle string
@@ -267,10 +255,11 @@ type ArticleInteractionTotals struct {
 // ArticleLike is a local favourite. Reactions from other servers retain
 // their own delivery identities and moderation state in Webmention.
 type ArticleLike struct {
-	ID        string   `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
-	ArticleID string   `gorm:"type:uuid;not null;uniqueIndex:idx_article_liker"`
-	Article   *Article `gorm:"constraint:OnDelete:CASCADE"`
-	AccountID string   `gorm:"type:uuid;not null;uniqueIndex:idx_article_liker;index"`
-	Account   *Account `gorm:"constraint:OnDelete:CASCADE"`
-	CreatedAt time.Time
+	ArticleVersion uint
+	ID             string   `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
+	ArticleID      string   `gorm:"type:uuid;not null;uniqueIndex:idx_article_liker"`
+	Article        *Article `gorm:"constraint:OnDelete:CASCADE"`
+	AccountID      string   `gorm:"type:uuid;not null;uniqueIndex:idx_article_liker;index"`
+	Account        *Account `gorm:"constraint:OnDelete:CASCADE"`
+	CreatedAt      time.Time
 }

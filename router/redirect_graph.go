@@ -2,8 +2,6 @@ package router
 
 import (
 	"net/url"
-	"strconv"
-	"strings"
 
 	"gorm.io/gorm"
 
@@ -11,22 +9,24 @@ import (
 	"github.com/naiba/solitudes/pkg/siteurl"
 )
 
-func redirectRevision(path string) (string, uint64, bool) {
-	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
-	if len(parts) != 2 || !strings.HasPrefix(parts[1], "v") {
-		return "", 0, false
-	}
-	version, err := strconv.ParseUint(strings.TrimPrefix(parts[1], "v"), 10, strconv.IntSize)
-	if err != nil || version == 0 {
-		return "", 0, false
-	}
-	// Keep virtual revision edges aligned with article()'s single path decode,
-	// including literal percent signs and Unicode slugs.
-	slug, err := siteurl.DecodeArticleSlug(parts[0])
-	return slug, version, err == nil
+func redirectRevision(path string) (string, uint, bool) {
+	slug, version, ok := articleLinkParts(path)
+	return slug, version, ok && version != 0
 }
 
-func currentRevisionRedirect(db *gorm.DB, path string, viewer *model.Account, checkAccess bool) (string, error) {
+// Only automatic aliases identify an article. A manual redirect may lead
+// anywhere and cannot claim its destination's history or Webmentions.
+func renamedArticle(db *gorm.DB, slug string) (*model.Article, error) {
+	owner := db.Model(&model.RedirectRule{}).Select("article_id").Where("source_path=? AND article_id IS NOT NULL", siteurl.ArticlePath(slug))
+	var article model.Article
+	result := db.Where("id IN (?)", owner).Limit(1).Find(&article)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return nil, result.Error
+	}
+	return &article, nil
+}
+
+func articleRevisionRedirect(db *gorm.DB, path string, viewer *model.Account, checkAccess bool) (string, error) {
 	slug, version, ok := redirectRevision(path)
 	if !ok {
 		return "", nil
@@ -36,13 +36,26 @@ func currentRevisionRedirect(db *gorm.DB, path string, viewer *model.Account, ch
 	if result.Error != nil {
 		return "", result.Error
 	}
-	if result.RowsAffected == 0 || uint64(article.Version) != version {
+	if result.RowsAffected == 0 {
+		renamed, err := renamedArticle(db, slug)
+		if err != nil || renamed == nil {
+			return "", err
+		}
+		if checkAccess && !renamed.CanRead(viewer) {
+			return "", gorm.ErrRecordNotFound
+		}
+		if exists, err := articleVersionExists(db, renamed, version); err != nil || !exists {
+			return "", err
+		}
+		return siteurl.ArticleVersionPath(renamed.Slug, version), nil
+	}
+	if article.Version != version {
 		return "", nil
 	}
 	if checkAccess && !article.CanRead(viewer) {
 		return "", gorm.ErrRecordNotFound
 	}
-	return normalizedRedirectURL("/"+url.PathEscape(article.Slug), false)
+	return normalizedRedirectURL(siteurl.ArticlePath(article.Slug), false)
 }
 
 // Validate every source after a mutation, not just the new rule's downstream.
@@ -83,6 +96,7 @@ func validateRedirectGraph(tx *gorm.DB) error {
 		bySlug[article.Slug] = article
 	}
 	edges := make(map[string]string, len(rules))
+	aliases := make(map[string]model.Article)
 	for _, rule := range rules {
 		if redirectSystemPath(rule.SourcePath) {
 			continue
@@ -93,7 +107,8 @@ func validateRedirectGraph(tx *gorm.DB) error {
 			if !ok {
 				return gorm.ErrRecordNotFound
 			}
-			target = "/" + url.PathEscape(article.Slug)
+			target = siteurl.ArticlePath(article.Slug)
+			aliases[rule.SourcePath] = article
 		}
 		normalized, err := normalizedRedirectURL(target, false)
 		if err != nil {
@@ -105,21 +120,24 @@ func validateRedirectGraph(tx *gorm.DB) error {
 		}
 		edges[rule.SourcePath] = parsed.EscapedPath()
 	}
-	// A current-version article URL redirects to its base URL even without a
-	// managed rule. Include that edge or base -> base/vN creates a browser loop.
-	var implicit = make(map[string]string)
-	for _, target := range edges {
-		if _, overridden := edges[target]; overridden || redirectSystemPath(target) {
-			continue
+	// Follow implicit edges as we visit them. A renamed current edition
+	// can add two successive hops, either of which a manual rule may override.
+	next := func(path string) string {
+		if target, ok := edges[path]; ok {
+			return target
 		}
-		if slug, version, ok := redirectRevision(target); ok {
-			if article, exists := bySlug[slug]; exists && uint64(article.Version) == version {
-				implicit[target] = "/" + url.PathEscape(article.Slug)
+		slug, version, ok := redirectRevision(path)
+		if !ok {
+			return ""
+		}
+		if article, live := bySlug[slug]; live {
+			if article.Version == version {
+				return siteurl.ArticlePath(slug)
 			}
+		} else if owner, renamed := aliases[siteurl.ArticlePath(slug)]; renamed && version <= owner.Version {
+			return siteurl.ArticleVersionPath(owner.Slug, version)
 		}
-	}
-	for source, target := range implicit {
-		edges[source] = target
+		return ""
 	}
 	depths := make(map[string]int, len(edges))
 	visiting := make(map[string]bool, len(edges))
@@ -128,8 +146,8 @@ func validateRedirectGraph(tx *gorm.DB) error {
 		if redirectSystemPath(source) {
 			return 0, nil
 		}
-		target, exists := edges[source]
-		if !exists {
+		target := next(source)
+		if target == "" {
 			return 0, nil
 		}
 		if visiting[source] {

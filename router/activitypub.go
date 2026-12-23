@@ -39,8 +39,8 @@ func commentObjectID(commentID string) string { return publicBaseURL() + "/ap/co
 // comments, and Mastodon keeps a tombstone for each deleted object id: a
 // later Create with that id is dropped there, silently. Published again,
 // the article and its comments take ids carrying its federation
-// generation (model.Article.FederationGeneration). Generation 0 keeps the
-// plain ids, those of everything published before.
+// generation (model.Article.FederationGeneration). The first publication
+// uses the plain object ID.
 func articleObjectIDOf(article *model.Article) string {
 	return withFederationGeneration(articleObjectID(article.ID), article.FederationGeneration)
 }
@@ -785,7 +785,7 @@ func articleBodyObject(article *model.Article) map[string]any {
 		"summary":      html.EscapeString(mdExcerpt(content, 300)),
 		"content":      rendered,
 		"mediaType":    "text/html",
-		"url":          publicBaseURL() + articlePathOf(article),
+		"url":          publicBaseURL() + articleVersionPath(article),
 		"published":    article.CreatedAt.UTC().Format(time.RFC3339),
 		"to":           []string{activitypub.PublicAudience},
 		"cc":           []string{author + "/followers"},
@@ -808,6 +808,14 @@ func articleBodyObject(article *model.Article) map[string]any {
 
 // articlePathOf is the page of an article on this site.
 func articlePathOf(article *model.Article) string { return siteurl.ArticlePath(article.Slug) }
+
+func articleVersionPath(article *model.Article) string {
+	return siteurl.ArticleVersionPath(article.Slug, article.Version)
+}
+
+func federatedCommentPath(article *model.Article, comment *model.Comment) string {
+	return siteurl.ArticleVersionPath(article.Slug, comment.Version) + "#comment-" + comment.ID
+}
 
 // Public links identify a comment independently of its current discussion page.
 func publishedArticleCommentPath(article *model.Article, id string) string {
@@ -1076,7 +1084,7 @@ func commentObject(comment *model.Comment, article *model.Article) (map[string]a
 		"attributedTo": actorID(comment.Account.ID),
 		"inReplyTo":    inReplyTo,
 		"content":      fediverseCommentContent(comment),
-		"url":          publicBaseURL() + publishedArticleCommentPath(article, comment.ID),
+		"url":          publicBaseURL() + federatedCommentPath(article, comment),
 		"published":    comment.CreatedAt.UTC().Format(time.RFC3339),
 		"to":           []string{activitypub.PublicAudience},
 		"cc":           cc,
@@ -1132,7 +1140,7 @@ func fediverseComment(writer http.ResponseWriter, httpRequest *http.Request) err
 		if article == nil {
 			return redirectResponse(writer, httpRequest, replyPagePath(comment), http.StatusFound)
 		}
-		return redirectResponse(writer, httpRequest, publishedArticleCommentPath(article, comment.ID), http.StatusFound)
+		return redirectResponse(writer, httpRequest, federatedCommentPath(article, comment), http.StatusFound)
 	}
 	if comment.Private {
 		writer.Header().Set("Cache-Control", "private, no-store")

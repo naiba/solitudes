@@ -70,7 +70,7 @@ func TestSettingsEgressProxyIsValidatedAppliedAndKept(t *testing.T) {
 		t.Fatalf("valid proxy not saved and applied: running %q, saved %q, configured %v", solitudes.System.Config().Egress.Proxy, savedEgressProxy(t, cfg), egress.Configured())
 	}
 
-	// A form without the field (an older page, a script) keeps the proxy.
+	// Only an explicit empty value removes the proxy.
 	if status := postSettingsJSON(t, app, map[string]any{"site_title": "Other change"}); status != http.StatusOK {
 		t.Fatalf("save without proxy field: status %d", status)
 	}

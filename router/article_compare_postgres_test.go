@@ -17,12 +17,12 @@ import (
 
 func TestComparisonVersionValidation(t *testing.T) {
 	for _, s := range []string{"", "1", "v0", "v01", "v-1", "v+1", "v3", "v99999999999999999999999", "v1/../../admin", "v1...v2"} {
-		if _, ok := comparisonVersion(s, 2); ok {
+		if _, ok := parseArticleVersion(s, 2); ok {
 			t.Errorf("accepted version %q", s)
 		}
 	}
 	for _, s := range []string{"v1", "v2"} {
-		if _, ok := comparisonVersion(s, 2); !ok {
+		if _, ok := parseArticleVersion(s, 2); !ok {
 			t.Errorf("rejected %s", s)
 		}
 	}

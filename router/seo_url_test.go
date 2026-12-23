@@ -181,7 +181,7 @@ func TestArticleCitationMetadataAndServerRenderedCaptions(t *testing.T) {
 			if err := engine.Load(); err != nil {
 				t.Fatal(err)
 			}
-			story := &model.Article{Title: `A "quoted" story`, Slug: "image-story", Content: `![Description](/photo.png "Caption & source")`, Version: 3, DisableComment: true, SibilingArticle: &model.SibilingArticle{}}
+			story := &model.Article{Title: `A "quoted" story`, Slug: "image-story", Visibility: model.VisibilityPublic, Content: `![Description](/photo.png "Caption & source")`, Version: 3, DisableComment: true, SibilingArticle: &model.SibilingArticle{}}
 			// A signed-in reader can see an earlier image than an anonymous
 			// crawler. Every kind of preview must still use the public image.
 			story.Content = "```access:members\n![Members](/members.png)\n```\n\n" + story.Content

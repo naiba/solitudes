@@ -164,7 +164,7 @@ const ArticleDiscussionCTE = VisibleArticleCommentsCTE + `, discussion AS (
  SELECT article_id, id, created_at AS published, false AS webmention FROM visible_comments
  UNION ALL
  SELECT webmentions.article_id, webmentions.id, coalesce(webmentions.published_at,webmentions.created_at), true
- FROM webmentions JOIN discussion_articles a ON a.id=webmentions.article_id AND a.visibility IN ('','public')
+ FROM webmentions JOIN discussion_articles a ON a.id=webmentions.article_id AND a.visibility = 'public'
  WHERE webmentions.type='reply' AND webmentions.status='verified' AND NOT webmentions.is_spam AND NOT webmentions.held_while_closed
  AND ` + DistinctBlogReply + `
  AND (webmentions.target_comment_id IS NULL OR EXISTS (

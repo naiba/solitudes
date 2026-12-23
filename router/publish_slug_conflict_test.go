@@ -33,7 +33,7 @@ func TestPublishNewArticleRefusesSlugOfExistingArticle(t *testing.T) {
 	})
 	app.Post("/account/publish", publishHandler)
 
-	fields := url.Values{"id": {""}, "slug": {"taken-slug"}, "title": {"Brand new"}, "content": {"new text"}, "template": {"1"}, "visibility": {"public"}}
+	fields := url.Values{"id": {""}, "slug": {"taken-slug"}, "title": {"Brand new"}, "content": {"new text"}, "object_type": {model.ObjectArticle}, "template": {"1"}, "visibility": {"public"}}
 	request := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(fields.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response, err := testRequest(app, request)

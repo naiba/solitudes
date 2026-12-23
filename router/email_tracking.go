@@ -6,6 +6,7 @@ import (
 
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
+	"github.com/naiba/solitudes/pkg/siteurl"
 )
 
 // 1x1 transparent GIF pixel
@@ -80,5 +81,6 @@ func trackEmailReadRedirect(writer http.ResponseWriter, httpRequest *http.Reques
 		Update("email_read_status", readStatus).Error
 
 	// Like in-app notifications, locate the reply on the server even without JavaScript.
-	return redirectResponse(writer, httpRequest, commentLink(comment.Article, comment.ID), http.StatusFound)
+	path := siteurl.ArticleVersionPath(comment.Article.Slug, comment.Version)
+	return redirectResponse(writer, httpRequest, focusedCommentLink(path, comment.ID), http.StatusFound)
 }

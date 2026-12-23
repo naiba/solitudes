@@ -159,6 +159,7 @@ func receiveQuoteRequest(ctx context.Context, a activitypub.Object, sender *mode
 		if grant.State != "pending" {
 			grant.Excerpt = ""
 		}
+		grant.ArticleVersion = current.articleVersion()
 		q := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&grant)
 		if q.Error != nil || q.RowsAffected == 0 || grant.State == "pending" {
 			return q.Error

@@ -283,14 +283,16 @@ func publicFeedItems(articles []model.Article) []*feeds.Item {
 	for i := range articles {
 		// The feed has a shared singleflight key: never let an admin request
 		// publish private content to a concurrent anonymous subscriber.
+		if !articles[i].Public() {
+			continue
+		}
 		articles[i].Content = articles[i].PublicPreview()
-		maskPrivateArticleContent(&articles[i], false)
 		authorName := articles[i].Author.Nickname
 		if authorName == "" {
 			authorName = solitudes.System.Config().Site.SpaceName
 		}
 		var body, description string
-		if articles[i].Public() && articles[i].ContentWarning != "" {
+		if articles[i].ContentWarning != "" {
 			// Feed readers can render either field as HTML.
 			body = html.EscapeString(articles[i].Content)
 			description = body

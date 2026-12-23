@@ -18,9 +18,7 @@ import (
 	"github.com/naiba/solitudes/pkg/translator"
 )
 
-// Links in Markdown comments go through the redirect page like other links
-// readers write; comments from before Markdown stay plain text.
-func TestCommentHTMLRoutesLinksAndKeepsOldCommentsPlain(t *testing.T) {
+func TestCommentHTMLRoutesMarkdownLinksAndEscapesPlainText(t *testing.T) {
 	document, err := goquery.NewDocumentFromReader(strings.NewReader(string(commentHTML("See [this](https://example.com/a) and **that**.", true))))
 	if err != nil {
 		t.Fatal(err)
@@ -86,9 +84,7 @@ func TestCommentPreviewNeedsAnAccountAndRendersLikeTheComment(t *testing.T) {
 	}
 }
 
-// Every theme shows Markdown comments rendered and older comments as typed,
-// and offers the same formatting and preview controls in both languages.
-func TestThemesRenderMarkdownCommentsAndOldCommentsAsTyped(t *testing.T) {
+func TestThemesRenderMarkdownCommentsAndPlainFederatedReplies(t *testing.T) {
 	t.Chdir("..")
 	previous := translator.Trans
 	t.Cleanup(func() { translator.Trans = previous })
@@ -102,8 +98,8 @@ func TestThemesRenderMarkdownCommentsAndOldCommentsAsTyped(t *testing.T) {
 				t.Fatal(err)
 			}
 			article := &model.Article{Slug: "article"}
-			markdown := &model.Comment{ID: "markdown-comment", Nickname: "New", Content: "**bold** [link](https://example.com)", Markdown: true, Article: article}
-			plain := &model.Comment{ID: "plain-comment", Nickname: "Old", Content: "**kept** as typed", Article: article}
+			markdown := &model.Comment{ID: "markdown-comment", Nickname: "Reader", Content: "**bold** [link](https://example.com)", Markdown: true, Article: article}
+			plain := &model.Comment{ID: "plain-comment", Nickname: "Remote", Source: "activitypub", Content: "**kept** <b>as typed</b>", Article: article}
 			translated := &translator.Translator{Translator: tr, Trans: tr}
 			var output bytes.Buffer
 			if err := engine.Render(&output, "site/comments_entry", viewData{"Tr": translated, "tr": translated, "Conf": &model.Config{}, "comments": []*model.Comment{markdown, plain}}); err != nil {
@@ -119,10 +115,10 @@ func TestThemesRenderMarkdownCommentsAndOldCommentsAsTyped(t *testing.T) {
 			}
 			// Look at the comment's words only: Folio sets the author's name
 			// in <strong>, which is not the comment being reinterpreted.
-			old := document.Find("#comment-plain-comment")
-			body := old.Find(`[data-testid="comment-plain"]`)
-			if old.Find(`[data-testid="comment-markdown"]`).Length() != 0 || body.Length() != 1 || body.Children().Length() != 0 || strings.TrimSpace(body.Text()) != "**kept** as typed" {
-				t.Errorf("an older comment was reinterpreted: %s", old.Text())
+			reply := document.Find("#comment-plain-comment")
+			body := reply.Find(`[data-testid="comment-plain"]`)
+			if reply.Find(`[data-testid="comment-markdown"]`).Length() != 0 || body.Length() != 1 || body.Children().Length() != 0 || strings.TrimSpace(body.Text()) != plain.Content {
+				t.Errorf("federated reply was reinterpreted: %s", reply.Text())
 			}
 
 			for _, language := range []string{"zh", "en"} {

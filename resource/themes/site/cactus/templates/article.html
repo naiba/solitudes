@@ -41,7 +41,7 @@
     }
   },
   "datePublished": "{{iso8601 .Data.article.CreatedAt}}",
-  "dateModified": "{{iso8601 .Data.article.UpdatedAt}}",
+  {{if not .Data.article.UpdatedAt.IsZero}}"dateModified": "{{iso8601 .Data.article.UpdatedAt}}",{{end}}
   "description": "{{.Desc}}"{{if .Data.article.Tags}},
   "keywords": [{{range $i, $tag := .Data.article.Tags}}{{if $i}}, {{end}}"{{$tag}}"{{end}}]{{end}}
 }
@@ -82,7 +82,7 @@
                 {{range .Data.article.Tags}}<a class="tag-link p-category" href="https://{{$.Conf.Site.Domain}}/tags/{{pathEscape .}}/">{{.}}</a>{{end}}
             </div>
             {{end}}
-            {{$updated := ne (tf .Data.article.CreatedAt "2006-01-02") (tf .Data.article.UpdatedAt "2006-01-02")}}
+            {{$updated := and (.Data.article.UpdatedAt.After .Data.article.CreatedAt) (ne (tf .Data.article.CreatedAt "2006-01-02") (tf .Data.article.UpdatedAt "2006-01-02"))}}
             {{$showVersion := and (gt .Data.article.Version 1) (le .Data.article.NewVersion .Data.article.Version)}}
             {{if or $updated $showVersion}}
             {{$hasHistory := and $showVersion .Data.can_read_history}}

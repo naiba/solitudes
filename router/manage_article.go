@@ -390,8 +390,8 @@ func publishHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 }
 
 func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account *model.Account, pa publishArticle, quote *model.OutgoingQuote) error {
-	if pa.Visibility == "" {
-		pa.Visibility = model.VisibilityPublic
+	if _, ok := solitudes.TemplateIndex[pa.Template]; !ok {
+		return newHTTPError(http.StatusBadRequest, "invalid article template")
 	}
 	if !pa.Visibility.Valid() {
 		return newHTTPError(http.StatusBadRequest, "invalid article visibility")
@@ -405,9 +405,6 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 	var bookRefer *string
 	if pa.BookRefer != "" {
 		bookRefer = &pa.BookRefer
-	}
-	if pa.ObjectType == "" {
-		pa.ObjectType = model.ObjectArticle
 	}
 	// The public publisher cannot honor a follower snapshot or an unlisted URL.
 	pa.ContentWarning = strings.TrimSpace(pa.ContentWarning)
@@ -664,7 +661,7 @@ func saveArticle(writer http.ResponseWriter, httpRequest *http.Request, account 
 		// Remember when comments closed: fediverse replies and Webmentions
 		// that arrive later are held until comments open again.
 		switch {
-		case newArticle.DisableComment && originalArticle.DisableComment && originalArticle.CommentsClosedAt != nil:
+		case newArticle.DisableComment && originalArticle.DisableComment:
 			newArticle.CommentsClosedAt = originalArticle.CommentsClosedAt
 		case newArticle.DisableComment:
 			closedAt := time.Now()

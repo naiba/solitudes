@@ -84,7 +84,7 @@ func TestPostgresCommentEmailReceipt(t *testing.T) {
 				t.Fatalf("comment response %d: %s", result.Code, result.Body)
 			}
 			deliverNotifications()
-			location := "?thread=" + answer["id"] + "#comment-" + answer["id"]
+			location := "/v1?thread=" + answer["id"] + "#comment-" + answer["id"]
 			link := articlePathOf(&s.post) + location
 			notices, err := readerNotifications(s.db, &s.reader)
 			var replies []string
@@ -126,7 +126,10 @@ func TestPostgresCommentEmailReceipt(t *testing.T) {
 			if len(token) != 64 || !strings.Contains(mailBody, "https://example.test/static/i/"+token+".gif") || !strings.Contains(mailBody, "https://example.test/r/"+token) {
 				t.Fatal("message missing its pixel or link")
 			}
-			if err := s.db.Model(&s.post).UpdateColumn("slug", "文章?%#").Error; err != nil {
+			if err := s.db.Create(&model.ArticleHistory{ArticleID: s.post.ID, Version: 1, Title: s.post.Title, Content: s.post.Content}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := s.db.Model(&s.post).UpdateColumns(map[string]any{"slug": "文章?%#", "version": 2}).Error; err != nil {
 				t.Fatal(err)
 			}
 			wantLink := "/" + url.PathEscape("文章?%#") + location

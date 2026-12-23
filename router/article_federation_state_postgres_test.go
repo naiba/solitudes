@@ -186,6 +186,49 @@ func articleForm(article model.Article, visibility model.ArticleVisibility, tags
 		"template": {strconv.Itoa(int(solitudes.ArticleTemplateID))}, "visibility": {string(visibility)}, "new_version": {"0"}}
 }
 
+func TestPostgresArticleCommentClosureTime(t *testing.T) {
+	site, save := editorSite(t)
+	edit := func(closed bool) *time.Time {
+		t.Helper()
+		form := articleForm(site.post, model.VisibilityPublic, "go")
+		form.Set("disable_comment", strconv.FormatBool(closed))
+		if status := save(form); status != http.StatusOK {
+			t.Fatalf("saving with comments disabled=%t: status %d", closed, status)
+		}
+		var stored model.Article
+		if err := site.db.Take(&stored, "id = ?", site.post.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if stored.DisableComment != closed {
+			t.Fatalf("disable_comment = %t, want %t", stored.DisableComment, closed)
+		}
+		return stored.CommentsClosedAt
+	}
+	started := time.Now().Truncate(time.Microsecond)
+	closedAt := edit(true)
+	if closedAt == nil || closedAt.Before(started) || closedAt.After(time.Now()) {
+		t.Fatalf("unexpected closure time %v", closedAt)
+	}
+	if edited := edit(true); edited == nil || !edited.Equal(*closedAt) {
+		t.Fatalf("editing a closed post changed closure time from %v to %v", closedAt, edited)
+	}
+	if err := site.db.Model(&site.post).UpdateColumn("comments_closed_at", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	if edited := edit(true); edited != nil {
+		t.Fatalf("editing a closed post invented a closure time %v", edited)
+	}
+	if reopened := edit(false); reopened != nil {
+		t.Fatalf("reopened post has a closure time %v", reopened)
+	}
+	if reclosed := edit(true); reclosed == nil || !reclosed.After(*closedAt) {
+		t.Fatalf("second closure did not record a new time: %v", reclosed)
+	}
+	if reopened := edit(false); reopened != nil {
+		t.Fatalf("reopening did not clear closure time %v", reopened)
+	}
+}
+
 // updatedOf is when an Update says its object was edited.
 func updatedOf(t *testing.T, payload map[string]any) time.Time {
 	t.Helper()
@@ -340,7 +383,7 @@ func hashtagNames(payload map[string]any) []string {
 func TestPostgresAnArticleSavedFromTheEditorCarriesItsHashtags(t *testing.T) {
 	site, save := editorSite(t)
 	if status := save(url.Values{"title": {"Tagged"}, "content": {"Tagged body."}, "slug": {"tagged-article"}, "tags": {"go,fediverse"},
-		"template": {strconv.Itoa(int(solitudes.ArticleTemplateID))}, "visibility": {"public"}, "new_version": {"0"}}); status != http.StatusOK {
+		"object_type": {model.ObjectArticle}, "template": {strconv.Itoa(int(solitudes.ArticleTemplateID))}, "visibility": {"public"}, "new_version": {"0"}}); status != http.StatusOK {
 		t.Fatalf("publish: %d", status)
 	}
 	var created model.Article

@@ -2,7 +2,6 @@ package router
 
 import (
 	"errors"
-	"html"
 	"net/http"
 	"slices"
 	"strconv"
@@ -176,8 +175,7 @@ func fepQuoteIRI(name string) map[string]string {
 	return map[string]string{"@id": "https://w3id.org/fep/044f#" + name, "@type": "@id"}
 }
 
-// A pending post advertises the relationship, but only an authorized
-// quote gets a fallback link for clients without native quote support.
+// Quote authorization changes the relationship, never the author's text.
 func addQuote(obj map[string]any, q model.OutgoingQuote) {
 	if q.Quote == "" {
 		return
@@ -188,8 +186,6 @@ func addQuote(obj map[string]any, q model.OutgoingQuote) {
 	}
 	obj["quote"] = q.Quote
 	if q.QuoteAuthorization != "" {
-		link := html.EscapeString(q.Quote)
-		obj["content"] = obj["content"].(string) + `<span class="quote-inline">RE: <a href="` + link + `">` + link + `</a></span>`
 		obj["quoteAuthorization"] = q.QuoteAuthorization
 	}
 }

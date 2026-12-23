@@ -21,13 +21,13 @@ func (v ArticleVisibility) Valid() bool {
 	return v == VisibilityPublic || v == VisibilityMembers || v == VisibilityEditors || v == VisibilityPrivate
 }
 
-func (a Article) Public() bool { return a.Visibility == "" || a.Visibility == VisibilityPublic }
+func (a Article) Public() bool { return a.Visibility == VisibilityPublic }
 
 func (a *Article) CanRead(account *Account) bool {
 	if a.Public() {
 		return true
 	}
-	return a.Allows(string(a.Visibility), account)
+	return a.Visibility.Valid() && a.Allows(string(a.Visibility), account)
 }
 
 func (a *Article) Allows(level string, account *Account) bool {

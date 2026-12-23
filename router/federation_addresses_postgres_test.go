@@ -112,6 +112,9 @@ func TestPostgresReactionSurvivesRename(t *testing.T) {
 		if err := s.db.Take(&first, "source=?", id).Error; err != nil {
 			t.Fatal(err)
 		}
+		if first.ArticleVersion != 1 || first.Target != publicBaseURL()+articlePathOf(&s.post)+"/v1" {
+			t.Fatalf("reaction version: %+v", first)
+		}
 		if err := moderateWebmentionByID(first.ID, "hide", nil); err != nil {
 			t.Fatal(err)
 		}
@@ -176,6 +179,12 @@ func TestPostgresAdminIPv6Purge(t *testing.T) {
 
 func TestPostgresPublishedCommentAddresses(t *testing.T) {
 	s, r := newGroupMessageSite(t)
+	if err := s.db.Create(&model.ArticleHistory{ArticleID: s.post.ID, Version: 1, Title: s.post.Title, Content: s.post.Content}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Model(&s.post).Update("version", 2).Error; err != nil {
+		t.Fatal(err)
+	}
 	p := model.RemotePost{Kind: "feed", ObjectID: "feed:original", PublishedAt: time.Now()}
 	if err := s.db.Create(&p).Error; err != nil {
 		t.Fatal(err)
@@ -184,7 +193,7 @@ func TestPostgresPublishedCommentAddresses(t *testing.T) {
 	for _, kind := range []string{"article", "root", "focused"} {
 		cm := model.Comment{AccountID: &s.reader.ID, Account: &s.reader, Content: kind}
 		if kind == "article" {
-			cm.ArticleID = &s.post.ID
+			cm.ArticleID, cm.Version = &s.post.ID, 1
 		} else {
 			cm.RemotePostID = &p.ID
 			if root != "" {
@@ -209,7 +218,7 @@ func TestPostgresPublishedCommentAddresses(t *testing.T) {
 		}
 		ref := obj["url"].(string)
 		if kind == "article" {
-			want := publicBaseURL() + articlePathOf(&s.post) + "#comment-" + cm.ID
+			want := publicBaseURL() + articlePathOf(&s.post) + "/v1#comment-" + cm.ID
 			if ref != want || obj["id"] != commentObjectID(cm.ID) || obj["inReplyTo"] != articleObjectIDOf(&s.post) {
 				t.Fatalf("wrong published comment addresses: %+v", obj)
 			}
@@ -218,7 +227,7 @@ func TestPostgresPublishedCommentAddresses(t *testing.T) {
 		n["inReplyTo"] = ref
 		s.inbox(t, r, "bob", map[string]any{"id": r.actor("bob") + "/" + kind, "type": "Create", "actor": r.actor("bob"), "object": n})
 		var saved model.Comment
-		if err := s.db.Take(&saved, "remote_id=?", n["id"]).Error; err != nil || derefOrEmpty(saved.ReplyTo) != cm.ID || derefOrEmpty(saved.ArticleID) != derefOrEmpty(cm.ArticleID) || derefOrEmpty(saved.RemotePostID) != derefOrEmpty(cm.RemotePostID) {
+		if err := s.db.Take(&saved, "remote_id=?", n["id"]).Error; err != nil || saved.Version != cm.Version || derefOrEmpty(saved.ReplyTo) != cm.ID || derefOrEmpty(saved.ArticleID) != derefOrEmpty(cm.ArticleID) || derefOrEmpty(saved.RemotePostID) != derefOrEmpty(cm.RemotePostID) {
 			t.Errorf("%s parent %+v %v", ref, saved, err)
 		}
 		if kind != "root" {

@@ -34,7 +34,7 @@ func TestPostgresPublicationAndCommentTargets(t *testing.T) {
 	}
 	const poll = `'{"Choices":["tea","coffee"],"Counts":[0,0]}'`
 	run(`INSERT INTO articles(slug,object_type,template_id,is_book,note_poll) VALUES
-		('book','Article',1,true,NULL), ('page','Article',2,false,'null'),
+		('book','Article',1,true,NULL), ('page','Article',2,false,NULL),
 		('note','Note',1,false,NULL), ('poll','Question',1,false,` + poll + `)`)
 	// Nested sections and private polls are valid.
 	run(`INSERT INTO articles(slug,template_id,is_book,book_refer)
@@ -42,7 +42,7 @@ func TestPostgresPublicationAndCommentTargets(t *testing.T) {
 	run("UPDATE articles SET visibility='private' WHERE slug='poll'")
 	for _, assignment := range []string{
 		"object_type='Unknown'", "is_book=true", "template_id=2", "template_id=NULL",
-		"book_refer=(SELECT id FROM articles WHERE slug='book')", "note_poll=" + poll,
+		"book_refer=(SELECT id FROM articles WHERE slug='book')", "note_poll=" + poll, "note_poll='null'",
 	} {
 		expectConstraintViolation(t, db, "23514", "UPDATE articles SET "+assignment+" WHERE slug='note'")
 	}
@@ -57,6 +57,31 @@ func TestPostgresPublicationAndCommentTargets(t *testing.T) {
 	run("INSERT INTO comments(content,private,direct_to) VALUES ('message',true,'https://example.test/actor')")
 	expectConstraintViolation(t, db, "23514", "UPDATE comments SET remote_post_id=(SELECT id FROM remote_posts) WHERE content='local'")
 	expectConstraintViolation(t, db, "23514", "UPDATE comments SET article_id=(SELECT id FROM articles WHERE slug='note') WHERE content='remote'")
+}
+
+func TestPostgresStartupRequiresQuestionPoll(t *testing.T) {
+	db := administratorTestDB(t)
+	if err := initializeDatabase(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("ALTER TABLE articles DROP CONSTRAINT articles_question_poll").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO articles(slug,object_type,template_id) VALUES ('missing-poll','Question',1)").Error; err != nil {
+		t.Fatal(err)
+	}
+	var pg *pgconn.PgError
+	if err := initializeDatabase(db); !errors.As(err, &pg) || pg.Code != "23514" || pg.ConstraintName != "articles_question_poll" {
+		t.Fatalf("expected rejection of a missing poll, got %v", err)
+	}
+	const poll = `{"Choices":["tea","coffee"],"Counts":[0,0],"Voters":0}`
+	if err := db.Exec("UPDATE articles SET note_poll=?::jsonb WHERE slug='missing-poll'", poll).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := initializeDatabase(db); err != nil {
+		t.Fatal(err)
+	}
+	expectConstraintViolation(t, db, "23514", "UPDATE articles SET note_poll=NULL WHERE slug='missing-poll'")
 }
 
 func TestPostgresSubscriptionGroupOwner(t *testing.T) {

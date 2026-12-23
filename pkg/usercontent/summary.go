@@ -12,8 +12,7 @@ import (
 // line or two (author cards, the reader circle, the page description for
 // search engines) show its first paragraph as plain text; other servers get
 // it as HTML (ActivityStreams defines the profile summary as HTML, never
-// Markdown). The profile used to have a separate one-line bio as well,
-// which people had to keep in step by hand.
+// Markdown).
 
 // IntroductionSummary is the first paragraph of an introduction as plain
 // text on one line, cut at maxRunes with an ellipsis. Headings and other

@@ -203,7 +203,7 @@ func TestPostgresAutomaticLocalQuoteWithdrawal(t *testing.T) {
 		for _, n := range notices {
 			if n.Kind == "quote" {
 				quotes++
-				if n.Key != "quote:"+g.ID || n.Link != articlePathOf(&s.post)+"#article-like" {
+				if n.Key != "quote:"+g.ID || g.ArticleVersion != 1 || n.Link != articlePathOf(&s.post)+"/v1#article-like" {
 					t.Fatalf("wrong quote notice: %+v", n)
 				}
 			}

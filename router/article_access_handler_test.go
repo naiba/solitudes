@@ -24,7 +24,7 @@ func TestPublishRejectsInvalidAudienceAndMalformedAccessBeforeWriting(t *testing
 			{"public", "```access:members\nsecret"},
 			{"public", "```access:unknown\nsecret\n```"},
 		} {
-			form := url.Values{"visibility": {tc.visibility}, "content": {tc.content}, "slug": {"test"}, "title": {"Test"}, "template": {"1"}}
+			form := url.Values{"visibility": {tc.visibility}, "content": {tc.content}, "slug": {"test"}, "title": {"Test"}, "object_type": {model.ObjectArticle}, "template": {"1"}}
 			req := httptest.NewRequest(http.MethodPost, "/publish", strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			resp, err := testRequest(app, req)

@@ -94,6 +94,7 @@ func receiveWebmention(writer http.ResponseWriter, httpRequest *http.Request) er
 	// Keep a canonical address for backlink verification.
 	target = canonicalWebmentionTarget(target)
 	commentID := commentTargetID(target)
+	version := articleLinkVersion(target)
 	if !supportedWebmentionPair(source, target, source) {
 		return writeText(writer, http.StatusBadRequest, "unsupported Webmention address or length")
 	}
@@ -120,14 +121,22 @@ func receiveWebmention(writer http.ResponseWriter, httpRequest *http.Request) er
 		if locked == nil || !locked.Public() || locked.Slug != article.Slug {
 			return newHTTPError(http.StatusBadRequest, "target changed or is no longer public")
 		}
+		articleVersion := version
 		if commentID != "" {
-			var count int64
-			if err := publicArticleCommentPages(tx).Where("comments.id=? AND comments.article_id=?", commentID, article.ID).Count(&count).Error; err != nil {
-				return err
-			}
-			if count == 0 {
+			var comment model.Comment
+			err := publicArticleCommentPages(tx).Select("comments.version").Where("comments.id=? AND comments.article_id=?", commentID, article.ID).Take(&comment).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return newHTTPError(http.StatusBadRequest)
 			}
+			if err != nil {
+				return err
+			}
+			if articleVersion == 0 {
+				articleVersion = comment.Version
+			}
+		}
+		if articleVersion == 0 {
+			articleVersion = locked.Version
 		}
 		var prior []model.Webmention
 		if err := tx.Select("id,source,target").Where("article_id=? AND source_digest=? AND remote_actor_id=''", article.ID, model.WebmentionSourceDigest(source, "")).Find(&prior).Error; err != nil {
@@ -135,7 +144,7 @@ func receiveWebmention(writer http.ResponseWriter, httpRequest *http.Request) er
 		}
 		var existing model.Webmention
 		for _, row := range prior {
-			if !webmention.SameDocument(source, row.Source) || commentID != commentTargetID(row.Target) {
+			if !webmention.SameDocument(source, row.Source) || commentID != commentTargetID(row.Target) || version != articleLinkVersion(row.Target) {
 				continue
 			}
 			// A verifier may have completed or removed it during the lookup.
@@ -172,7 +181,7 @@ func receiveWebmention(writer http.ResponseWriter, httpRequest *http.Request) er
 		// With comments closed the response is still accepted and kept, held
 		// until comments open again. Only a new response is held: a repeated
 		// notification keeps the row's earlier decision.
-		mention := model.Webmention{ArticleID: article.ID, Source: source, SourceHost: sourceHost, Target: target,
+		mention := model.Webmention{ArticleID: article.ID, ArticleVersion: articleVersion, Source: source, SourceHost: sourceHost, Target: target,
 			Status: model.WebmentionPending, NeedsCheck: true, NextCheckAt: time.Now(), HeldWhileClosed: locked.DisableComment,
 			NotifierIP: requestIP(httpRequest)}
 		if commentID != "" {
@@ -241,8 +250,8 @@ func webmentionTargetArticle(target string) (*model.Article, bool, error) {
 		}
 		return &article, true, nil
 	}
-	slug, err := siteurl.DecodeArticleSlug(strings.TrimPrefix(u.EscapedPath(), "/"))
-	if err != nil || siteurl.IsSystemPath(u.EscapedPath()) {
+	slug, version, valid := articleLinkParts(u.EscapedPath())
+	if !valid || siteurl.IsSystemPath(u.EscapedPath()) {
 		return nil, false, nil
 	}
 	var article model.Article
@@ -252,14 +261,17 @@ func webmentionTargetArticle(target string) (*model.Article, bool, error) {
 		}
 		// A live slug takes precedence over its old redirect. Intake resolves
 		// one target here. Rechecks use all addresses still owned by the article.
-		renamed, ok, err := renamedArticle(u.EscapedPath())
-		if err != nil || !ok {
+		renamed, err := renamedArticle(solitudes.System.DB, slug)
+		if err != nil || renamed == nil {
 			return nil, false, err
 		}
 		article = *renamed
 	}
 	if !article.Public() {
 		return nil, false, nil
+	}
+	if exists, err := articleVersionExists(solitudes.System.DB, &article, version); err != nil || !exists {
+		return nil, false, err
 	}
 	if strings.HasPrefix(u.Fragment, "comment-") {
 		id := commentFragmentID(u)
@@ -270,29 +282,6 @@ func webmentionTargetArticle(target string) (*model.Article, bool, error) {
 		if err := publicArticleCommentPages(solitudes.System.DB).Where("comments.id=? AND comments.article_id=?", id, article.ID).Count(&count).Error; err != nil || count == 0 {
 			return nil, false, err
 		}
-	}
-	return &article, true, nil
-}
-
-// renamedArticle is the article an old address redirects to.
-func renamedArticle(path string) (*model.Article, bool, error) {
-	source, err := normalizedRedirectURL(path, true)
-	if err != nil {
-		return nil, false, nil
-	}
-	var rule model.RedirectRule
-	if err := solitudes.System.DB.Take(&rule, "source_path = ? AND article_id IS NOT NULL", source).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, false, nil
-		}
-		return nil, false, err
-	}
-	var article model.Article
-	if err := solitudes.System.DB.Take(&article, "id = ?", *rule.ArticleID).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, false, nil
-		}
-		return nil, false, err
 	}
 	return &article, true, nil
 }
@@ -343,7 +332,7 @@ func wakeWebmentionWorker() {
 
 // Keep accepted rechecks durable while private, outside both the worker
 // budget and intake quotas. Publication makes them eligible immediately.
-const activeWebmentionCheck = "needs_check AND (status <> 'verified' OR EXISTS (SELECT 1 FROM articles a WHERE a.id=webmentions.article_id AND a.visibility IN ('','public')))"
+const activeWebmentionCheck = "needs_check AND (status <> 'verified' OR EXISTS (SELECT 1 FROM articles a WHERE a.id=webmentions.article_id AND a.visibility = 'public'))"
 
 func verifyDueWebmentions(client *http.Client) {
 	defer client.CloseIdleConnections()
@@ -466,7 +455,9 @@ func verifyWebmention(client *http.Client, mention *model.Webmention) error {
 			return nil
 		}
 		if accepted {
-			mention.Target = publicBaseURL() + articlePathOf(original)
+			version := articleLinkVersion(mention.Target)
+			accepted, err = articleVersionExists(solitudes.System.DB, original, version)
+			mention.Target = publicBaseURL() + siteurl.ArticleVersionPath(original.Slug, version)
 		}
 	}
 	if err != nil {
@@ -649,11 +640,11 @@ func backlinkTargets(mention *model.Webmention) ([]string, error) {
 	if err := db.Model(&model.RedirectRule{}).Where("article_id=?", article.ID).Pluck("source_path", &paths).Error; err != nil {
 		return nil, err
 	}
-	names := map[string]string{}
+	names := map[string]bool{}
 	var slugs []string
 	for _, path := range paths {
 		if slug, err := siteurl.DecodeArticleSlug(strings.TrimPrefix(path, "/")); err == nil && !siteurl.IsSystemPath(path) {
-			names[slug] = path
+			names[slug] = true
 			slugs = append(slugs, slug)
 		}
 	}
@@ -666,10 +657,11 @@ func backlinkTargets(mention *model.Webmention) ([]string, error) {
 			delete(names, name)
 		}
 	}
-	names[article.Slug] = articlePathOf(article)
+	names[article.Slug] = true
+	_, version, _ := articleLinkParts(u.EscapedPath())
 	var targets []string
-	for _, path := range names {
-		target := publicBaseURL() + path
+	for slug := range names {
+		target := publicBaseURL() + siteurl.ArticleVersionPath(slug, version)
 		if id := commentFragmentID(u); id != "" {
 			target += "#comment-" + id
 		}
@@ -781,11 +773,11 @@ func articleLinkKey(address string) string {
 	if replyPermalinkID(u) != "" {
 		return webmention.DocumentKey(u)
 	}
-	slug, err := siteurl.DecodeArticleSlug(strings.TrimPrefix(u.EscapedPath(), "/"))
-	if err != nil {
+	slug, version, valid := articleLinkParts(u.EscapedPath())
+	if !valid {
 		return ""
 	}
-	u.RawPath = siteurl.ArticlePath(slug)
+	u.RawPath = siteurl.ArticleVersionPath(slug, version)
 	if id := commentFragmentID(u); id != "" {
 		return webmention.DocumentKey(u) + "#comment-" + id
 	}
@@ -801,6 +793,15 @@ func sameArticleLink(address, target string) bool {
 func articlePathsTaken(candidates []string) (bool, error) {
 	var paths, slugs []string
 	for _, candidate := range candidates {
+		if slug, suffix, ok := strings.Cut(strings.TrimPrefix(candidate, "/"), "/"); ok {
+			name, err := siteurl.DecodeArticleSlug(slug)
+			if err != nil || strings.Contains(suffix, "/") {
+				return true, nil
+			}
+			// Sentence punctuation after /vN can only extend a manual redirect.
+			paths = append(paths, siteurl.ArticlePath(name)+"/"+suffix)
+			continue
+		}
 		slug, err := siteurl.DecodeArticleSlug(strings.TrimPrefix(candidate, "/"))
 		if err != nil {
 			return true, nil

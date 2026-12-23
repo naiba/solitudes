@@ -30,16 +30,12 @@ func TestPostgresSitemapOnlyIncludesPublicURLsAndEscapesXML(t *testing.T) {
 	config.Site.Domain = "community.example"
 	solitudes.System = (&solitudes.SysVariable{DB: db}).WithConfig(config)
 	created := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
-	public := model.Article{Title: "Public", Slug: "public&story", RawTags: "Reading & writing,中文,shared", CreatedAt: created}
+	public := model.Article{Title: "Public", Slug: "public&story", RawTags: "Reading & writing,中文,shared", CreatedAt: created, UpdatedAt: created.AddDate(0, 0, 2)}
 	private := model.Article{Title: "Secret", Slug: "secret-story", RawTags: "private-only,shared", Visibility: model.VisibilityPrivate}
 	for _, a := range []*model.Article{&public, &private} {
 		if err := db.Create(a).Error; err != nil {
 			t.Fatal(err)
 		}
-	}
-	// Legacy rows without an update time use their creation date, never year 0001.
-	if err := db.Model(&public).UpdateColumn("updated_at", nil).Error; err != nil {
-		t.Fatal(err)
 	}
 	app := newTestRouter()
 	app.Get("/sitemap.xml", sitemapHandler)
@@ -86,8 +82,14 @@ func TestPostgresSitemapOnlyIncludesPublicURLsAndEscapesXML(t *testing.T) {
 			t.Errorf("missing public URL %s: %+v", path, locations)
 		}
 	}
-	if locations["https://community.example/public&story"] != "2026-01-02" {
-		t.Fatal("missing creation-date fallback")
+	if got := locations["https://community.example/public&story"]; got != "2026-01-04" {
+		t.Fatalf("sitemap modification date = %q", got)
+	}
+	if err := db.Model(&public).UpdateColumn("updated_at", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got, found := readLocations()["https://community.example/public&story"]; !found || got != "" {
+		t.Fatalf("expected URL without lastmod, found=%t lastmod=%q", found, got)
 	}
 	if _, exists := locations["https://community.example/readers/"]; exists {
 		t.Fatal("empty reader directory should not be indexed")

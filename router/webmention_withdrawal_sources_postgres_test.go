@@ -23,14 +23,17 @@ func checkWebmentionSourceWithdrawal(t *testing.T, withdrawn bool) {
 	db := newWebmentionTestSite(t)
 	article := createWebmentionArticle(t, db, "old-address", model.VisibilityPublic, false)
 	target := "https://other.example/post"
-	oldSource := publicBaseURL() + siteurl.ArticlePath("old-address")
+	oldSource := publicBaseURL() + siteurl.ArticleVersionPath("old-address", 1)
+	firstSource := publicBaseURL() + siteurl.ArticleVersionPath("first-address", 1)
 	if err := db.Create(&model.SentWebmention{ArticleID: article.ID, Target: target}).Error; err != nil {
 		t.Fatal(err)
 	}
 	sentAt := time.Now()
-	if err := db.Create(&model.OutgoingWebmention{ArticleID: &article.ID, Source: oldSource, Target: target, Status: model.OutgoingWebmentionSent,
-		NextAttemptAt: sentAt, SentAt: &sentAt}).Error; err != nil {
-		t.Fatal(err)
+	for _, source := range []string{firstSource, oldSource} {
+		if err := db.Create(&model.OutgoingWebmention{ArticleID: &article.ID, Source: source, Target: target, Status: model.OutgoingWebmentionSent,
+			NextAttemptAt: sentAt, SentAt: &sentAt}).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := db.Model(&article).Update("slug", "new-address").Error; err != nil {
 		t.Fatal(err)
@@ -53,9 +56,8 @@ func checkWebmentionSourceWithdrawal(t *testing.T, withdrawn bool) {
 	if err := db.Where("status = ?", model.OutgoingWebmentionPending).Order("source").Find(&pending).Error; err != nil {
 		t.Fatal(err)
 	}
-	newSource := publicBaseURL() + siteurl.ArticlePath("new-address")
-	if len(pending) != 2 || pending[0].Source != newSource || pending[1].Source != oldSource || pending[0].Target != target || pending[1].Target != target {
-		t.Fatalf("withdrawals queued: %+v, want from %s and %s", pending, newSource, oldSource)
+	if len(pending) != 2 || !pending[0].Withdrawn || !pending[1].Withdrawn || pending[0].Source != firstSource || pending[1].Source != oldSource || pending[0].Target != target || pending[1].Target != target {
+		t.Fatalf("withdrawals queued: %+v, want from %s and %s", pending, firstSource, oldSource)
 	}
 }
 

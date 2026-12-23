@@ -11,7 +11,7 @@ func TestAuditIdentifiersAndActions(t *testing.T) {
 			t.Fatalf("unsafe audit identifier accepted: %q", value)
 		}
 	}
-	for _, value := range []string{"client-1", "12345678-1234-1234-1234-123456789012", "legacy_app"} {
+	for _, value := range []string{"client-1", "12345678-1234-1234-1234-123456789012", "reader_app"} {
 		if auditIdentifier(value) != value {
 			t.Fatalf("valid ID rejected: %s", value)
 		}

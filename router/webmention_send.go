@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,7 +19,6 @@ import (
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/egress"
-	"github.com/naiba/solitudes/pkg/siteurl"
 	"github.com/naiba/solitudes/pkg/webmention"
 )
 
@@ -50,7 +50,7 @@ func articleOutboundLinks(article *model.Article) []string {
 		href, _ := anchor.Attr("href")
 		href = resolve(href)
 		parsed, err := url.Parse(href)
-		if err != nil || validateFetchURL(href) != nil || !supportedWebmentionPair(publicBaseURL()+siteurl.ArticlePath(article.Slug), href, href) || strings.EqualFold(parsed.Host, siteHost()) {
+		if err != nil || validateFetchURL(href) != nil || !webmentionPortAllowed(parsed) || strings.EqualFold(parsed.Host, siteHost()) {
 			return
 		}
 		parsed.Fragment = ""
@@ -63,10 +63,6 @@ func articleOutboundLinks(article *model.Article) []string {
 	return links
 }
 
-// sendArticleWebmentions notifies the first maxWebmentionTargets links and
-// withdraws removed historical links (W3C Webmention §3.1.1: a removed link must be told, so
-// the receiver can withdraw the mention). withdrawn marks a deleted or no
-// longer public article: every site it ever mentioned is told once more.
 func sendArticleWebmentions(article *model.Article, withdrawn bool) error {
 	queue, err := prepareArticleWebmentions(article, withdrawn)
 	if err != nil {
@@ -79,107 +75,92 @@ func sendArticleWebmentions(article *model.Article, withdrawn bool) error {
 	return nil
 }
 
-// prepareArticleWebmentions prepares the notifications of an article's
-// save (see sendArticleWebmentions), queued by the returned function in
-// the save's transaction, so the save and its notifications are kept
-// together: queued after the save, with failures logged, the sites an
-// article linked to were never told when the queueing failed. What it
-// reads, it reads now (see outgoingWork).
+// A target belongs to the first edition that linked to it, even if later
+// editions drop the link and add it back. Resolve targets before the
+// publication transaction (see outgoingWork).
 func prepareArticleWebmentions(article *model.Article, withdrawn bool) (func(tx *gorm.DB) error, error) {
-	enabled := webmentionEnabled()
-	var previous []model.SentWebmention
-	if err := solitudes.System.DB.Where("article_id = ?", article.ID).Find(&previous).Error; err != nil {
-		return nil, err
-	}
-	// Pending includes a first POST already received but not yet written back.
-	// A paused re-add can restore a link after its withdrawal left the snapshot.
-	var sent []model.OutgoingWebmention
-	if err := solitudes.System.DB.Select("source,target").Where("article_id=? AND (sent_at IS NOT NULL OR status IN ?)", article.ID, []string{model.OutgoingWebmentionSent, model.OutgoingWebmentionPending}).Find(&sent).Error; err != nil {
-		return nil, err
-	}
-	known := map[string]bool{}
-	for _, row := range sent {
-		known[row.Target] = true
-	}
-	for _, row := range previous {
-		known[row.Target] = true
-	}
-	targets, linked := map[string]bool{}, map[string]bool{}
-	var current []string
-	if !withdrawn {
-		// The cap limits new work, not our knowledge of historical recipients.
-		for i, link := range articleOutboundLinks(article) {
-			linked[link] = true
-			if enabled && i < maxWebmentionTargets {
-				targets[link] = true
-			}
-			if known[link] || targets[link] {
-				current = append(current, link)
-			}
-		}
-	}
-	for _, row := range previous {
-		if !linked[row.Target] {
-			targets[row.Target] = true
-		}
-	}
-	if !withdrawn && len(current) == 0 && len(previous) == 0 {
-		return func(*gorm.DB) error { return nil }, nil
-	}
-	source := publicBaseURL() + siteurl.ArticlePath(article.Slug)
-	queue, err := prepareOutgoingWebmentions(source, &article.ID, nil, targets)
-	if err != nil {
-		return nil, err
-	}
-	// Withdrawn, the article tells again what it told from an address it
-	// had before (its slug changed since): the receiving site keeps a
-	// mention under the address it was sent from. Told from the new
-	// address only, the mentions sent from the old one stayed there.
-	var earlier []func(tx *gorm.DB) error
-	// Removing an individual link also withdraws it under all earlier slugs.
-	if withdrawn || len(previous) > 0 {
-		bySource := map[string]map[string]bool{}
-		for _, row := range sent {
-			if row.Source == source || !withdrawn && (!targets[row.Target] || linked[row.Target]) {
-				continue
-			}
-			if bySource[row.Source] == nil {
-				bySource[row.Source] = map[string]bool{}
-			}
-			bySource[row.Source][row.Target] = true
-		}
-		for oldSource, oldTargets := range bySource {
-			again, err := prepareOutgoingWebmentions(oldSource, &article.ID, nil, oldTargets)
-			if err != nil {
-				return nil, err
-			}
-			earlier = append(earlier, again)
-		}
-	}
+	db := solitudes.System.DB
 	articleID := article.ID
+	source := publicBaseURL() + articleVersionPath(article)
+	var targets []string
+	var previous []model.SentWebmention
+	if !withdrawn {
+		targets = articleOutboundLinks(article)
+		if err := db.Select("target,article_version").Where("article_id=?", articleID).Find(&previous).Error; err != nil {
+			return nil, err
+		}
+	}
+	newLinks := make(map[string]bool, len(targets))
+	for _, target := range targets {
+		newLinks[target] = true
+	}
+	var removed []string
+	for _, row := range previous {
+		if !newLinks[row.Target] && (row.ArticleVersion == 0 || row.ArticleVersion == article.Version) {
+			removed = append(removed, row.Target)
+		}
+		delete(newLinks, row.Target)
+	}
+
+	// Only notify addresses actually used. A pending POST may already have
+	// reached the other site. An unrelated edit must preserve its retry time.
+	var jobs []model.OutgoingWebmention
+	if withdrawn || len(removed) > 0 {
+		var receipts []model.OutgoingWebmention
+		query := db.Select("source,target").Where("article_id=? AND NOT withdrawn AND (sent_at IS NOT NULL OR status IN ?)", articleID,
+			[]string{model.OutgoingWebmentionSent, model.OutgoingWebmentionPending})
+		if !withdrawn {
+			query = query.Where("target IN ?", removed)
+		}
+		if err := query.Find(&receipts).Error; err != nil {
+			return nil, err
+		}
+		for _, row := range receipts {
+			if ok, err := allowedWebmentionTarget(row.Source, row.Target); err != nil {
+				return nil, err
+			} else if ok {
+				jobs = append(jobs, model.OutgoingWebmention{ArticleID: &articleID, Source: row.Source, Target: row.Target, Withdrawn: true})
+			}
+		}
+	}
+
+	// Restoring a link on the same page supersedes a queued withdrawal
+	// even while delivery is paused or the link is past the per-save cap.
+	var restoring []string
+	enabled := webmentionEnabled()
+	if len(newLinks) > 0 && (!enabled || len(targets) > maxWebmentionTargets) {
+		if err := db.Model(&model.OutgoingWebmention{}).Where("article_id=? AND source=? AND withdrawn AND status=?", articleID, source, model.OutgoingWebmentionPending).Pluck("target", &restoring).Error; err != nil {
+			return nil, err
+		}
+	}
+	var added []model.SentWebmention
+	for i, target := range targets {
+		if !newLinks[target] || ((!enabled || i >= maxWebmentionTargets) && !slices.Contains(restoring, target)) {
+			continue
+		}
+		if ok, err := allowedWebmentionTarget(source, target); err != nil {
+			return nil, err
+		} else if ok {
+			added = append(added, model.SentWebmention{ArticleID: articleID, ArticleVersion: article.Version, Target: target})
+			jobs = append(jobs, model.OutgoingWebmention{ArticleID: &articleID, Source: source, Target: target})
+		}
+	}
 	return func(tx *gorm.DB) error {
-		// Remember what the article links to now; the next save compares
-		// with it. Replaced in the save's transaction: deleted first and
-		// written link by link, a failed write lost what the article had
-		// linked to, and a link removed later was never told.
-		if err := tx.Where("article_id = ?", articleID).Delete(&model.SentWebmention{}).Error; err != nil {
-			return err
-		}
-		if len(current) > 0 {
-			rows := make([]model.SentWebmention, 0, len(current))
-			for _, link := range current {
-				rows = append(rows, model.SentWebmention{ArticleID: articleID, Target: link})
+		if withdrawn || len(removed) > 0 {
+			released := tx.Where("article_id=?", articleID)
+			if !withdrawn {
+				released = released.Where("target IN ?", removed)
 			}
-			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error; err != nil {
+			if err := released.Delete(&model.SentWebmention{}).Error; err != nil {
 				return err
 			}
 		}
-		for _, again := range earlier {
-			if err := again(tx); err != nil {
+		if len(added) != 0 {
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&added).Error; err != nil {
 				return err
 			}
 		}
-		return queue(tx)
+		return storeOutgoingWebmentions(tx, jobs)
 	}, nil
 }
 
@@ -211,6 +192,17 @@ func queueOutgoingWebmentions(source string, articleID, commentID *string, targe
 	return nil
 }
 
+func allowedWebmentionTarget(source, target string) (bool, error) {
+	if !supportedWebmentionPair(source, target, target) {
+		return false, nil
+	}
+	blocked, err := lookupBlockedURL(target)
+	if err != nil {
+		return false, fmt.Errorf("queue webmention from %s to %s: %w", source, target, err)
+	}
+	return !blocked, nil
+}
+
 // prepareOutgoingWebmentions looks the targets up now and returns the
 // function that queues the notifications in tx, the transaction that saves
 // what they announce. A target that cannot be looked up, or queued, fails
@@ -220,12 +212,9 @@ func queueOutgoingWebmentions(source string, articleID, commentID *string, targe
 func prepareOutgoingWebmentions(source string, articleID, commentID *string, targets map[string]bool) (func(tx *gorm.DB) error, error) {
 	var allowed []string
 	for target := range targets {
-		if !supportedWebmentionPair(source, target, target) {
-			continue
-		}
-		if blocked, err := lookupBlockedURL(target); err != nil {
-			return nil, fmt.Errorf("queue webmention from %s to %s: %w", source, target, err)
-		} else if !blocked {
+		if ok, err := allowedWebmentionTarget(source, target); err != nil {
+			return nil, err
+		} else if ok {
 			allowed = append(allowed, target)
 		}
 	}
@@ -249,6 +238,7 @@ func storeOutgoingWebmentions(tx *gorm.DB, rows []model.OutgoingWebmention) erro
 		rows[i].Status, rows[i].NextAttemptAt = model.OutgoingWebmentionPending, now
 	}
 	again := outgoingWebmentionRestart()
+	again["withdrawn"] = gorm.Expr("excluded.withdrawn")
 	again["article_id"], again["comment_id"], again["updated_at"] = gorm.Expr("excluded.article_id"), gorm.Expr("excluded.comment_id"), now
 	return tx.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "source"}, {Name: "target"}},

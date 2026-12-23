@@ -13,26 +13,14 @@ import (
 	"github.com/naiba/solitudes/internal/model"
 	"github.com/naiba/solitudes/pkg/content"
 	"github.com/naiba/solitudes/pkg/siteurl"
-	"github.com/naiba/solitudes/pkg/translator"
 )
 
-func comparisonVersion(value string, maximum uint) (uint, bool) {
-	if len(value) < 2 || len(value) > 21 || value[0] != 'v' {
-		return 0, false
-	}
-	version, err := strconv.ParseUint(value[1:], 10, 32)
-	if err != nil || version == 0 || version > uint64(maximum) || value != "v"+strconv.FormatUint(version, 10) {
-		return 0, false
-	}
-	return uint(version), true
-}
-
-func loadArticleRevision(writer http.ResponseWriter, httpRequest *http.Request, latest model.Article, version uint) (model.Article, error) {
+func loadArticleRevision(db *gorm.DB, latest model.Article, version uint) (model.Article, error) {
 	if version == latest.Version {
 		return latest, nil
 	}
 	var history model.ArticleHistory
-	if err := solitudes.System.DB.Where("article_id = ? AND version = ?", latest.ID, version).Take(&history).Error; err != nil {
+	if err := db.Where("article_id = ? AND version = ?", latest.ID, version).Take(&history).Error; err != nil {
 		return model.Article{}, err
 	}
 	latest.NewVersion = latest.Version
@@ -40,15 +28,9 @@ func loadArticleRevision(writer http.ResponseWriter, httpRequest *http.Request, 
 	latest.ContentWarning = history.ContentWarning
 	latest.Version, latest.Title, latest.Content = history.Version, history.Title, history.Content
 	latest.CreatedAt, latest.UpdatedAt = history.CreatedAt, history.UpdatedAt
-	if latest.UpdatedAt.IsZero() {
-		latest.UpdatedAt = latest.CreatedAt
-	}
 	latest.UpdatedByID, latest.UpdatedBy = history.UpdatedByID, model.Account{}
-	if latest.Title == "" {
-		latest.Title = requestValue(httpRequest, solitudes.CtxTranslator).(*translator.Translator).T("revision_title_unavailable")
-	}
 	if latest.UpdatedByID != nil {
-		if err := solitudes.System.DB.Take(&latest.UpdatedBy, "id = ?", *latest.UpdatedByID).Error; err != nil {
+		if err := db.Take(&latest.UpdatedBy, "id = ?", *latest.UpdatedByID).Error; err != nil {
 			return model.Article{}, err
 		}
 	}
@@ -94,10 +76,10 @@ func articleCompare(writer http.ResponseWriter, httpRequest *http.Request) error
 			}
 			from, to = strconv.FormatUint(uint64(latest.Version-1), 10), strconv.FormatUint(uint64(latest.Version), 10)
 		}
-		if _, ok := comparisonVersion("v"+from, latest.Version); !ok {
+		if _, ok := parseArticleVersion("v"+from, latest.Version); !ok {
 			return page404(writer, httpRequest)
 		}
-		if _, ok := comparisonVersion("v"+to, latest.Version); !ok {
+		if _, ok := parseArticleVersion("v"+to, latest.Version); !ok {
 			return page404(writer, httpRequest)
 		}
 		return redirectResponse(writer, httpRequest, siteurl.ArticlePath(latest.Slug)+"/compare/v"+from+"...v"+to, http.StatusSeeOther)
@@ -106,22 +88,23 @@ func articleCompare(writer http.ResponseWriter, httpRequest *http.Request) error
 	if len(pair) != 2 {
 		return page404(writer, httpRequest)
 	}
-	from, ok := comparisonVersion(pair[0], latest.Version)
+	from, ok := parseArticleVersion(pair[0], latest.Version)
 	if !ok {
 		return page404(writer, httpRequest)
 	}
-	to, ok := comparisonVersion(pair[1], latest.Version)
+	to, ok := parseArticleVersion(pair[1], latest.Version)
 	if !ok {
 		return page404(writer, httpRequest)
 	}
-	before, err := loadArticleRevision(writer, httpRequest, latest, from)
+	db := solitudes.System.DB.WithContext(httpRequest.Context())
+	before, err := loadArticleRevision(db, latest, from)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return page404(writer, httpRequest)
 	}
 	if err != nil {
 		return err
 	}
-	after, err := loadArticleRevision(writer, httpRequest, latest, to)
+	after, err := loadArticleRevision(db, latest, to)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return page404(writer, httpRequest)
 	}

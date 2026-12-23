@@ -46,7 +46,7 @@ func TestPostgresAnArticlePublicAgainIsPublishedUnderNewIDs(t *testing.T) {
 	save := func(visibility model.ArticleVisibility, content string) {
 		t.Helper()
 		form := url.Values{"id": {site.post.ID}, "title": {site.post.Title}, "content": {content}, "slug": {site.post.Slug},
-			"template": {strconv.Itoa(int(solitudes.ArticleTemplateID))}, "visibility": {string(visibility)}, "new_version": {"0"}}
+			"object_type": {model.ObjectArticle}, "template": {strconv.Itoa(int(solitudes.ArticleTemplateID))}, "visibility": {string(visibility)}, "new_version": {"0"}}
 		request := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(form.Encode()))
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		response, err := testRequest(app, request)
@@ -184,7 +184,7 @@ func TestPostgresAGenerationChangesOnlyWithTheVisibility(t *testing.T) {
 	})
 	for _, visibility := range []model.ArticleVisibility{model.VisibilityPrivate, model.VisibilityPublic} {
 		form := url.Values{"id": {site.post.ID}, "title": {site.post.Title}, "content": {site.post.Content}, "slug": {site.post.Slug},
-			"template": {strconv.Itoa(int(solitudes.ArticleTemplateID))}, "visibility": {string(visibility)}, "new_version": {"0"}}
+			"object_type": {model.ObjectArticle}, "template": {strconv.Itoa(int(solitudes.ArticleTemplateID))}, "visibility": {string(visibility)}, "new_version": {"0"}}
 		request := httptest.NewRequest(http.MethodPost, "/account/publish", strings.NewReader(form.Encode()))
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		response, err := testRequest(app, request)

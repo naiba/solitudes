@@ -116,18 +116,18 @@ func matchingNotifications(db *gorm.DB, a *model.Account, delivery *model.Notifi
 		add("local", "article_likes.id", localArticleLikes(db, a).Joins("JOIN accounts liker ON liker.id=article_likes.account_id").
 			Where("article_likes.account_id<>? AND liker.disabled_at IS NULL", a.ID).
 			Where("NOT (?||liker.id::text=ANY(coalesce(?::text[],ARRAY[]::text[])))", actorID(""), hiddenNotificationActors(a)).
-			Select("article_likes.created_at AS happened_at, article_likes.id::text AS event_id, 'local' AS origin, 'like' AS kind, liker.nickname AS name, a.slug AS target"))
+			Select("article_likes.created_at AS happened_at, article_likes.id::text AS event_id, 'local' AS origin, 'like' AS kind, liker.nickname AS name, a.slug AS target, article_likes.article_version AS article_version, NULL::uuid AS comment_id"))
 		add("boost", "article_actions.id", db.Model(&model.ArticleAction{}).Joins("JOIN articles a ON a.id=article_actions.article_id JOIN accounts sharer ON sharer.id=article_actions.account_id").
 			Where("a.author_id=? AND a.visibility='public' AND article_actions.kind='announce' AND sharer.id<>? AND sharer.disabled_at IS NULL", a.ID, a.ID).
 			Where("NOT (?||sharer.id::text=ANY(coalesce(?::text[],ARRAY[]::text[])))", actorID(""), hiddenNotificationActors(a)).
-			Select("article_actions.created_at AS happened_at, article_actions.id::text AS event_id, 'boost' AS origin, 'repost' AS kind, sharer.nickname AS name, a.slug AS target"))
+			Select("article_actions.created_at AS happened_at, article_actions.id::text AS event_id, 'boost' AS origin, 'repost' AS kind, sharer.nickname AS name, a.slug AS target, article_actions.article_version AS article_version, NULL::uuid AS comment_id"))
 	}
 	reactions := notificationReactions(db, a)
 	if !a.Role.CanPublish() {
 		reactions = reactions.Where("webmentions.target_comment_id IS NOT NULL")
 	}
 	add("reaction", "webmentions.id", reactions.
-		Select("webmentions.created_at AS happened_at, webmentions.id::text AS event_id, 'reaction' AS origin, webmentions.type AS kind, webmentions.author_name AS name, a.slug AS target"))
+		Select("webmentions.created_at AS happened_at, webmentions.id::text AS event_id, 'reaction' AS origin, webmentions.type AS kind, webmentions.author_name AS name, a.slug AS target, webmentions.article_version AS article_version, webmentions.target_comment_id AS comment_id"))
 	// A public reaction is a notification for the comment writer, including a
 	// reader without publishing privileges. Duplicate activity IDs must not
 	// create extra badges, and a hidden ancestor hides its whole discussion.
@@ -136,30 +136,30 @@ func matchingNotifications(db *gorm.DB, a *model.Account, delivery *model.Notifi
 		Where("NOT EXISTS (SELECT 1 FROM article_actions m WHERE m.kind='mute' AND m.account_id=? AND m.article_id=a.id)", a.ID).
 		Where("NOT (coalesce(?||cl.account_id::text,cl.remote_actor_id,'')=ANY(coalesce(?::text[],ARRAY[]::text[])))", actorID(""), hiddenNotificationActors(a)).
 		Where("cl.account_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM comment_reactions prev WHERE prev.comment_id=cl.comment_id AND prev.kind=cl.kind AND prev.remote_actor_id=cl.remote_actor_id AND NOT prev.held_while_closed AND (prev.created_at,prev.id)<(cl.created_at,cl.id))").
-		Select("cl.created_at AS happened_at, cl.id::text AS event_id, 'comment_like' AS origin, CASE WHEN cl.kind='announce' THEN 'repost' ELSE 'comment_like' END AS kind, coalesce(liker.nickname,nullif(cl.author_name,''),cl.remote_actor_id) AS name, a.slug||'/'||comments.id::text AS target"))
+		Select("cl.created_at AS happened_at, cl.id::text AS event_id, 'comment_like' AS origin, CASE WHEN cl.kind='announce' THEN 'repost' ELSE 'comment_like' END AS kind, coalesce(liker.nickname,nullif(cl.author_name,''),cl.remote_actor_id) AS name, a.slug AS target, comments.version AS article_version, comments.id AS comment_id"))
 	replies := notificationReplies(db, a)
 	if !a.Role.CanPublish() {
 		replies = replies.Where("parent.account_id=? OR "+mentionedInComment, a.ID, a.ID)
 	}
 	const replyAuthor = "LEFT JOIN accounts writer ON writer.id=comments.account_id"
 	add("article", "comments.id", replies.Joins(replyAuthor).Select(
-		"comments.created_at AS happened_at, comments.id::text AS event_id, 'article' AS origin, CASE WHEN parent.account_id=? THEN 'reply' WHEN a.author_id=? THEN 'comment' ELSE 'mention' END AS kind, coalesce(nullif(writer.nickname,''),comments.nickname) AS name, a.slug AS target", a.ID, a.ID))
+		"comments.created_at AS happened_at, comments.id::text AS event_id, 'article' AS origin, CASE WHEN parent.account_id=? THEN 'reply' WHEN a.author_id=? THEN 'comment' ELSE 'mention' END AS kind, coalesce(nullif(writer.nickname,''),comments.nickname) AS name, a.slug AS target, comments.version AS article_version, comments.id AS comment_id", a.ID, a.ID))
 	if federated || isReaderActor(a) {
 		add("comment_quote", "g.id", publicCommentRows(db).Joins("JOIN articles a ON a.id=comments.article_id JOIN quote_grants g ON g.target=?||"+commentObjectSuffix, commentObjectID("")).
 			Where("comments.account_id=? AND g.account_id=? AND a.visibility='public' AND g.state='approved' AND g.public AND g.actor<>?", a.ID, a.ID, actorID(a.ID)).
 			Where("NOT EXISTS (SELECT 1 FROM article_actions m WHERE m.kind='mute' AND m.account_id=? AND m.article_id=a.id)", a.ID).
 			Where("NOT (g.actor=ANY(coalesce(?::text[],ARRAY[]::text[])))", hiddenNotificationActors(a)).
-			Select("g.created_at AS happened_at,g.id::text AS event_id,'comment_quote' AS origin,'quote' AS kind,g.actor AS name,a.slug||'/'||comments.id::text AS target"))
+			Select("g.created_at AS happened_at,g.id::text AS event_id,'comment_quote' AS origin,'quote' AS kind,g.actor AS name,a.slug AS target, comments.version AS article_version, comments.id AS comment_id"))
 	}
 	if federated {
 		hidden := hiddenNotificationActors(a)
 		add("quote", "quote_grants.id", db.Model(&model.QuoteGrant{}).Joins("JOIN articles a ON quote_grants.target=?||a.id::text||CASE WHEN a.federation_generation>0 THEN '/g'||a.federation_generation::text ELSE '' END", articleObjectID("")).
 			Where("quote_grants.account_id=? AND a.author_id=? AND a.visibility='public' AND quote_grants.state='approved' AND quote_grants.public AND quote_grants.actor<>?", a.ID, a.ID, actorID(a.ID)).
 			Where("NOT (quote_grants.actor=ANY(coalesce(?::text[],ARRAY[]::text[])))", hidden).
-			Select("quote_grants.created_at AS happened_at,quote_grants.id::text AS event_id,'quote' AS origin,'quote' AS kind,quote_grants.actor AS name,a.slug AS target"))
+			Select("quote_grants.created_at AS happened_at,quote_grants.id::text AS event_id,'quote' AS origin,'quote' AS kind,quote_grants.actor AS name,a.slug AS target, quote_grants.article_version AS article_version, NULL::uuid AS comment_id"))
 		add("follow", model.FollowNoticeKey, db.Model(&model.FediverseFollower{}).
 			Where("account_id=? AND NOT pending AND NOT (actor_id=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden).
-			Select("created_at AS happened_at, follow_id AS event_id, 'follow' AS origin, 'follow' AS kind, actor_id AS name, actor_id AS target"))
+			Select("created_at AS happened_at, follow_id AS event_id, 'follow' AS origin, 'follow' AS kind, actor_id AS name, actor_id AS target, NULL::bigint AS article_version, NULL::uuid AS comment_id"))
 		// Inbox replies have a remote post instead of an article. Match the
 		// member's comment on the same post. A crawler copy may also carry
 		// a mention, which should not produce a second notification.
@@ -167,19 +167,20 @@ func matchingNotifications(db *gorm.DB, a *model.Account, delivery *model.Notifi
 			Joins("JOIN comments parent ON parent.id=comments.reply_to AND parent.remote_post_id=comments.remote_post_id JOIN remote_posts p ON p.id=comments.remote_post_id").
 			Where("parent.account_id=? AND comments.account_id IS DISTINCT FROM ? AND p.kind='fediverse' AND p.deleted_at IS NULL AND p.visibility IN ('public','unlisted') AND NOT "+hiddenPostBranch("p.id"), a.ID, a.ID).
 			Where("NOT (coalesce(?||comments.account_id::text,comments.remote_author_url,'')=ANY(coalesce(?::text[],ARRAY[]::text[]))) AND NOT (p.author_id=ANY(coalesce(?::text[],ARRAY[]::text[])))", actorID(""), hidden, pq.Array(a.BlockedActors)).
-			Select("comments.created_at AS happened_at, comments.id::text AS event_id, 'discussion' AS origin, 'reply' AS kind, coalesce(nullif(writer.nickname,''),comments.nickname) AS name, p.id::text AS target"))
+			Select("comments.created_at AS happened_at, comments.id::text AS event_id, 'discussion' AS origin, 'reply' AS kind, coalesce(nullif(writer.nickname,''),comments.nickname) AS name, p.id::text AS target, NULL::bigint AS article_version, NULL::uuid AS comment_id"))
 		add("mention", "p.id", db.Model(&model.RemotePostRecipient{}).Joins("JOIN remote_posts p ON p.id=remote_post_recipients.post_id").
 			Where("NOT "+hiddenPostBranch("p.id")+" AND NOT EXISTS (SELECT 1 FROM comments c JOIN comments parent ON parent.id=c.reply_to AND parent.remote_post_id=c.remote_post_id WHERE parent.account_id=? AND c.remote_id=p.object_id AND c.remote_author_url=p.author_id AND NOT c.private)", a.ID).
 			Where(privatePostCondition("p"), a.ID).
 			Where("remote_post_recipients.account_id=? AND (mentioned OR (public_mention AND p.visibility IN ('public','unlisted'))) AND NOT held_as_spam AND p.deleted_at IS NULL AND NOT (p.author_id=ANY(coalesce(?::text[],ARRAY[]::text[])))", a.ID, hidden).
-			Select("received_at AS happened_at, p.id::text AS event_id, 'mention' AS origin, CASE WHEN p.visibility='direct' THEN 'message' ELSE 'mention' END AS kind, p.author_name AS name, p.id::text AS target"))
+			Select("received_at AS happened_at, p.id::text AS event_id, 'mention' AS origin, CASE WHEN p.visibility='direct' THEN 'message' ELSE 'mention' END AS kind, p.author_name AS name, p.id::text AS target, NULL::bigint AS article_version, NULL::uuid AS comment_id"))
 	}
 	if len(sources) == 0 {
 		return nil, nil
 	}
 	var rows []struct {
-		HappenedAt                          time.Time
-		EventID, Origin, Kind, Name, Target string
+		HappenedAt                                     time.Time
+		EventID, Origin, Kind, Name, Target, CommentID string
+		ArticleVersion                                 uint
 	}
 	query := "SELECT * FROM ((?)" + strings.Repeat(" UNION ALL (?)", len(sources)-1) + ") AS events ORDER BY happened_at DESC,origin,event_id DESC LIMIT ?"
 	if err := db.Raw(query, append(sources, limit)...).Scan(&rows).Error; err != nil {
@@ -189,24 +190,25 @@ func matchingNotifications(db *gorm.DB, a *model.Account, delivery *model.Notifi
 	for _, row := range rows {
 		id := row.EventID
 		n := readerNotice{At: row.HappenedAt, Kind: row.Kind, Name: row.Name}
+		articleLink := func() string {
+			return siteurl.ArticleVersionPath(row.Target, row.ArticleVersion)
+		}
 		switch row.Origin {
 		case "local":
-			n.Key, n.Link = "like:"+id, siteurl.ArticlePath(row.Target)+"#article-like"
+			n.Key, n.Link = "like:"+id, articleLink()+"#article-like"
 		case "boost", "quote":
-			n.Key, n.Link = row.Origin+":"+id, siteurl.ArticlePath(row.Target)+"#article-like"
-		case "comment_like", "comment_quote":
-			slug, comment, _ := strings.Cut(row.Target, "/")
-			n.Key, n.Link = "comment-like:"+id, siteurl.ArticlePath(slug)+"?thread="+comment+"#comment-"+comment
-			if row.Origin == "comment_quote" {
-				n.Key = "quote:" + id
-			}
+			n.Key, n.Link = row.Origin+":"+id, articleLink()+"#article-like"
+		case "comment_like":
+			n.Key, n.Link = "comment-like:"+id, articleLink()
+		case "comment_quote":
+			n.Key, n.Link = "quote:"+id, articleLink()
 		case "reaction":
-			n.Key, n.Link = "reaction:"+id, siteurl.ArticlePath(row.Target)
+			n.Key, n.Link = "reaction:"+id, articleLink()
 			if row.Kind == "reply" {
-				n.Link += "?thread=" + id + "#comment-" + id
+				row.CommentID = id
 			}
 		case "article":
-			n.Key, n.Link = "reply:"+id, siteurl.ArticlePath(row.Target)+"?thread="+id+"#comment-"+id
+			n.Key, n.Link = "reply:"+id, articleLink()
 		case "follow":
 			n.Key = secretHash(row.Name + "\x00" + id + "\x00" + row.HappenedAt.UTC().Format(time.RFC3339Nano))
 			n.Link = externalLink(row.Target)
@@ -214,6 +216,9 @@ func matchingNotifications(db *gorm.DB, a *model.Account, delivery *model.Notifi
 			n.Key, n.Link = "reply:"+id, "/following/posts/"+row.Target+"?focus_post="+row.Target+"&focus="+id+"#d-"+id
 		case "mention":
 			n.Key, n.Link = "mention:"+id, "/following/posts/"+row.Target
+		}
+		if row.CommentID != "" {
+			n.Link = focusedCommentLink(n.Link, row.CommentID)
 		}
 		notices = append(notices, n)
 	}

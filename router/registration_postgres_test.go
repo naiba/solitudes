@@ -410,7 +410,7 @@ func TestPostgresEditorCannotAlterAnotherAuthorsArticle(t *testing.T) {
 		return resp.StatusCode
 	}
 	form := url.Values{"id": {article.ID}, "title": {"Changed title"}, "slug": {article.Slug},
-		"content": {"changed content"}, "template": {"1"}}
+		"content": {"changed content"}, "object_type": {model.ObjectArticle}, "visibility": {"public"}, "template": {"1"}}
 	if status := call(model.RoleEditor, http.MethodPost, "/account/publish", form); status != http.StatusForbidden {
 		t.Fatalf("editor edited another author's article: %d", status)
 	}

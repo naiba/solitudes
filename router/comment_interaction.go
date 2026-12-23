@@ -12,7 +12,11 @@ import (
 )
 
 func commentLink(a *model.Article, id string) string {
-	return articlePathOf(a) + "?thread=" + id + "#comment-" + id
+	return focusedCommentLink(articlePathOf(a), id)
+}
+
+func focusedCommentLink(path, id string) string {
+	return path + "?thread=" + id + "#comment-" + id
 }
 
 // The article is always locked first. A visible child with a moderated
@@ -207,6 +211,13 @@ func readLocalSubject(db *gorm.DB, ref string, lock bool) (*localSubject, error)
 
 func (s *localSubject) blocks(actor string) bool {
 	return personalBlock(s.Author, actor) || personalBlock(&s.article.Author, actor)
+}
+
+func (s *localSubject) articleVersion() uint {
+	if s.comment != nil {
+		return s.comment.Version
+	}
+	return s.article.Version
 }
 
 const visibleCommentLikes = "count(DISTINCT coalesce(account_id::text,remote_actor_id))"

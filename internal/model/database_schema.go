@@ -57,9 +57,8 @@ func MigrateDatabasePolicy(db *gorm.DB) error {
 				(object_type IN ('Note','Question') AND template_id IS NOT DISTINCT FROM 1
 				AND is_book IS NOT TRUE AND book_refer IS NULL))`},
 			// Poll rendering indexes Counts by the position in Choices.
-			// Both SQL and JSON null represent an absent poll.
-			{"articles", "articles_poll_valid", `CHECK (CASE
-				WHEN object_type <> 'Question' THEN note_poll IS NULL OR note_poll = 'null'::jsonb
+			{"articles", "articles_question_poll", `CHECK (CASE
+				WHEN object_type <> 'Question' THEN note_poll IS NULL
 				WHEN jsonb_typeof(note_poll->'Choices')='array' AND jsonb_typeof(note_poll->'Counts')='array'
 				THEN jsonb_array_length(note_poll->'Choices') >= 2
 					AND jsonb_array_length(note_poll->'Choices') = jsonb_array_length(note_poll->'Counts')

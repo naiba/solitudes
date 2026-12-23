@@ -4,15 +4,16 @@ import "time"
 
 // Saves and muted discussions are private. Only Announce has a public activity ID.
 type ArticleAction struct {
-	ID         string   `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
-	ArticleID  string   `gorm:"type:uuid;not null;uniqueIndex:idx_article_action"`
-	Article    *Article `gorm:"constraint:OnDelete:CASCADE"`
-	AccountID  string   `gorm:"type:uuid;not null;index;uniqueIndex:idx_article_action"`
-	Account    *Account `gorm:"constraint:OnDelete:CASCADE"`
-	Kind       string   `gorm:"not null;uniqueIndex:idx_article_action"`
-	ActivityID string
-	Target     string `gorm:"index"`
-	CreatedAt  time.Time
+	ArticleVersion uint
+	ID             string   `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
+	ArticleID      string   `gorm:"type:uuid;not null;uniqueIndex:idx_article_action"`
+	Article        *Article `gorm:"constraint:OnDelete:CASCADE"`
+	AccountID      string   `gorm:"type:uuid;not null;index;uniqueIndex:idx_article_action"`
+	Account        *Account `gorm:"constraint:OnDelete:CASCADE"`
+	Kind           string   `gorm:"not null;uniqueIndex:idx_article_action"`
+	ActivityID     string
+	Target         string `gorm:"index"`
+	CreatedAt      time.Time
 }
 
 // Keep the original remote activity IDs so Undo of one replay cannot remove

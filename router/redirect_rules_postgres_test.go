@@ -71,7 +71,7 @@ func articleRedirectFixture(t *testing.T) (*gorm.DB, *testHTTPRouter, *model.Art
 
 func publishRedirectArticle(t *testing.T, app *testHTTPRouter, article *model.Article, slug string) int {
 	t.Helper()
-	form := url.Values{"id": {article.ID}, "title": {article.Title}, "slug": {slug}, "content": {article.Content}, "template": {fmt.Sprint(article.TemplateID)}, "visibility": {string(article.Visibility)}, "new_version": {fmt.Sprint(article.NewVersion)}}
+	form := url.Values{"id": {article.ID}, "title": {article.Title}, "slug": {slug}, "content": {article.Content}, "object_type": {model.ObjectArticle}, "template": {fmt.Sprint(article.TemplateID)}, "visibility": {string(article.Visibility)}, "new_version": {fmt.Sprint(article.NewVersion)}}
 	req := httptest.NewRequest("POST", "/account/publish", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("X-Test-Admin", "yes")
@@ -176,6 +176,45 @@ func TestPostgresArticleVersionChangeCannotActivateRedirectLoop(t *testing.T) {
 	var histories int64
 	if err := db.Model(&model.ArticleHistory{}).Where("article_id = ?", article.ID).Count(&histories).Error; err != nil || histories != 0 {
 		t.Fatalf("rejected publication wrote history: %d %v", histories, err)
+	}
+}
+
+func TestPostgresArticleRedirectKeepsVersionAfterRename(t *testing.T) {
+	db, app, story := articleRedirectFixture(t)
+	story.NewVersion = 1
+	if code := publishRedirectArticle(t, app, story, "renamed-story"); code != 200 {
+		t.Fatalf("rename and advance version: %d", code)
+	}
+	if err := db.Create(&model.RedirectRule{SourcePath: "/archive", TargetPath: "/original-story/v1#section"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, destination string }{
+		{"/archive?from=mail", "/renamed-story/v1?from=mail#section"},
+		{"/original-story/v1", "/renamed-story/v1"},
+		{"/original-story/v2?thread=id", "/renamed-story?thread=id"},
+	} {
+		response, err := testRequest(app, httptest.NewRequest("GET", tc.path, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != 301 || response.Header.Get("Location") != tc.destination {
+			t.Fatalf("%s: %d %q, want %q", tc.path, response.StatusCode, response.Header.Get("Location"), tc.destination)
+		}
+	}
+	for _, rule := range []model.RedirectRule{
+		{SourcePath: "/renamed-story/v1", TargetPath: "/original-story/v1"},
+		{SourcePath: "/renamed-story", TargetPath: "/original-story/v2"},
+	} {
+		err := db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Create(&rule).Error; err != nil {
+				return err
+			}
+			return validateRedirectGraph(tx)
+		})
+		if err == nil || !strings.Contains(err.Error(), "redirect cycle detected") {
+			t.Fatalf("loop through %s: %v", rule.TargetPath, err)
+		}
 	}
 }
 

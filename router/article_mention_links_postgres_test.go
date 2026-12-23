@@ -175,7 +175,7 @@ func TestPostgresMentionProfileIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	publication := func(id string) model.Article {
-		return model.Article{Author: s.author, TemplateID: solitudes.ArticleTemplateID, FederationMentions: map[string]string{handle: id}}
+		return model.Article{Author: s.author, TemplateID: solitudes.ArticleTemplateID, Visibility: model.VisibilityPublic, FederationMentions: map[string]string{handle: id}}
 	}
 	a, b, private, blocked := publication(old.ID), publication(current.ID), publication(old.ID), publication(old.ID)
 	private.Visibility = model.VisibilityPrivate
@@ -183,12 +183,14 @@ func TestPostgresMentionProfileIsolation(t *testing.T) {
 	pending := publication("")
 	pending.FederationMentions = nil
 	pending.MentionRetries = []model.ArticleMentionRetry{{Handle: handle, ActorID: old.ID}}
-	loadMentionProfiles(s.db, &a, &b, &private, &blocked, &pending)
+	unspecified := publication(old.ID)
+	unspecified.Visibility = ""
+	loadMentionProfiles(s.db, &a, &b, &private, &blocked, &pending, &unspecified)
 	if a.MentionProfiles[handle] != old.URL || b.MentionProfiles[handle] != current.ID || a.FederationMentions[handle] != old.ID {
 		t.Fatalf("original and reassigned handle mixed: %v %v", a.MentionProfiles, b.MentionProfiles)
 	}
-	if len(private.MentionProfiles)+len(blocked.MentionProfiles)+len(pending.MentionProfiles) != 0 {
-		t.Error("private, blocked or pending mention linked")
+	if len(private.MentionProfiles)+len(blocked.MentionProfiles)+len(pending.MentionProfiles)+len(unspecified.MentionProfiles) != 0 {
+		t.Error("a non-public, blocked or pending mention was linked")
 	}
 	if err := s.db.Delete(&old).Error; err != nil {
 		t.Fatal(err)

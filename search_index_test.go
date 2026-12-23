@@ -15,7 +15,7 @@ func TestIndexArticleStripsRestrictedBlocksAndHistoricalBodies(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer index.Close()
-	a := model.Article{ID: "article", Version: 1, Slug: "story", Title: "Story", Content: "oldsecret"}
+	a := model.Article{ID: "article", Version: 1, Visibility: model.VisibilityPublic, Slug: "story", Title: "Story", Content: "oldsecret"}
 	if err := indexArticle(index, &a); err != nil {
 		t.Fatal(err)
 	}
@@ -82,11 +82,12 @@ func TestIndexArticleVersionKeepsPublicContentSearchable(t *testing.T) {
 	defer index.Close()
 
 	article := model.Article{
-		ID:      "public-article",
-		Slug:    "public-roadmap",
-		Version: 1,
-		Title:   "Public Roadmap",
-		Content: "publicbodytoken remains searchable",
+		ID:         "public-article",
+		Visibility: model.VisibilityPublic,
+		Slug:       "public-roadmap",
+		Version:    1,
+		Title:      "Public Roadmap",
+		Content:    "publicbodytoken remains searchable",
 	}
 	if err := indexArticleVersion(index, &article, article.Version, article.Content); err != nil {
 		t.Fatalf("failed to index public article: %v", err)
@@ -108,15 +109,12 @@ func TestIndexArticleRewritesAllPrivateVersionsWithoutContent(t *testing.T) {
 	}
 	defer index.Close()
 
-	legacyDocument := ArticleSearchDocument{
-		Slug:      "private-roadmap",
-		Version:   1,
-		Title:     "Confidential Roadmap",
-		Content:   "legacyprivatebodytoken",
-		IsPrivate: false,
+	previous := model.Article{
+		ID: "private-article", Slug: "private-roadmap", Version: 1,
+		Title: "Confidential Roadmap", Content: "formerlypublictoken", Visibility: model.VisibilityPublic,
 	}
-	if err := index.Index("private-article.1", legacyDocument); err != nil {
-		t.Fatalf("failed to seed legacy document: %v", err)
+	if err := indexArticle(index, &previous); err != nil {
+		t.Fatalf("failed to index the public revision: %v", err)
 	}
 
 	article := model.Article{
@@ -131,7 +129,7 @@ func TestIndexArticleRewritesAllPrivateVersionsWithoutContent(t *testing.T) {
 		t.Fatalf("failed to update private article index: %v", err)
 	}
 
-	for _, token := range []string{"legacyprivatebodytoken", "currentprivatebodytoken"} {
+	for _, token := range []string{"formerlypublictoken", "currentprivatebodytoken"} {
 		result, err := index.Search(bleve.NewSearchRequest(bleve.NewMatchQuery(token)))
 		if err != nil {
 			t.Fatalf("failed to search %q: %v", token, err)
@@ -153,7 +151,7 @@ func TestIndexArticleRewritesAllPrivateVersionsWithoutContent(t *testing.T) {
 }
 
 func TestQuestionSearchUsesOnlyCurrentPublicText(t *testing.T) {
-	a := model.Article{ObjectType: model.ObjectQuestion, Version: 2, Content: "publicquestion\n\n```access:members\nprivatequestion\n```", NotePoll: &model.Poll{Choices: []string{"sapphire", "pearl"}, PublicQuestion: "stalequestion"}}
+	a := model.Article{ObjectType: model.ObjectQuestion, Version: 2, Visibility: model.VisibilityPublic, Content: "publicquestion\n\n```access:members\nprivatequestion\n```", NotePoll: &model.Poll{Choices: []string{"sapphire", "pearl"}, PublicQuestion: "stalequestion"}}
 	doc := newArticleSearchDocument(&a, 2, a.Content)
 	if doc.Choices != "sapphire · pearl" || strings.Contains(doc.Content, "sapphire") || !strings.Contains(doc.Content, "publicquestion") || strings.Contains(doc.Content, "privatequestion") || strings.Contains(doc.Content, "stalequestion") {
 		t.Errorf("incorrect indexed document %+v", doc)

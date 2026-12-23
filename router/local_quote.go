@@ -100,6 +100,7 @@ func createLocalGrant(tx *gorm.DB, owner *model.Account, a *model.Article) error
 	}
 	quote, actor := articleObjectIDOf(a), actorID(owner.ID)
 	g := model.QuoteGrant{AccountID: target.Author.ID, Actor: actor, Quote: quote, Target: a.Quote, RequestID: quote + "/quote", QuoteKey: remoteObjectKey(actor, quote), RequestKey: remoteObjectKey(actor, quote+"/quote"), State: "approved", Public: true}
+	g.ArticleVersion = target.articleVersion()
 	if mode == "manual" {
 		g.State = "pending"
 		g.Excerpt = a.PublicExcerpt(500)

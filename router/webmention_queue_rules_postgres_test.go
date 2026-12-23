@@ -192,7 +192,7 @@ func TestPostgresWebmentionInFlightWithdrawal(t *testing.T) {
 	if err := db.Create(&model.SentWebmention{ArticleID: a.ID, Target: target}).Error; err != nil {
 		t.Fatal(err)
 	}
-	row := model.OutgoingWebmention{ArticleID: &a.ID, Source: publicBaseURL() + "/old", Target: target, NextAttemptAt: time.Now()}
+	row := model.OutgoingWebmention{ArticleID: &a.ID, Source: publicBaseURL() + "/old/v1", Target: target, NextAttemptAt: time.Now()}
 	if err := db.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestPostgresWebmentionInFlightWithdrawal(t *testing.T) {
 	if err := sendArticleWebmentions(&a, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Take(&row, "id=?", row.ID).Error; err != nil || !row.UpdatedAt.After(before) || row.Status != "pending" {
+	if err := db.Take(&row, "id=?", row.ID).Error; err != nil || !row.Withdrawn || !row.UpdatedAt.After(before) || row.Status != "pending" {
 		t.Errorf("old send can still write back %v %v", row.UpdatedAt, err)
 	}
 }

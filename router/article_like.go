@@ -138,6 +138,7 @@ func saveArticleLike(db *gorm.DB, like model.ArticleLike, generation int, action
 		if article.DisableComment {
 			return newHTTPError(http.StatusForbidden)
 		}
+		like.ArticleVersion = article.Version
 		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&like).Error
 	})
 	return location, err

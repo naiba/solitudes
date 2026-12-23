@@ -3,6 +3,7 @@
 package router
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,57 @@ import (
 	"github.com/naiba/solitudes"
 	"github.com/naiba/solitudes/internal/model"
 )
+
+func TestPostgresPublishRequiresExplicitArticleFields(t *testing.T) {
+	site, save := editorSite(t)
+	if err := site.db.Model(&site.post).Update("visibility", model.VisibilityPrivate).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"visibility", "object_type", "template"} {
+		for _, value := range []string{"", "0", "255"} {
+			form := articleForm(site.post, model.VisibilityPublic, "")
+			form.Set("content", "unauthorized replacement")
+			form.Set("new_version", "1")
+			if value == "" {
+				form.Del(field)
+			} else {
+				form.Set(field, value)
+			}
+			if status := save(form); status != http.StatusBadRequest {
+				t.Fatalf("%s=%q returned %d", field, value, status)
+			}
+		}
+	}
+	var stored model.Article
+	if err := site.db.Take(&stored, "id = ?", site.post.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Visibility != model.VisibilityPrivate || stored.Content != site.post.Content || stored.Version != site.post.Version {
+		t.Fatalf("rejected edit changed the private article: %+v", stored)
+	}
+	var count int64
+	if err := site.db.Model(&model.ArticleHistory{}).Where("article_id = ?", stored.ID).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("rejected edits created %d revisions: %v", count, err)
+	}
+}
+
+func TestPostgresArticleWithUnknownTemplateIsUnavailable(t *testing.T) {
+	site := newFollowingTestSite(t, "indie")
+	site.pages.Get("/:slug", article)
+	for _, template := range []byte{0, 255, solitudes.ArticleTemplateID} {
+		if err := site.db.Model(&site.post).Update("template_id", template).Error; err != nil {
+			t.Fatal(err)
+		}
+		status, body, _ := site.page(t, http.MethodGet, "/"+site.post.Slug, "", nil)
+		if template == solitudes.ArticleTemplateID {
+			if status != http.StatusOK || !strings.Contains(body, site.post.Title) {
+				t.Fatalf("article template did not render: %d", status)
+			}
+		} else if status != http.StatusNotFound || strings.Contains(body, site.post.Content) {
+			t.Fatalf("unknown template %d exposed the article: %d", template, status)
+		}
+	}
+}
 
 func TestPostgresArticleVisibilityAndQueryRedaction(t *testing.T) {
 	db := newPostgresIdentityTestDB(t)

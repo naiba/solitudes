@@ -901,28 +901,24 @@ func sitemapHandler(writer http.ResponseWriter, httpRequest *http.Request) error
 	var sitemap []sitemapURL
 	baseURL := "https://" + solitudes.System.Config().Site.Domain
 	sitemap = append(sitemap, sitemapURL{Location: baseURL + "/", ChangeFreq: "daily", Priority: "1.0"})
-	// Only the three columns the sitemap prints, read row by row: scanned
+	// Only the columns the sitemap prints, read row by row: scanned
 	// into whole articles, every public article cost a full Article value
 	// and its AfterFind hook, about 60 MB of allocations per sitemap at
 	// 10,000 articles.
-	rows, err := solitudes.System.DB.Model(&model.Article{}).Select("slug", "updated_at", "created_at").Where("visibility = ?", model.VisibilityPublic).Order("created_at DESC").Rows()
+	rows, err := solitudes.System.DB.Model(&model.Article{}).Select("slug", "updated_at").Where("visibility = ?", model.VisibilityPublic).Order("created_at DESC").Rows()
 	if err != nil {
 		return fmt.Errorf("failed to fetch articles for sitemap: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var slug string
-		var updated, created sql.NullTime
-		if err := rows.Scan(&slug, &updated, &created); err != nil {
+		var updated sql.NullTime
+		if err := rows.Scan(&slug, &updated); err != nil {
 			return fmt.Errorf("failed to fetch articles for sitemap: %w", err)
 		}
-		modified := updated.Time
-		if modified.IsZero() {
-			modified = created.Time
-		}
 		entry := sitemapURL{Location: baseURL + "/" + url.PathEscape(slug), ChangeFreq: "monthly", Priority: "0.8"}
-		if !modified.IsZero() {
-			entry.LastMod = modified.Format("2006-01-02")
+		if updated.Valid && !updated.Time.IsZero() {
+			entry.LastMod = updated.Time.Format("2006-01-02")
 		}
 		sitemap = append(sitemap, entry)
 	}

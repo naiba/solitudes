@@ -7,9 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"mime/quotedprintable"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/mail"
 	"net/url"
 	"slices"
 	"strings"
@@ -80,6 +83,8 @@ func TestPostgresArticleAuthorReceivesCommentPrivately(t *testing.T) {
 	s, app := notificationSite(t)
 	port, received := startMailCatcher(t)
 	mailFor(t, port)
+	bindNoticeAccount(t, s, &s.author, 11, nil)
+	telegram := captureTelegram(t)
 	req := httptest.NewRequest("POST", "https://example.test/api/comment", bytes.NewBufferString(`{"content":"sensitive-comment-text","slug":"`+s.post.Slug+`","version":1}`))
 	req.Header.Set("Origin", "https://example.test")
 	req.Header.Set("Content-Type", "application/json")
@@ -89,15 +94,38 @@ func TestPostgresArticleAuthorReceivesCommentPrivately(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("save comment: %d %s", w.Code, w.Body)
 	}
+	// Delivery can be delayed until the article has a new version.
+	if err := s.db.Create(&model.ArticleHistory{ArticleID: s.post.ID, Version: 1, Title: s.post.Title, Content: s.post.Content}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Model(&s.post).Update("version", 2).Error; err != nil {
+		t.Fatal(err)
+	}
 	for _, job := range scheduledJobs(time.Now()) {
 		if job.name == "deliver notifications" {
 			job.work()
 		}
 	}
+	var cm model.Comment
+	if err := s.db.Take(&cm, "article_id=?", s.post.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	want := publicBaseURL() + articlePathOf(&s.post) + "/v1?thread=" + cm.ID + "#comment-" + cm.ID
+	if len(*telegram) != 1 || !strings.HasPrefix((*telegram)[0], "11 ") || !strings.HasSuffix((*telegram)[0], "\n"+want) {
+		t.Errorf("Telegram must link the author to the original comment: %v", *telegram)
+	}
 	select {
 	case raw := <-received:
-		if !strings.Contains(raw, s.author.Email) || strings.Contains(raw, s.reader.Email) || strings.Contains(raw, "sensitive-comment-text") || !strings.Contains(raw, s.post.Slug) {
-			t.Error("author mail must include the article link and no commenter email or body")
+		message, err := mail.ReadMessage(strings.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(quotedprintable.NewReader(message.Body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(message.Header.Get("To"), s.author.Email) || strings.Contains(raw, s.reader.Email) || strings.Contains(string(body), "sensitive-comment-text") || !strings.Contains(string(body), want) {
+			t.Error("author mail must include the original version link and no commenter email or body")
 		}
 	default:
 		t.Fatal("administrator who owns this public article did not receive a comment notification")
@@ -550,13 +578,13 @@ func TestPostgresNotificationFederationAndWebmentions(t *testing.T) {
 	grant := model.QuoteGrant{AccountID: s.author.ID, Target: articleObjectIDOf(&s.post), Actor: actor, Quote: actor + "/post", State: "pending", Excerpt: "sensitive"}
 	requireNoticeWrite(t, db.Create(&grant))
 	check("#quotes")
-	mention := model.Webmention{ArticleID: s.post.ID, Source: actor + "/ref", Status: "pending", Type: "reply", Content: "sensitive", NextCheckAt: time.Now()}
+	mention := model.Webmention{ArticleID: s.post.ID, ArticleVersion: 1, Source: actor + "/ref", Status: "pending", Type: "reply", Content: "sensitive", NextCheckAt: time.Now()}
 	requireNoticeWrite(t, db.Create(&mention))
 	check()
 	requireNoticeWrite(t, db.Model(&mention).Updates(map[string]any{"status": "verified", "held_while_closed": true}))
 	check()
 	requireNoticeWrite(t, db.Model(&mention).UpdateColumn("held_while_closed", false))
-	check(s.post.Slug)
+	check(articlePathOf(&s.post) + "/v1?thread=" + mention.ID + "#comment-" + mention.ID)
 	requireNoticeWrite(t, db.Model(&mention).UpdateColumn("status", "verified"))
 	requireNoticeWrite(t, db.Create(&model.ArticleLike{ArticleID: s.post.ID, AccountID: s.reader.ID}))
 	check()
