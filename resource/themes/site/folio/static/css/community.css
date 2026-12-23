@@ -249,8 +249,10 @@
    page; the introduction, other places and the fediverse follow follow as
    short centred sections. The former "← Reader circle" link and "Public
    profile" kicker said nothing. */
+/* Keep tab positions and name wrapping stable while the web fonts load. */
+.public-profile-identity, nav.profile-connections { font-family: system-ui, sans-serif; }
 .public-profile-identity { display:flex; flex-direction:column; align-items:center; gap:.5rem; }
-.public-profile-identity h1 { margin:0; font:500 clamp(2.5rem, 5vw, 4rem)/1.15 var(--font-heading); }
+.public-profile-identity h1 { margin:0; font:500 clamp(2.5rem, 5vw, 4rem)/1.15 var(--font-serif-cjk), Georgia, serif; }
 .public-profile-meta { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:.25rem 1.1rem; margin:0; color:var(--community-muted); font-size:.85rem; }
 .public-profile-meta a { color:var(--accent); }
 .public-profile > .public-profile-introduction { max-width:60ch; margin:0 auto 2rem; }

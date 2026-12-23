@@ -192,6 +192,7 @@ test('quick post keeps the ballot after a rejected save and publishes it exactly
   if (await page.getByTestId('admin-nav-toggle').isVisible()) await page.getByTestId('admin-nav-toggle').click();
   await expect(page.locator('#admin-navigation .sidebar-compose')).toHaveCount(0);
   await page.getByTestId('admin-account-nav').click();
+  await page.waitForURL('/account');
   if (await page.getByTestId('admin-nav-toggle').isVisible()) await page.getByTestId('admin-nav-toggle').click();
   await page.getByTestId('personal-nav-note').click();
   await expect(page).toHaveURL(/\/account\/note$/);

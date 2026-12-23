@@ -85,6 +85,15 @@ test('public profile lists RSS and ActivityPub and links to personal followers',
     await page.setViewportSize({width, height: 900});
     await page.goto(profile, {waitUntil: 'domcontentloaded'});
     const layout = await checkNavigation('');
+    if (siteTheme === 'folio') {
+      // The font stylesheet can arrive after fonts.ready on the first visit.
+      await page.evaluate(() => {
+        document.documentElement.style.setProperty('--font-body', 'monospace');
+        document.documentElement.style.setProperty('--font-heading', 'monospace');
+      });
+      await expect(page.locator('body')).toHaveCSS('font-family', 'monospace');
+      expect(await checkNavigation('')).toEqual(layout);
+    }
     await followingCount.click();
     expect(await checkNavigation('?tab=following')).toEqual(layout);
     const following = page.locator('.profile-connection-list[data-tab="following"]');
@@ -1134,6 +1143,7 @@ test('quick Note real Vditor protects fragments across roles and public surfaces
   if (await page.getByTestId('admin-nav-toggle').isVisible()) await page.getByTestId('admin-nav-toggle').click();
   await expect(page.locator('#admin-navigation .sidebar-compose')).toHaveCount(0);
   await page.getByTestId('admin-account-nav').click();
+  await page.waitForURL('/account');
   if (await page.getByTestId('admin-nav-toggle').isVisible()) await page.getByTestId('admin-nav-toggle').click();
   await page.getByTestId('personal-nav-note').click();
   await expect(page).toHaveURL(/\/account\/note$/);
