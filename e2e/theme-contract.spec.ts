@@ -4289,6 +4289,13 @@ test('notes keep compact comments inside the bubble and author metadata outside'
       expect(preview.y).toBeGreaterThan(bubble.y);
       expect(preview.y + preview.height).toBeLessThan(bubble.y + bubble.height);
       expect(preview.height, 'four comment previews remain compact at every width').toBeLessThan(130);
+      if (siteTheme === 'indie') {
+        const border = await busy.getByTestId('note-comments').evaluate(list => parseFloat(getComputedStyle(list).borderLeftWidth));
+        const authors = await busy.locator('.note-comment-byline').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().left));
+        expect(border).toBeGreaterThan(0);
+        expect(authors).toHaveLength(4);
+        expect(Math.min(...authors) - preview.x - border, 'leave space between the rule and each author').toBeGreaterThanOrEqual(10);
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       const link = busy.getByTestId('note-comment-link').first();
       const target = await link.getAttribute('href');
