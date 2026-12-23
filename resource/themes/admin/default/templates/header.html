@@ -5,7 +5,7 @@
     {{template "admin/css"}}
     <link rel="stylesheet" href="/static/site/shared/content-warning.css">
     {{if .Personal}}
-    <link rel="stylesheet" href="/static/admin/default/account.css?v=excerpt-mentions">
+    <link rel="stylesheet" href="/static/admin/default/account.css?v=workspace-width">
     {{if or (eq .Path "/account/followers") (eq .Path "/following/sources") (eq .Path "/authorize_interaction")}}<script src="/static/admin/default/connection-menu.js" defer></script>{{end}}
     {{if eq .Path "/account/followers"}}<link rel="stylesheet" href="/static/site/shared/profile-connections.css">{{end}}
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
@@ -48,7 +48,10 @@
                 <a href="/admin/auth/providers" data-testid="admin-nav-providers" class="sidebar-link {{if hasPrefix .Path "/admin/auth"}}active{{end}}" {{if hasPrefix .Path "/admin/auth"}}aria-current="page"{{end}}><i class="fa-solid fa-key" aria-hidden="true"></i>{{.Tr.T "login_providers"}}</a>
                 <a href="/admin/audit" data-testid="admin-nav-audit" class="sidebar-link {{if eq .Path "/admin/audit"}}active{{end}}" {{if eq .Path "/admin/audit"}}aria-current="page"{{end}}><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>{{.Tr.T "security_audit"}}</a>
             </section>
-            <section class="sidebar-group"><h2>{{.Tr.T "admin_system"}}</h2><a href="/admin/settings" class="sidebar-link {{if hasPrefix .Path "/admin/settings"}}active{{end}}" {{if hasPrefix .Path "/admin/settings"}}aria-current="page"{{end}}><i class="fa-solid fa-gear" aria-hidden="true"></i>{{.Tr.T "site_settings"}}</a></section>
+            <section class="sidebar-group"><h2>{{.Tr.T "admin_system"}}</h2>
+                <a href="/admin/notifications" class="sidebar-link {{if eq .Path "/admin/notifications"}}active{{end}}" {{if eq .Path "/admin/notifications"}}aria-current="page"{{end}}><i class="fa-regular fa-paper-plane" aria-hidden="true"></i>{{.Tr.T "notification_history"}}</a>
+                <a href="/admin/settings" class="sidebar-link {{if hasPrefix .Path "/admin/settings"}}active{{end}}" {{if hasPrefix .Path "/admin/settings"}}aria-current="page"{{end}}><i class="fa-solid fa-gear" aria-hidden="true"></i>{{.Tr.T "site_settings"}}</a>
+            </section>
             {{end}}
         </nav>
         <div class="sidebar-account">
@@ -77,5 +80,5 @@
             <div class="loading-overlay" id="loadingOverlay" aria-hidden="true"><div class="loading-spinner"></div></div>
             {{/* Without an outgoing proxy the site contacts no other server:
                  say so on every admin page, since much quietly stops. */}}
-            {{if and (not .Personal) .Account .Account.Role.IsAdmin (not egressConfigured)}}<p class="admin-notice admin-egress-notice" role="status" data-testid="egress-missing-notice">{{.Tr.T "egress_missing_notice"}} <a href="/admin/settings#settings-egress">{{.Tr.T "egress_set_up"}}</a></p>{{end}}
+            {{if and (not .Personal) .Account .Account.Role.IsAdmin (not egressConfigured)}}<p class="admin-notice" role="status" data-testid="egress-missing-notice">{{.Tr.T "egress_missing_notice"}} <a href="/admin/settings#settings-egress">{{.Tr.T "egress_set_up"}}</a></p>{{end}}
 {{end}}

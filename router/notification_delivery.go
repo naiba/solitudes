@@ -50,8 +50,8 @@ func deliverNotifications() {
 				return
 			}
 			claimed = true
-			sent, err := sendNotification(db, d)
-			if finishErr := finishNotification(db, d, sent, err); finishErr != nil {
+			destination, err := sendNotification(db, d)
+			if finishErr := finishNotification(db, d, destination, err); finishErr != nil {
 				log.Print("notification outcome unavailable")
 			}
 		}) || !claimed {
@@ -60,14 +60,16 @@ func deliverNotifications() {
 	}
 }
 
-func finishNotification(db *gorm.DB, d *model.NotificationDelivery, sent bool, sendErr error) error {
+func finishNotification(db *gorm.DB, d *model.NotificationDelivery, destination string, sendErr error) error {
 	now := time.Now()
 	outcome := "skipped"
-	if sent {
-		outcome = "sent"
-	}
 	values := map[string]any{}
+	if sendErr == nil && destination != "" {
+		outcome = "sent"
+		values["sent_to"] = destination
+	}
 	if sendErr != nil {
+		values["last_failed_to"] = destination
 		values["last_error_code"] = notify.DeliveryFailureCode(sendErr)
 		values["last_failed_at"] = now
 		var smtpErr *textproto.Error
@@ -76,7 +78,7 @@ func finishNotification(db *gorm.DB, d *model.NotificationDelivery, sent bool, s
 		case permanent:
 			outcome = "failed"
 		case egress.IsLocal(sendErr):
-			// No delivery was attempted. The original 24-hour expiry
+			// No delivery was attempted. The current 24-hour expiry
 			// bounds deferrals even when every tunnel is unavailable.
 			outcome = ""
 			values["attempts"] = d.Attempts - 1
@@ -114,11 +116,11 @@ func cleanNotifications() {
 	// independently, leaving active leases to finish on their own.
 	if err := db.Exec(`UPDATE notification_deliveries SET finished_at=now(),outcome='skipped'
  WHERE id IN (SELECT id FROM notification_deliveries
- WHERE finished_at IS NULL AND next_attempt_at<=now() AND created_at<now()-interval '24 hours'
+ WHERE finished_at IS NULL AND next_attempt_at<=now() AND coalesce(retried_at,created_at)<now()-interval '24 hours'
  ORDER BY next_attempt_at LIMIT 5000 FOR UPDATE SKIP LOCKED)`).Error; err != nil {
 		log.Print("expired notification cleanup failed")
 	}
-	if err := db.Exec("DELETE FROM notification_deliveries WHERE id IN (SELECT id FROM notification_deliveries WHERE finished_at<now()-interval '30 days' LIMIT 5000)").Error; err != nil {
+	if err := db.Exec("DELETE FROM notification_deliveries WHERE id IN (SELECT id FROM notification_deliveries WHERE finished_at<now()-interval '30 days' LIMIT 5000 FOR UPDATE SKIP LOCKED)").Error; err != nil {
 		log.Print("notification cleanup failed")
 	}
 	if err := db.Model(&model.Account{}).Where("telegram_link_expires_at<=now()").UpdateColumns(map[string]any{"telegram_link_hash": nil, "telegram_link_expires_at": nil}).Error; err != nil {
@@ -143,62 +145,68 @@ var notificationText = map[string]noticeText{
 	"moderation":           {"有评论待审核", "Comment awaiting review"},
 	"activity_failure":     {"联邦消息投递失败，请检查队列", "Check failed ActivityPub deliveries"},
 	"webmention_failure":   {"站外通知投递失败，请检查队列", "Check failed Webmention deliveries"},
-	"notification_failure": {"通知发送失败，请检查通知配置", "Check notification delivery settings"},
+	"notification_failure": {"通知发送失败，请查看发送记录", "Check failed notification deliveries"},
 }
 
 var sendNotificationTelegram = notify.SendTelegram
 
-func sendNotification(db *gorm.DB, d *model.NotificationDelivery) (bool, error) {
-	if d.Attempts > maxNoticeAttempts || time.Since(d.CreatedAt) > 24*time.Hour {
-		return false, nil
+// Return the destination passed to the transport, even on failure.
+// An empty destination means processing stopped before sending.
+func sendNotification(db *gorm.DB, d *model.NotificationDelivery) (string, error) {
+	started := d.CreatedAt
+	if d.RetriedAt != nil {
+		started = *d.RetriedAt
+	}
+	if d.Attempts > maxNoticeAttempts || time.Since(started) > 24*time.Hour {
+		return "", nil
 	}
 	cfg := solitudes.System.Config()
 	if !validSiteDomain() {
-		return false, nil
+		return "", nil
 	}
 	system := systemNotification(d.Kind)
 	var a model.Account
 	if d.Recipient != "system" {
 		if err := db.Take(&a, "id=? AND disabled_at IS NULL AND email_verified_at IS NOT NULL", d.Recipient).Error; err != nil {
-			return false, noticeLookupError(err)
+			return "", noticeLookupError(err)
 		}
 		if system && !a.Role.IsAdmin() {
-			return false, nil
+			return "", nil
 		}
 		if !system && !slices.Contains(a.NotificationChoices(), d.Channel+":"+d.Kind) {
-			return false, nil
+			return "", nil
 		}
 	} else if !system {
-		return false, nil
+		return "", nil
 	}
 	var chat string
 	switch d.Channel {
 	case "email":
 		if a.Email == "" || cfg.Email.Host == "" || cfg.Email.User == "" || system && cfg.SystemEmailDisabled {
-			return false, nil
+			return "", nil
 		}
 	case "telegram":
 		if system {
 			if cfg.SystemTelegramDisabled || cfg.TGBotToken == "" || cfg.TGChatID == "" {
-				return false, nil
+				return "", nil
 			}
 			chat = cfg.TGChatID
 		} else {
 			if !telegramBound(&a, cfg.TGBotToken) || a.TelegramBoundAt.After(d.CreatedAt) {
-				return false, nil
+				return "", nil
 			}
 			chat = strconv.FormatInt(*a.TelegramChatID, 10)
 		}
 	default:
-		return false, nil
+		return "", nil
 	}
 	path, err := notificationPath(db, &a, d)
 	if err != nil || path == "" {
-		return false, noticeLookupError(err)
+		return "", noticeLookupError(err)
 	}
 	text, ok := notificationText[d.Kind]
 	if !ok {
-		return false, nil
+		return "", nil
 	}
 	subject := text.zh + " / " + text.en
 	if a.NotificationLanguage == "en" {
@@ -208,13 +216,12 @@ func sendNotification(db *gorm.DB, d *model.NotificationDelivery) (bool, error) 
 	}
 	link := "https://" + cfg.Site.Domain + path
 	if d.Channel == "telegram" {
-		err = sendNotificationTelegram(cfg.TGBotToken, chat, subject+"\n"+link)
-	} else if d.Origin == "article" && d.Kind == "reply" {
-		return sendArticleReplyNotice(db, &a, d, subject, link)
-	} else {
-		err = notify.SendNotice(a.Email, subject, link)
+		return chat, sendNotificationTelegram(cfg.TGBotToken, chat, subject+"\n"+link)
 	}
-	return err == nil, err
+	if d.Origin == "article" && d.Kind == "reply" {
+		return sendArticleReplyNotice(db, &a, d, subject, link)
+	}
+	return a.Email, notify.SendNotice(a.Email, subject, link)
 }
 
 func noticeLookupError(err error) error {
@@ -224,31 +231,30 @@ func noticeLookupError(err error) error {
 	return err
 }
 
-func sendArticleReplyNotice(db *gorm.DB, a *model.Account, d *model.NotificationDelivery, subject, link string) (bool, error) {
+func sendArticleReplyNotice(db *gorm.DB, a *model.Account, d *model.NotificationDelivery, subject, link string) (string, error) {
 	var c, parent model.Comment
 	if err := db.Select("id,account_id,reply_to,email_tracking_token").Take(&c, "id=?", d.EventID).Error; err != nil || c.ReplyTo == nil {
-		return false, noticeLookupError(err)
+		return "", noticeLookupError(err)
 	}
 	// Remote replies carry no local receipt token.
 	if c.EmailTrackingToken == nil {
-		err := notify.SendNotice(a.Email, subject, link)
-		return err == nil, err
+		return a.Email, notify.SendNotice(a.Email, subject, link)
 	}
 	if err := db.Select("article_id,account_id,content,user_agent").Take(&parent, "id=? AND account_id=?", *c.ReplyTo, a.ID).Error; err != nil {
-		return false, noticeLookupError(err)
+		return "", noticeLookupError(err)
 	}
 	recipient, err := replyNotificationRecipient(&parent)
 	if err != nil || recipient == nil || commentAuthorIsRecipient(&c, recipient) {
-		return false, noticeLookupError(err)
+		return "", noticeLookupError(err)
 	}
 	if err = notify.SendReplyNotice(recipient, *c.EmailTrackingToken, a.NotificationLanguage); err != nil {
-		return false, err
+		return recipient.Email, err
 	}
 	// The mailbox may load the receipt before acknowledging SMTP DATA.
 	if err = db.Model(&c).Where("email_read_status IS NULL").UpdateColumn("email_read_status", "unread").Error; err != nil {
 		log.Print("could not save private email receipt")
 	}
-	return true, nil
+	return recipient.Email, nil
 }
 
 func systemNotification(kind string) bool {
@@ -281,7 +287,7 @@ func notificationPath(db *gorm.DB, a *model.Account, d *model.NotificationDelive
 	case "webmention_failure":
 		return "/admin/webmentions/outgoing", nil
 	case "notification_failure":
-		return "/admin/settings#telegram", nil
+		return "/admin/notifications?status=failed", nil
 	case "follow_request":
 		if !isFederated(a) {
 			return "", nil

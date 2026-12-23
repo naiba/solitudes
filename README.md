@@ -153,7 +153,13 @@ Under **System notifications**, choose the channels for new reports, comments aw
 
 Notifications are queued in the same database transaction as the activity. Temporary failures retry after 1, 2, 4, 8 and 16 minutes, up to six counted attempts in total. An unavailable proxy or a plaintext response during the TLS handshake defers delivery for five minutes without spending an attempt. Delivery stops on permanent rejection or after 24 hours. If the service accepts a message and the site stops before recording the result, recovery may send a duplicate.
 
-In `notification_deliveries`, `last_failed_at` and `last_error_code` record the time and cause of the latest failure. Email codes include the delivery stage and, when available, the SMTP rejection status. Codes exclude recipient addresses, credentials and raw responses. A successful retry preserves the last failure. Completed records are kept for 30 days.
+Open **Personal workspace → Account settings → Notification history** (`/account/notifications/deliveries`) to review your email and Telegram alerts. Administrators can review site-wide records under **Admin → System → Notification history** (`/admin/notifications`). Filter by channel, event and status. Sent means the mail server or Telegram accepted the alert. It does not confirm that the recipient read it. Email verification and Telegram connection tests are excluded.
+
+**Recipient** shows the full email address or Telegram chat ID used for delivery. If a retry succeeds at a different destination, the page also shows the address used for the last failed attempt. When no destination was recorded, the page labels any available address as **Current email** or **Current chat ID**. Completed records and their recorded destinations are kept for 30 days.
+
+Administrators can select **Retry** on a failed record. This requeues the original event with a fresh 24-hour window and up to six counted attempts. The page shows the cumulative attempt count. The worker rechecks current access, preferences and binding before sending. A newly linked private Telegram chat cannot receive events that predate the binding.
+
+In `notification_deliveries`, `last_failed_at` and `last_error_code` record the time and cause of the latest failure. Email codes include the delivery stage and, when available, the SMTP rejection status. Codes exclude recipient addresses, credentials and raw responses. A successful retry preserves the last failure.
 
 ### Content access
 

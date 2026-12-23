@@ -127,7 +127,6 @@ body {
   transition: background-color var(--transition-slow), color var(--transition-slow);
 }
 
-.provider-settings { max-width: 880px; }
 .provider-intro { color: var(--text-secondary); line-height: 1.6; }
 .provider-settings form { display: grid; gap: 1rem; }
 .provider-card { padding: 1.4rem; display: grid; gap: 0.55rem; }
@@ -138,18 +137,6 @@ body {
 .provider-disable { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
 .provider-status, .provider-saved { color: var(--accent-primary); font-size: 0.85rem; }
 
-
-/* ========== Main Content Area ========== */
-.admin-main {
-  margin-top: 60px;
-  min-height: calc(100vh - 60px);
-}
-
-.admin-container {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 2rem;
-}
 
 /* ========== Page Header ========== */
 .page-header {
@@ -568,10 +555,6 @@ body {
 
 /* ========== Mobile Responsive ========== */
 @media (max-width: 768px) {
-  .admin-container {
-    padding: 1rem;
-  }
-
   .stats-grid {
     grid-template-columns: 1fr;
     gap: 1rem;

@@ -155,10 +155,13 @@ func remotePostHostSQL() string {
 // adminRemotePostView is one followed post for review.
 type adminRemotePostView struct {
 	model.RemotePost
-	Host      string
-	Replies   int64
-	Reactions int64
-	Followers int64
+	AnswerContent  string
+	AnswerEmojis   string
+	AnswerMarkdown bool
+	Host           string
+	Replies        int64
+	Reactions      int64
+	Followers      int64
 	// HeldFor counts the recipients the post is held for (see
 	// RemotePostRecipient.HeldAsSpam).
 	HeldFor int64
@@ -172,13 +175,24 @@ type adminRemotePostView struct {
 func remotePostsPageQuery(db, filtered *gorm.DB, page int) *gorm.DB {
 	pageOfPosts := filtered.Session(&gorm.Session{}).Select("p.*").Order("p.published_at DESC, p.id").
 		Limit(fediverseAdminPageSize).Offset((page - 1) * fediverseAdminPageSize)
-	return db.Table("(?) AS p", pageOfPosts).Select("p.*, " + remotePostHostSQL() + " AS host, " +
-		"(SELECT count(*) FROM comments c WHERE c.remote_post_id = p.id) AS replies, " +
-		"(SELECT count(*) FROM remote_reactions r WHERE r.post_id = p.id) AS reactions, " +
-		"(SELECT count(*) FROM remote_post_recipients x WHERE x.post_id = p.id AND x.held_as_spam) AS held_for, " +
-		// A private post is seen by its recipients, whatever follows exist.
-		"CASE WHEN p.visibility IN ('followers', 'direct') THEN (SELECT count(*) FROM remote_post_recipients x WHERE x.post_id = p.id) " +
-		"ELSE (SELECT count(DISTINCT f.account_id) FROM remote_post_origins o JOIN followed_sources f ON f.target = o.source JOIN remote_posts origin ON origin.id=o.post_id WHERE o.post_id IN (p.id, p.thread_root_id) AND " + model.OriginAccessSQL("origin") + ") END AS followers").
+	// Liking an inbox answer creates a post identity without copying the
+	// moderated comment. Resolve its live body only within the same thread.
+	answer := publicCommentRows(db.Session(&gorm.Session{NewDB: true})).
+		Select("comments.content, comments.markdown, comments.remote_emojis").
+		Joins("JOIN remote_posts parent ON parent.id=comments.remote_post_id").
+		Where("p.kind='fediverse' AND p.visibility IN ('public','unlisted') AND p.thread_root_id IS NOT NULL").
+		Where("p.content='' AND p.title='' AND p.attachments='' AND p.summary='' AND p.poll=''").
+		Where("comments.remote_id=p.object_id AND comments.remote_author_url=p.author_id AND comments.source='activitypub' AND comments.account_id IS NULL").
+		Where("coalesce(parent.thread_root_id,parent.id)=p.thread_root_id AND parent.deleted_at IS NULL AND parent.visibility IN ('public','unlisted')").
+		Where("NOT " + hiddenPostBranch("parent.id")).Limit(1)
+	return db.Table("(?) AS p", pageOfPosts).Joins("LEFT JOIN LATERAL (?) AS answer ON true", answer).
+		Select("p.*, answer.content AS answer_content, answer.markdown AS answer_markdown, answer.remote_emojis AS answer_emojis, " + remotePostHostSQL() + " AS host, " +
+			"(SELECT count(*) FROM comments c WHERE c.remote_post_id = p.id) AS replies, " +
+			"(SELECT count(*) FROM remote_reactions r WHERE r.post_id = p.id) AS reactions, " +
+			"(SELECT count(*) FROM remote_post_recipients x WHERE x.post_id = p.id AND x.held_as_spam) AS held_for, " +
+			// A private post is seen by its recipients, whatever follows exist.
+			"CASE WHEN p.visibility IN ('followers', 'direct') THEN (SELECT count(*) FROM remote_post_recipients x WHERE x.post_id = p.id) " +
+			"ELSE (SELECT count(DISTINCT f.account_id) FROM remote_post_origins o JOIN followed_sources f ON f.target = o.source JOIN remote_posts origin ON origin.id=o.post_id WHERE o.post_id IN (p.id, p.thread_root_id) AND " + model.OriginAccessSQL("origin") + ") END AS followers").
 		Order("p.published_at DESC, p.id")
 }
 
@@ -242,6 +256,10 @@ func remotePostsPage(writer http.ResponseWriter, httpRequest *http.Request) erro
 	views := make([]remotePostView, 0, len(rows))
 	for _, row := range rows {
 		view := newRemotePostView(row.RemotePost)
+		if row.AnswerContent != "" {
+			view.Text = commentText(row.AnswerContent, row.AnswerMarkdown)
+			view.HTML = displayedComment(row.AnswerContent, row.AnswerMarkdown, "activitypub", row.AnswerEmojis)
+		}
 		view.Replies = row.Replies
 		views = append(views, view)
 	}

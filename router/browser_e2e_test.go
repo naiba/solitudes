@@ -54,7 +54,7 @@ func newThemeBrowserDB(t *testing.T) *gorm.DB {
 		// individual ballots and grants to read a remote Question.
 		&model.FederatedStatus{}, &model.StatusRecipient{}, &model.PollVote{}, &model.NoteVote{},
 		&model.RemoteBallot{}, &model.ReaderPollAccess{}, &model.QuoteGrant{},
-		&model.OutgoingCharge{}, &model.FormSubmission{}); err != nil {
+		&model.OutgoingCharge{}, &model.FormSubmission{}, &model.NotificationDelivery{}); err != nil {
 		t.Fatal(err)
 	}
 	// Exercise the same ownership constraints and query indexes as production,
@@ -326,6 +326,18 @@ func TestBrowserThemeMatrix(t *testing.T) {
 	for _, site := range []string{"cactus", "folio", "indie"} {
 		for _, adminTheme := range []string{"default"} {
 			t.Run(site+"-"+adminTheme, func(t *testing.T) {
+				// The admin retries the failure in each theme. This server has no
+				// delivery worker, so the requeued notification stays pending.
+				if err := db.Where("recipient = ?", reader.ID).Delete(&model.NotificationDelivery{}).Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Create(&model.NotificationDelivery{
+					Origin: "article", EventID: "comment-reply", Recipient: reader.ID, Channel: "email", Kind: "reply",
+					LastFailedTo: "previous.delivery.address.with.a.long.mailbox.name@example.test",
+					CreatedAt:    now.Add(-time.Minute), NextAttemptAt: now, Attempts: 1, FinishedAt: &now, Outcome: "failed", LastFailedAt: &now, LastErrorCode: "smtp.recipient.550",
+				}).Error; err != nil {
+					t.Fatal(err)
+				}
 				if err := db.Where("account_id = ?", reader.ID).Delete(&model.Passkey{}).Error; err != nil {
 					t.Fatal(err)
 				}

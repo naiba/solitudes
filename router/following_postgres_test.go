@@ -567,6 +567,12 @@ func checkFollowingAFediverseAccount(t *testing.T, theme string) {
 		if strings.Count(page, "Thanks, morgan!") != 1 || !strings.Contains(page, `aria-pressed="true" data-testid="discussion-`+map[string]string{"like": "like", "announce": "boost"}[kind]+`"`) {
 			t.Errorf("duplicate reply or stale %s", kind)
 		}
+		for _, view := range []string{"list", "gallery"} {
+			code, review, _ := site.page(t, "GET", "/admin/fediverse/posts?view="+view, "author-session", nil)
+			if code != 200 || strings.Count(review, "Thanks, morgan!") != 1 {
+				t.Errorf("admin %s after %s: status %d, expected the inbox answer once", view, kind, code)
+			}
+		}
 		form.Set("undo", "1")
 		if code, _, _ := site.page(t, "POST", detail+"/react", "reader-session", form); code != 303 {
 			t.Fatalf("undo on answer %d", code)
@@ -819,6 +825,86 @@ func TestPostgresFollowingNeedsTheFediverseAndKeepsToLimits(t *testing.T) {
 	}
 	if reactions != 0 {
 		t.Fatal("the refused like was kept")
+	}
+}
+
+func TestPostgresAdminInboxAnswerVisibility(t *testing.T) {
+	site := newFollowingTestSite(t, "indie")
+	post := func(name string, root *string) model.RemotePost {
+		t.Helper()
+		p := model.RemotePost{ObjectID: "https://social.example/notes/" + name, Kind: model.FollowKindFediverse,
+			AuthorID: "https://social.example/users/river", PublishedAt: time.Now(), ThreadRootID: root}
+		if err := site.db.Create(&p).Error; err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	root, other := post("root", nil), post("other", nil)
+	target := post("answer", &root.ID)
+	parent := model.Comment{Nickname: "Morgan", AccountID: &site.reader.ID, RemotePostID: &root.ID, Content: "Question"}
+	if err := site.db.Create(&parent).Error; err != nil {
+		t.Fatal(err)
+	}
+	answer := model.Comment{Nickname: "River", Source: "activitypub", RemotePostID: &root.ID, ReplyTo: &parent.ID,
+		RemoteID: &target.ObjectID, RemoteAuthorURL: target.AuthorID, Content: "Inbox answer <script>unsafe()</script> :wave:",
+		RemoteEmojis: `{":wave:":"https://social.example/wave.png"}`}
+	if err := site.db.Create(&answer).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, view := range []string{"list", "gallery"} {
+		status, body, _ := site.page(t, http.MethodGet, "/admin/fediverse/posts?view="+view, "author-session", nil)
+		if status != http.StatusOK || !strings.Contains(body, "Inbox answer &lt;script&gt;unsafe()&lt;/script&gt;") ||
+			strings.Contains(body, "<script>unsafe()") || (view == "gallery" && !strings.Contains(body, `alt=":wave:"`)) {
+			t.Fatalf("admin %s: expected escaped answer with its remote emoji, status %d", view, status)
+		}
+	}
+	check := func(want string) {
+		t.Helper()
+		var rows []adminRemotePostView
+		filtered := site.db.Table("remote_posts AS p").Where("p.id = ?", target.ID)
+		if err := remotePostsPageQuery(site.db, filtered, 1).Scan(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 || rows[0].AnswerContent != want || (want == "" && rows[0].AnswerEmojis != "") {
+			t.Fatalf("expected one target with answer %q, got %+v", want, rows)
+		}
+	}
+	update := func(record any, field string, value any) {
+		t.Helper()
+		if result := site.db.Model(record).Update(field, value); result.Error != nil || result.RowsAffected != 1 {
+			t.Fatalf("update %s: %d rows, %v", field, result.RowsAffected, result.Error)
+		}
+	}
+	const edited = "Updated inbox answer"
+	update(&answer, "content", edited)
+	check(edited)
+	for _, change := range []struct {
+		record  any
+		field   string
+		value   any
+		restore any
+	}{
+		{&answer, "is_spam", true, false},
+		{&answer, "private", true, false},
+		{&answer, "held_while_closed", true, false},
+		{&parent, "is_spam", true, false},
+		{&root, "visibility", model.AudienceDirect, model.AudiencePublic},
+		{&target, "author_id", "https://social.example/users/sky", target.AuthorID},
+		{&target, "thread_root_id", other.ID, root.ID},
+		{&target, "content", "<p>Independent post</p>", ""},
+	} {
+		update(change.record, change.field, change.value)
+		check("")
+		update(change.record, change.field, change.restore)
+		check(edited)
+	}
+	if err := site.db.Delete(&answer).Error; err != nil {
+		t.Fatal(err)
+	}
+	check("")
+	var stored model.RemotePost
+	if err := site.db.Take(&stored, "id=?", target.ID).Error; err != nil || stored.Content != "" || stored.Emojis != "" {
+		t.Fatalf("review copied moderated fields into the interaction target: %+v, %v", stored, err)
 	}
 }
 

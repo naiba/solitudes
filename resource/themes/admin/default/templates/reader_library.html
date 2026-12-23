@@ -28,9 +28,13 @@
 {{define "admin/saved_posts"}}
 {{template "admin/header" .}}
 <div id="main-content" class="following-page reader-library">
-  {{if .Data.federated}}{{template "admin/following_heading" .}}{{end}}
+  {{if .Data.federated}}
+    {{template "admin/following_heading" .}}
+  {{else}}
+    <h1 class="page-title">{{.Tr.T "saved_reading"}}</h1>
+  {{end}}
   <section id="saved">
-    <h2>{{.Tr.T "saved_reading"}}</h2>
+    {{if .Data.federated}}<h2>{{.Tr.T "saved_reading"}}</h2>{{end}}
     {{range .Data.local_saved}}
     <form method="post" action="/api/article-interaction">
       <input name="id" type="hidden" value="{{.ID}}">

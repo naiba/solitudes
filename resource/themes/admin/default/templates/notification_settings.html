@@ -1,7 +1,7 @@
 {{define "admin/notification_settings"}}
 {{template "admin/header" .}}
 <div id="main-content" class="account-center notice-settings">
-  <header class="account-heading"><h1 class="page-title">{{.Tr.T "notification_settings"}}</h1></header>
+  <header class="account-heading"><h1 class="page-title">{{.Tr.T "notification_settings"}}</h1><a class="admin-button" href="/account/notifications/deliveries">{{.Tr.T "notification_history"}}</a></header>
   <p class="notice-help">{{.Tr.T "notification_help"}}</p>
   {{if .Data.saved}}<p role="status">{{.Tr.T "notification_saved"}}</p>{{end}}
   <section class="notice-destinations" aria-label="{{.Tr.T "notification_channels"}}">

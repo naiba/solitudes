@@ -89,6 +89,28 @@
             if (!signal.aborted) list.textContent = labels.failed;
         }
     }
+    // Mastodon needs a boundary on both sides of a shortcode. Reuse
+    // whitespace, including line breaks, without joining the next word.
+    function spacedCode(code, before, after) {
+        return (/\s$/.test(before) ? '' : ' ') + code + (/^\s/.test(after) ? '' : ' ');
+    }
+    function insertField(field, start, end, code, editor) {
+        const text = spacedCode(code, field.value.slice(0, start), field.value.slice(end));
+        field.focus();
+        if (field.maxLength >= 0 && field.value.length + text.length - (end - start) > field.maxLength) {
+            alert(labels.length);
+            return;
+        }
+        const caret = start + text.length + (field.value[end] === ' ' ? 1 : 0);
+        if (editor) {
+            field.setSelectionRange(start, end);
+            editor.insertMD(text);
+        } else {
+            field.setRangeText(text, start, end, 'end');
+        }
+        field.setSelectionRange(caret, caret);
+        if (!editor) field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     fields.forEach(field => {
         // The quote and reply editors can coexist. Bind each field to its own
         // toolbar so the picker stays above the input and respects an empty catalog.
@@ -98,40 +120,50 @@
         if (tools.closest('.post-quote')) tools.hidden = false;
         trigger.onclick = () => {
             const { selectionStart, selectionEnd } = field;
-            open(code => {
-                field.focus();
-                if (field.maxLength >= 0 && field.value.length + code.length - (selectionEnd - selectionStart) > field.maxLength) {
-                    alert(labels.length);
-                    return;
-                }
-                field.setRangeText(code, selectionStart, selectionEnd, 'end');
-                field.dispatchEvent(new Event('input', { bubbles: true }));
-            });
+            open(code => insertField(field, selectionStart, selectionEnd, code));
         };
     });
 
-    // The dialog takes focus. Capture the selection in source, instant
-    // rendering or WYSIWYG mode before opening it.
+    // The dialog takes focus. Keep the editor's insertion point at the
+    // end of the selection without replacing the selected passage.
     window.instanceEmojiTool = (editor, id) => ({
         name: 'instance-emoji', tip: labels.picker,
         icon: '<svg viewBox="0 0 24 24"><path d="M2 3l6 3a13 13 0 0 1 8 0l6-3v10C22 24 2 24 2 13zm5 7a1.5 1.5 0 1 0 .01 0zm10 0a1.5 1.5 0 1 0 .01 0zm-8 5 3 3 3-3z" fill-rule="evenodd"/></svg>',
         click() {
             const container = document.getElementById(id);
             const source = container.querySelector('textarea.vditor-sv');
-            const offset = source?.getClientRects().length ? source.selectionEnd : null;
+            if (source?.getClientRects().length) {
+                const offset = source.selectionEnd;
+                open(code => insertField(source, offset, offset, code, editor()));
+                return;
+            }
             const selection = window.getSelection();
-            const range = selection.rangeCount && container.contains(selection.anchorNode)
+            const range = selection.rangeCount && container.contains(selection.getRangeAt(0).commonAncestorContainer)
                 ? selection.getRangeAt(0).cloneRange() : null;
             open(code => {
                 editor().focus();
-                if (offset !== null) {
-                    source.setSelectionRange(offset, offset);
-                } else if (range) {
+                const surface = document.activeElement;
+                if (range && surface.contains(range.commonAncestorContainer)) {
                     range.collapse(false);
                     selection.removeAllRanges();
                     selection.addRange(range);
                 }
-                editor().insertMD(code);
+                // Read across inline formatting in the active editing surface.
+                // Parsing this as a Markdown fragment would strip the spaces.
+                if (!selection.rangeCount || !surface.contains(selection.getRangeAt(0).commonAncestorContainer)) {
+                    editor().insertMD(spacedCode(code, '', ''));
+                    return;
+                }
+                const active = selection.getRangeAt(0);
+                const before = document.createRange(), after = document.createRange();
+                before.selectNodeContents(surface);
+                after.selectNodeContents(surface);
+                before.setEnd(active.startContainer, active.startOffset);
+                after.setStart(active.endContainer, active.endOffset);
+                const next = after.toString();
+                const text = spacedCode(code, before.toString(), next);
+                if (!document.execCommand?.('insertText', false, text)) editor().insertMD(text);
+                if (next.startsWith(' ')) selection.modify?.('move', 'forward', 'character');
             });
         },
     });

@@ -1,5 +1,5 @@
 /* Identity administration: shared tables, forms, metrics and event lists. */
-.identity-admin { max-width: 76rem; margin: 0 auto; padding: 1.5rem; color: var(--text-primary); overflow-wrap: anywhere; }
+.identity-admin { color: var(--text-primary); overflow-wrap: anywhere; }
 .identity-admin h1 { font-size: 1.7rem; font-weight: 700; margin: .75rem 0 1rem; }
 .identity-admin h2 { font-size: 1.15rem; font-weight: 650; margin: .5rem 0; }
 .identity-admin a { color: var(--accent-primary, var(--accent)); text-decoration: underline; text-underline-offset: .15em; }
@@ -39,7 +39,6 @@
 .identity-outcome { border-radius: 999px; padding: .15rem .5rem; font-size: .75rem; background: var(--bg-secondary, var(--glass-bg)); }
 .identity-outcome.outcome-failure, .identity-outcome.outcome-denied { color: var(--danger-strong, var(--danger)); border: 1px solid currentColor; }
 @media (max-width: 700px) {
- .identity-admin { padding: 1rem; }
  .identity-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
  .identity-client-list, .identity-form { grid-template-columns: minmax(0, 1fr); }
  .identity-table, .identity-table tbody, .identity-table tr, .identity-table td { display: block; width: 100%; }

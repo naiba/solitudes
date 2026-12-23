@@ -1,0 +1,107 @@
+{{define "admin/notification_time"}}<time datetime="{{iso8601 .}}">{{tf . "2006-01-02 15:04"}}</time>{{end}}
+
+{{define "admin/notification_history"}}
+{{template "admin/header" .}}
+{{$channel := .Data.filters.Get "channel"}}
+{{$kind := .Data.filters.Get "kind"}}
+{{$status := .Data.filters.Get "status"}}
+{{$states := dict "pending" (.Tr.T "notification_pending") "sent" (.Tr.T "notification_sent") "failed" (.Tr.T "notification_failed") "skipped" (.Tr.T "notification_skipped")}}
+<div id="main-content" class="{{if .Personal}}account-center{{else}}admin-container{{end}} notification-history">
+  <header class="page-header with-action">
+    <h1 class="page-title">{{.Tr.T "notification_history"}}</h1>
+    {{if .Personal}}<a class="admin-button" href="/account/notifications">{{.Tr.T "notification_settings"}}</a>
+    {{else}}<a class="admin-button" href="/admin/settings#telegram">{{.Tr.T "notification_settings"}}</a>{{end}}
+    <p class="page-subtitle">{{.Tr.T "notification_history_help"}}</p>
+  </header>
+  {{if .Data.queued}}<p role="status" class="notification-queued">{{.Tr.T "notification_queued"}}</p>{{end}}
+  <form method="get" action="{{.Path}}" class="notification-filters">
+    <label>{{.Tr.T "notification_channel"}}
+      <select name="channel">
+        <option value="">{{.Tr.T "all"}}</option>
+        <option value="email" {{if eq $channel "email"}}selected{{end}}>{{.Tr.T "notice_mail"}}</option>
+        <option value="telegram" {{if eq $channel "telegram"}}selected{{end}}>Telegram</option>
+      </select>
+    </label>
+    <label>{{.Tr.T "notification_kind"}}
+      <select name="kind">
+        <option value="">{{.Tr.T "all"}}</option>
+        {{range $value, $label := .Data.kinds}}<option value="{{$value}}" {{if eq $value $kind}}selected{{end}}>{{$label}}</option>{{end}}
+      </select>
+    </label>
+    <label>{{.Tr.T "status"}}
+      <select name="status">
+        <option value="">{{.Tr.T "all"}}</option>
+        {{range $value, $label := $states}}<option value="{{$value}}" {{if eq $value $status}}selected{{end}}>{{$label}}</option>{{end}}
+      </select>
+    </label>
+    <div>
+      <button type="submit" class="admin-button primary">{{.Tr.T "remote_posts_filter"}}</button>
+      {{if or $channel $kind $status}}<a href="{{.Path}}">{{.Tr.T "clear_filter"}}</a>{{end}}
+    </div>
+    <span>{{.Tr.T "notification_total" .Data.total}}</span>
+  </form>
+  {{if .Data.rows}}
+  <div class="wf-card table-scroll">
+    <table class="wf-table mobile-card-table">
+      <thead><tr>
+        <th scope="col">{{.Tr.T "notification_kind"}}</th>
+        <th scope="col">{{.Tr.T "notification_channel"}}</th>
+        <th scope="col">{{.Tr.T "notification_recipient"}}</th>
+        <th scope="col">{{.Tr.T "status"}}</th>
+        <th scope="col">{{.Tr.T "notification_details"}}</th>
+      </tr></thead>
+      <tbody>{{range .Data.rows}}
+        {{$state := or .Outcome "pending"}}
+        <tr>
+          <td data-label="{{$.Tr.T "notification_kind"}}"><strong>{{index $.Data.kinds .Kind}}</strong><small>{{$.Tr.T "notification_created"}} {{template "admin/notification_time" .CreatedAt}}</small></td>
+          <td data-label="{{$.Tr.T "notification_channel"}}"><span class="notification-channel">{{if eq .Channel "telegram"}}<i class="fa-brands fa-telegram" aria-hidden="true"></i> Telegram{{else}}<i class="fa-regular fa-envelope" aria-hidden="true"></i> {{$.Tr.T "notice_mail"}}{{end}}</span></td>
+          <td data-label="{{$.Tr.T "notification_recipient"}}"><div class="notification-recipient">
+            {{if not $.Personal}}
+              {{if eq .Recipient "system"}}{{$.Tr.T "notification_system_chat"}}{{else if .Nickname}}<a href="/admin/users/{{.Recipient}}">{{.Nickname}}</a>{{else}}{{$.Tr.T "report_missing_account"}}{{end}}
+            {{end}}
+            {{$destination := or .SentTo .LastFailedTo .CurrentDestination}}
+            <div class="notification-destination">
+              {{if $destination}}
+                {{if .CurrentDestination}}
+                  {{if eq .Channel "telegram"}}{{$.Tr.T "notification_current_chat"}}{{else}}{{$.Tr.T "notification_current_email"}}{{end}}
+                {{else}}
+                  {{if and (not .SentTo) (ne .Outcome "failed")}}{{$.Tr.T "notification_last_failure"}} · {{end}}{{if eq .Channel "telegram"}}{{$.Tr.T "notification_chat_id"}}{{end}}
+                {{end}}
+                <bdi dir="ltr">{{$destination}}</bdi>
+              {{else}}{{$.Tr.T "notification_no_destination"}}{{end}}
+            </div>
+            {{if and .SentTo .LastFailedTo (ne .SentTo .LastFailedTo)}}
+              <small>{{$.Tr.T "notification_last_failure"}} · {{if eq .Channel "telegram"}}{{$.Tr.T "notification_chat_id"}} {{end}}<bdi dir="ltr">{{.LastFailedTo}}</bdi></small>
+            {{end}}
+          </div></td>
+          <td data-label="{{$.Tr.T "status"}}"><div>
+            <span class="notification-state" data-status="{{$state}}">{{index $states $state}}</span>
+            <small>{{$.Tr.T "notification_attempts" (int2str .Attempts)}}</small>
+          </div></td>
+          <td data-label="{{$.Tr.T "notification_details"}}"><div class="notification-details">
+            <div>
+              {{if not .FinishedAt}}{{$.Tr.T "delivery_next_attempt"}} {{template "admin/notification_time" .NextAttemptAt}}
+              {{else if eq .Outcome "failed"}}{{.FailureReason}}
+              {{else}}{{template "admin/notification_time" .FinishedAt}}{{end}}
+              {{if and .FailureReason (ne .Outcome "failed")}}<small>{{$.Tr.T "notification_last_failure"}} · {{.FailureReason}}</small>{{end}}
+              {{if or .LastFailedAt (and .LastErrorCode (not $.Personal))}}<small>{{with .LastFailedAt}}{{template "admin/notification_time" .}}{{end}} {{if and .LastErrorCode (not $.Personal)}}<code>{{.LastErrorCode}}</code>{{end}}</small>
+              {{else if eq .Outcome "failed"}}<small>{{template "admin/notification_time" .FinishedAt}}</small>{{end}}
+              {{with .RetriedAt}}<small>{{$.Tr.T "notification_retried"}} {{template "admin/notification_time" .}}</small>{{end}}
+            </div>
+            {{if and (not $.Personal) (eq .Outcome "failed") .FinishedAt}}
+            <form method="post" action="/admin/notifications/{{.ID}}/retry">
+              <input type="hidden" name="finished_at" value="{{.FinishedAt.UnixMicro}}">
+              {{range $key, $values := $.Data.filters}}<input type="hidden" name="{{$key}}" value="{{index $values 0}}">{{end}}
+              <button type="submit" class="admin-button compact"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> {{$.Tr.T "delivery_retry"}}</button>
+            </form>
+            {{end}}
+          </div></td>
+        </tr>
+      {{end}}</tbody>
+    </table>
+  </div>
+  {{else}}<p class="wf-card wf-card-body">{{.Tr.T "notification_empty"}}</p>{{end}}
+  {{template "admin/pagination" (dict "nav" .Data.navigation "tr" .Tr)}}
+</div>
+{{template "admin/footer" .}}
+{{end}}

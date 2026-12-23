@@ -84,6 +84,10 @@ func TestPostgresCommentEmailReceipt(t *testing.T) {
 				t.Fatalf("comment response %d: %s", result.Code, result.Body)
 			}
 			deliverNotifications()
+			var delivery model.NotificationDelivery
+			if err := s.db.Take(&delivery, "event_id=? AND channel='email' AND kind='reply'", answer["id"]).Error; err != nil || delivery.SentTo != s.reader.Email || delivery.LastFailedTo != "" {
+				t.Fatalf("tracked reply destination: %+v, %v", delivery, err)
+			}
 			location := "/v1?thread=" + answer["id"] + "#comment-" + answer["id"]
 			link := articlePathOf(&s.post) + location
 			notices, err := readerNotifications(s.db, &s.reader)

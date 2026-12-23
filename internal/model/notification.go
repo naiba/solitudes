@@ -8,19 +8,27 @@ import (
 	"gorm.io/gorm"
 )
 
-// No addresses, payloads, error bodies or binding secrets in the outbox.
+// Never store payloads, raw errors or binding secrets.
 // A completed row is also the deduplication receipt for replayed activity.
 type NotificationDelivery struct {
-	ID            int64      `gorm:"primaryKey"`
-	Origin        string     `gorm:"not null;uniqueIndex:notification_event"`
-	EventID       string     `gorm:"not null;uniqueIndex:notification_event"`
-	Recipient     string     `gorm:"not null;uniqueIndex:notification_event"`
-	Channel       string     `gorm:"not null;uniqueIndex:notification_event"`
-	Kind          string     `gorm:"not null"`
-	CreatedAt     time.Time  `gorm:"not null"`
-	NextAttemptAt time.Time  `gorm:"not null;index:notification_due,where:finished_at IS NULL"`
-	Attempts      int        `gorm:"not null;default:0"`
+	ID            int64     `gorm:"primaryKey"`
+	Origin        string    `gorm:"not null;uniqueIndex:notification_event"`
+	EventID       string    `gorm:"not null;uniqueIndex:notification_event"`
+	Recipient     string    `gorm:"not null;uniqueIndex:notification_event;index:notification_recipient_history,priority:1"`
+	Channel       string    `gorm:"not null;uniqueIndex:notification_event"`
+	Kind          string    `gorm:"not null"`
+	CreatedAt     time.Time `gorm:"not null;index:notification_recipient_history,priority:2,sort:desc;index:notification_history,sort:desc"`
+	NextAttemptAt time.Time `gorm:"not null;index:notification_due,where:finished_at IS NULL"`
+	Attempts      int       `gorm:"not null;default:0"`
+	// Manual retries have a new automatic retry budget. Keep the event's
+	// original time for binding checks and all prior attempts for review.
+	RetriedAt     *time.Time
+	PriorAttempts int        `gorm:"not null;default:0"`
 	FinishedAt    *time.Time `gorm:"index:notification_finished,where:finished_at IS NOT NULL"`
+	// Record the target with each outcome. Retries resolve the recipient
+	// again and may succeed at a different address.
+	SentTo       string `gorm:"not null;default:''" json:"-"`
+	LastFailedTo string `gorm:"not null;default:''" json:"-"`
 	// Retain the last failure across recovery. Only allowlisted labels or
 	// protocol status codes go into this field.
 	LastErrorCode string `gorm:"not null;default:''"`

@@ -93,7 +93,7 @@ if (theme === 'indie') {
     await picker.getByRole('searchbox').fill(':blobfoxwave:');
     await expect(picker.locator('img')).toHaveCount(1);
     await picker.getByRole('button', {name: ':blobfoxwave:'}).click();
-    await expect(page.locator('#id_content')).toHaveValue(':blobfoxwave:');
+    await expect(page.locator('#id_content')).toHaveValue(' :blobfoxwave: ');
     await login(page, 'author');
     await page.goto('/admin/emojis');
     await folders.last().locator('summary').click();
@@ -102,6 +102,71 @@ if (theme === 'indie') {
     await fox.locator('summary').click();
     await fox.locator('[value=group_up]').click();
     await expect(folders.first()).toHaveAttribute('data-name', 'Blobfox');
+  });
+
+  test('shortcode boundaries survive typing, selections and the reply length limit', async ({ page }) => {
+    await login(page, 'author');
+    await page.goto('/following/posts/' + process.env.E2E_EMOJI_POST);
+    const reply = page.locator('#id_content');
+    const shortcode = ':blobhaj_pat:';
+    async function insert(value: string, start: number, end = start) {
+      await reply.fill(value);
+      await reply.evaluate((field: HTMLTextAreaElement, [a,b]) => field.setSelectionRange(a,b), [start,end] as const);
+      await page.locator('.comment-toolbar .emoji-trigger').click();
+      await page.locator('.emoji-picker').getByRole('button', {name: shortcode, exact: true}).click();
+      await expect(reply).toBeFocused();
+    }
+    await insert('文字后面', 2);
+    await expect(reply).toHaveValue('文字 :blobhaj_pat: 后面');
+    await insert('文字 待替换 后面', 3, 6);
+    await expect(reply).toHaveValue('文字 :blobhaj_pat: 后面');
+    await page.keyboard.insertText('继续');
+    await expect(reply).toHaveValue('文字 :blobhaj_pat: 继续后面');
+    await insert('上面\n\n下面', 3);
+    await expect(reply).toHaveValue('上面\n:blobhaj_pat:\n下面');
+    await insert('读完了', 3);
+    await expect(reply).toHaveValue('读完了 :blobhaj_pat: ');
+    await insert(await reply.inputValue(), '读完了 :blobhaj_pat: '.length);
+    await expect(reply).toHaveValue('读完了 :blobhaj_pat: :blobhaj_pat: ');
+    const fits = '字'.repeat(5000 - shortcode.length - 2);
+    await insert(fits, fits.length);
+    await expect(reply).toHaveValue(fits + ' ' + shortcode + ' ');
+    const warning = page.waitForEvent('dialog').then(async dialog => {
+      await dialog.accept();
+      return dialog.message();
+    });
+    await insert(fits + '字', fits.length + 1);
+    expect(await warning).toContain('字数限制');
+    await expect(reply).toHaveValue(fits + '字');
+  });
+
+  test('publication editor separates shortcodes from Chinese text in every mode', async ({ page }) => {
+    await login(page, 'author');
+    await page.goto('/account/publish');
+    await page.waitForFunction(() => typeof vditor !== 'undefined' && !!vditor.vditor?.lute);
+    await page.locator('#editSection textarea.vditor-sv').focus();
+    for (const [mode, key] of [['sv', '9'], ['ir', '8'], ['wysiwyg', '7']] as const) {
+      await page.keyboard.press('Control+Alt+' + key);
+      await expect(page.locator(`#editSection [data-mode="${mode}"]`)).toHaveClass(/vditor-menu--current/);
+      const surface = page.locator(mode === 'sv' ? '#editSection textarea.vditor-sv' : `#editSection .vditor-${mode} [contenteditable="true"]`).first();
+      for (const [prefix, suffix, selected] of [['读完了', '新书', 0], ['想读', ' 新书', 2]] as const) {
+        await page.evaluate(value => vditor.setValue(value), mode + prefix + suffix);
+        const end = mode.length + prefix.length;
+        await surface.evaluate((node, [start, end]) => {
+          (node as HTMLElement).focus();
+          if (node instanceof HTMLTextAreaElement) node.setSelectionRange(start, end);
+          else {
+            const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode()!;
+            window.getSelection()!.setBaseAndExtent(text, start, text, end);
+          }
+        }, [end - selected, end] as const);
+        await page.locator('[data-type=instance-emoji]').click();
+        await page.locator('.emoji-picker').getByRole('button', {name: ':blobhaj_pat:', exact: true}).click();
+        await expect(surface).toBeFocused();
+        await page.keyboard.insertText('一本');
+        await expect.poll(() => page.evaluate(() => vditor.getValue().trim())).toBe(mode + prefix + ' :blobhaj_pat: 一本新书');
+      }
+    }
   });
 
   test('admin category creation, uploads, batch edits and mixed deletion protection', async ({ page }) => {
@@ -249,7 +314,7 @@ for (const profile of profiles) for (const color of colors) {
           });
         }
         await choose('[data-type=instance-emoji]', name);
-        expect(await page.evaluate(() => vditor.getValue().trim())).toBe(name === 'publish' ? 'Hello :blobfoxwave:world' : ':blobfoxwave:');
+        expect(await page.evaluate(() => vditor.getValue().trim())).toBe(name === 'publish' ? 'Hello :blobfoxwave: world' : ':blobfoxwave:');
       }
     }
     await visit('/account/note');
@@ -351,11 +416,11 @@ for (const profile of profiles) for (const color of colors) {
     const quote = '.remote-post .post-quote';
     await page.locator(quote + ' summary').first().click();
     await choose(quote + '[open] .emoji-trigger', 'quote-picker');
-    await expect(page.locator(quote + '[open] textarea')).toHaveValue(':blobfoxwave:');
+    await expect(page.locator(quote + '[open] textarea')).toHaveValue(' :blobfoxwave: ');
     expect(await page.locator(quote + '[open] .emoji-trigger').evaluate(button =>
       button.getBoundingClientRect().bottom <= button.closest('form')!.querySelector('textarea')!.getBoundingClientRect().top
     )).toBe(true);
-    await expect(field).not.toHaveValue(':blobfoxwave:');
+    await expect(field).toHaveValue('');
     await page.locator(quote + '[open] summary').click();
     await select('段落一\n段落二', 1, 6);
     await action('quote').click();
@@ -473,7 +538,7 @@ for (const profile of profiles) for (const color of colors) {
       await expect(field).toHaveValue('**喜欢** 这篇文章！');
       await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(7, 7));
       await choose('.emoji-trigger', slug + '-picker');
-      await expect(field).toHaveValue('**喜欢** :blobfoxwave:这篇文章！');
+      await expect(field).toHaveValue('**喜欢** :blobfoxwave: 这篇文章！');
       await page.getByTestId('comment-preview-toggle').click();
       const preview = page.getByTestId('comment-preview');
       await expect(preview.locator('strong')).toHaveText('喜欢');

@@ -3,10 +3,8 @@
   min-width: 0; overflow-wrap: anywhere;
   font-size: 15px; line-height: 1.6; color: var(--text-primary);
 }
-/* One reading edge, including when the page needs a vertical scrollbar. */
-html:has(body[data-workspace="/account"]) { scrollbar-gutter: stable; }
-[data-workspace="/account"] .admin-main > :is(.admin-container,.account-center,.following-page) {
-  width: 100%; max-width: 1080px; margin-inline: auto; padding: 26px clamp(16px, 3vw, 32px);
+[data-workspace="/account"] .admin-main {
+  max-width: 1080px; padding: 26px clamp(16px, 3vw, 32px);
 }
 .note-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 16px; }
 .note-heading > a { color: var(--accent-primary); margin-inline-start: auto; }

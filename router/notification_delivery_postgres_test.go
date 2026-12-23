@@ -501,10 +501,10 @@ func TestPostgresNotificationLeasesAndBoundedRetry(t *testing.T) {
 	if err != nil || again == nil || again.Attempts != 2 || again.ID != lease.ID {
 		t.Fatalf("expired lease not recovered %v %v", again, err)
 	}
-	if err = finishNotification(db, lease, true, nil); err != nil {
+	if err = finishNotification(db, lease, "99", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err = finishNotification(db, again, false, errors.New("sensitive")); err != nil {
+	if err = finishNotification(db, again, "", errors.New("sensitive")); err != nil {
 		t.Fatal(err)
 	}
 	state := func() model.NotificationDelivery {
@@ -514,7 +514,7 @@ func TestPostgresNotificationLeasesAndBoundedRetry(t *testing.T) {
 		}
 		return d
 	}
-	if d := state(); d.FinishedAt != nil || time.Until(d.NextAttemptAt) < time.Minute {
+	if d := state(); d.SentTo != "" || d.LastFailedTo != "" || d.FinishedAt != nil || time.Until(d.NextAttemptAt) < time.Minute {
 		t.Fatalf("lost backoff after stale completion %+v", d)
 	}
 	old := sendNotificationTelegram
@@ -525,7 +525,7 @@ func TestPostgresNotificationLeasesAndBoundedRetry(t *testing.T) {
 		due()
 		deliverNotifications()
 	}
-	if d := state(); d.LastErrorCode != "unknown" || d.LastFailedAt == nil || d.Outcome != "failed" || d.Attempts != maxNoticeAttempts || calls != maxNoticeAttempts-2 {
+	if d := state(); d.LastFailedTo != "11" || d.SentTo != "" || d.LastErrorCode != "unknown" || d.LastFailedAt == nil || d.Outcome != "failed" || d.Attempts != maxNoticeAttempts || calls != maxNoticeAttempts-2 {
 		t.Fatalf("retry exhaustion %+v calls %d", d, calls)
 	}
 	c = makeEvent()
@@ -540,7 +540,7 @@ func TestPostgresNotificationLeasesAndBoundedRetry(t *testing.T) {
 	due()
 	requireNoticeWrite(t, db.Model(&s.author).UpdateColumn("telegram_chat_id", nil))
 	deliverNotifications()
-	if d := state(); d.Outcome != "skipped" || d.Attempts != 2 || calls != maxNoticeAttempts {
+	if d := state(); d.LastFailedTo != "11" || d.SentTo != "" || d.Outcome != "skipped" || d.Attempts != 2 || calls != maxNoticeAttempts {
 		t.Fatalf("unlinked chat retried %+v calls %d", d, calls)
 	}
 	var failures int64
@@ -718,7 +718,7 @@ func TestPostgresNotificationRecipientChanges(t *testing.T) {
 		requireNoticeWrite(t, db.Model(&s.author).UpdateColumns(values))
 	}
 	current := "current@example.test"
-	post(db)
+	comment := post(db)
 	update(map[string]any{"email": current, "pending_email": "pending@example.test", "email_verified_at": time.Now()})
 	var senders sync.WaitGroup
 	for range 3 {
@@ -730,6 +730,10 @@ func TestPostgresNotificationRecipientChanges(t *testing.T) {
 	}
 	if m := <-received; !strings.Contains(m, current) || strings.Contains(m, "pending@example.test") || strings.Contains(m, "ada@example.test") {
 		t.Fatal("mail delivered to old or pending address")
+	}
+	var saved model.NotificationDelivery
+	if err := db.Take(&saved, "event_id=? AND channel='email'", comment.ID).Error; err != nil || saved.SentTo != current || saved.LastFailedTo != "" {
+		t.Fatalf("incorrect recorded email after change: %+v, %v", saved, err)
 	}
 	post(db)
 	update(map[string]any{"email_verified_at": nil})
@@ -923,11 +927,11 @@ func TestPostgresNotificationTunnelDeferralAndRecovery(t *testing.T) {
 	}
 	lease := claim()
 	before := time.Now().Add(-time.Millisecond)
-	if err := finishNotification(db, lease, false, http.ErrSchemeMismatch); err != nil {
+	if err := finishNotification(db, lease, "before@example.test", http.ErrSchemeMismatch); err != nil {
 		t.Fatal(err)
 	}
 	pending := read()
-	if pending.FinishedAt != nil || pending.Outcome != "" || pending.Attempts != maxNoticeAttempts-1 || pending.LastErrorCode != "non_tls_response" || pending.LastFailedAt == nil || pending.LastFailedAt.Before(before) || pending.NextAttemptAt.Sub(*pending.LastFailedAt) != localFailureRetryDelay {
+	if pending.LastFailedTo != "before@example.test" || pending.SentTo != "" || pending.FinishedAt != nil || pending.Outcome != "" || pending.Attempts != maxNoticeAttempts-1 || pending.LastErrorCode != "non_tls_response" || pending.LastFailedAt == nil || pending.LastFailedAt.Before(before) || pending.NextAttemptAt.Sub(*pending.LastFailedAt) != localFailureRetryDelay {
 		t.Fatalf("wrong deferral: %+v", pending)
 	}
 	if d, err := claimNotification(db); err != nil || d != nil {
@@ -935,16 +939,16 @@ func TestPostgresNotificationTunnelDeferralAndRecovery(t *testing.T) {
 	}
 	requireNoticeWrite(t, db.Model(&job).UpdateColumn("next_attempt_at", time.Now().Add(-time.Second)))
 	retry := claim()
-	if err := finishNotification(db, lease, false, notify.ErrRejected); err != nil {
+	if err := finishNotification(db, lease, "expired@example.test", notify.ErrRejected); err != nil {
 		t.Fatal(err)
 	}
-	if d := read(); d.FinishedAt != nil || !d.NextAttemptAt.Equal(retry.NextAttemptAt) || d.LastErrorCode != pending.LastErrorCode {
+	if d := read(); d.LastFailedTo != pending.LastFailedTo || d.FinishedAt != nil || !d.NextAttemptAt.Equal(retry.NextAttemptAt) || d.LastErrorCode != pending.LastErrorCode {
 		t.Fatalf("expired lease overwrote new attempt: %+v", d)
 	}
-	if err := finishNotification(db, retry, true, nil); err != nil {
+	if err := finishNotification(db, retry, "after@example.test", nil); err != nil {
 		t.Fatal(err)
 	}
-	if d := read(); d.FinishedAt == nil || d.Outcome != "sent" || d.Attempts != maxNoticeAttempts || d.LastErrorCode != pending.LastErrorCode || d.LastFailedAt == nil || !d.LastFailedAt.Equal(*pending.LastFailedAt) {
+	if d := read(); d.SentTo != "after@example.test" || d.LastFailedTo != pending.LastFailedTo || d.FinishedAt == nil || d.Outcome != "sent" || d.Attempts != maxNoticeAttempts || d.LastErrorCode != pending.LastErrorCode || d.LastFailedAt == nil || !d.LastFailedAt.Equal(*pending.LastFailedAt) {
 		t.Fatalf("lost recovery history: %+v", d)
 	}
 	var alerts int64
@@ -963,7 +967,7 @@ func TestPostgresNotificationProxyDeferralExpires(t *testing.T) {
 		if err != nil || d == nil || d.ID != job.ID || d.Attempts != 1 {
 			t.Fatalf("claim: %+v, %v", d, err)
 		}
-		if err := finishNotification(db, d, false, &egress.LocalError{Err: notify.ErrTelegramConnection}); err != nil {
+		if err := finishNotification(db, d, "51", &egress.LocalError{Err: notify.ErrTelegramConnection}); err != nil {
 			t.Fatal(err)
 		}
 		requireNoticeWrite(t, db.Model(&job).UpdateColumn("next_attempt_at", time.Now().Add(-time.Minute)))

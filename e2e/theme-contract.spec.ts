@@ -282,6 +282,50 @@ test.describe('Telegram administration', () => {
   });
 });
 
+test('notification history shows members their own records and lets admins retry a failure once', async ({page}) => {
+  const history = page.locator('.notification-history');
+  const rows = history.locator('tbody tr');
+  const destination = rows.locator('.notification-destination bdi');
+  const failedAddress = 'previous.delivery.address.with.a.long.mailbox.name@example.test';
+  await signIn(page, readerEmail!, readerPassword!);
+  await page.goto('/account/notifications');
+  await page.locator('.notice-settings a[href="/account/notifications/deliveries"]').click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.locator('[data-status=failed]')).toBeVisible();
+  await expect(destination).toHaveText(failedAddress);
+  await expect(rows).not.toContainText(readerEmail!);
+  await expect(rows).not.toContainText('smtp.recipient.550');
+  await expect(rows.locator('form')).toHaveCount(0);
+  await page.context().clearCookies();
+  await signIn(page, adminEmail!, adminPassword!);
+  await page.goto('/admin/settings');
+  await page.locator('#telegram a[href="/admin/notifications"]').click();
+  await expect(history.locator('code')).toHaveText('smtp.recipient.550');
+  await page.setViewportSize({width: 390, height: 844});
+  await history.locator('select[name=channel]').selectOption('email');
+  await history.locator('select[name=kind]').selectOption('reply');
+  await history.locator('select[name=status]').selectOption('failed');
+  await history.locator('.notification-filters button').click();
+  await expect(rows).toHaveCount(1);
+  await expect(destination).toHaveText(failedAddress);
+  expect(await history.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await rows.locator('.notification-recipient').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const retry = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/retry'));
+  await rows.locator('button').click();
+  const result = await retry;
+  expect(await result.request().headerValue('origin')).toBe(new URL(page.url()).origin);
+  expect(result.status()).toBe(303);
+  await expect(history.getByRole('status')).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  await expect(history.locator('select[name=status]')).toHaveValue('failed');
+  await history.locator('select[name=status]').selectOption('pending');
+  await history.locator('.notification-filters button').click();
+  await expect(rows.locator('[data-status=pending]')).toBeVisible();
+  await expect(rows.locator('code')).toHaveText('smtp.recipient.550');
+  await expect(destination).toHaveText(failedAddress);
+  await expect(rows.locator('form')).toHaveCount(0);
+});
+
 test('Telegram binding submits same-origin forms and protects the external link', async ({page}) => {
   await signIn(page, readerEmail!, readerPassword!);
   await page.goto('/account/notifications');
@@ -1686,18 +1730,35 @@ test('modern admin drawer traps focus, closes predictably and preserves appearan
 
 test('modern admin page layouts stay usable across desktop tablet and phone', async ({ page }) => {
   test.skip(!adminEmail, 'Requires isolated administrator.');
-  test.setTimeout(90000);
+  test.setTimeout(120000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await signIn(page);
-  for (const width of [1440, 1024, 768, 390]) {
+  for (const width of [1920, 1440, 1024, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const route of ['/admin/', '/admin/articles', '/admin/comments', '/admin/media', '/admin/tags',
+    const edges = new Map<string, {left: number; right: number}>();
+    for (const route of ['/admin/', '/admin/articles', '/admin/comments', '/admin/reports', '/admin/reports?status=resolved',
+      '/admin/media', '/admin/tags', '/admin/notifications', '/account', '/account/articles', '/following/saved',
+      '/account/notifications', '/account/notifications/deliveries',
       '/account/publish', '/account/note', '/admin/users', '/admin/oidc/clients', '/admin/auth/providers', '/admin/audit', '/admin/settings']) {
       expect((await page.goto(route, { waitUntil: 'domcontentloaded' }))?.status(), route).toBe(200);
       await expect(page.locator('main h1')).toHaveCount(1);
       await expect(page.locator('#admin-current-page')).toHaveText(await page.locator('main h1').innerText());
       expect(await page.evaluate(() => document.documentElement.scrollWidth), route + ' at ' + width).toBeLessThanOrEqual(width + 1);
+      const workspace = route.startsWith('/admin/') ? '/admin' : '/account';
+      const content = page.locator('main > :is(.admin-container, .identity-admin, .account-center, .following-page)');
+      const {left, right} = await content.evaluate(node => {
+        const box = node.getBoundingClientRect(), style = getComputedStyle(node);
+        return {left: box.left + parseFloat(style.paddingLeft), right: box.right - parseFloat(style.paddingRight)};
+      });
+      const reference = edges.get(workspace);
+      if (reference) {
+        expect(left, route + ' left edge at ' + width).toBeCloseTo(reference.left, 0);
+        expect(right, route + ' right edge at ' + width).toBeCloseTo(reference.right, 0);
+      } else {
+        if (width === 1920) expect(right - left, workspace + ' content width').toBe((workspace === '/admin' ? 1440 : 1080) - 64);
+        edges.set(workspace, {left, right});
+      }
       if (route === '/admin/comments' && width >= 1200) {
         const author = await page.locator('.comment-table tbody tr').first().locator('td').nth(3).boundingBox();
         expect(author!.width, 'comment author metadata must not collapse into single-character columns').toBeGreaterThan(150);
@@ -4300,11 +4361,15 @@ test('notes keep compact comments inside the bubble and author metadata outside'
       expect(preview.y + preview.height).toBeLessThan(bubble.y + bubble.height);
       expect(preview.height, 'four comment previews remain compact at every width').toBeLessThan(130);
       if (siteTheme === 'indie') {
-        const border = await busy.getByTestId('note-comments').evaluate(list => parseFloat(getComputedStyle(list).borderLeftWidth));
-        const authors = await busy.locator('.note-comment-byline').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().left));
+        const {border, gaps} = await busy.getByTestId('note-comments').evaluate(list => {
+          const border = parseFloat(getComputedStyle(list).borderLeftWidth);
+          const edge = list.getBoundingClientRect().left + border;
+          const gaps = Array.from(list.querySelectorAll('.note-comment-byline'), row => row.getBoundingClientRect().left - edge);
+          return {border, gaps};
+        });
         expect(border).toBeGreaterThan(0);
-        expect(authors).toHaveLength(4);
-        expect(Math.min(...authors) - preview.x - border, 'leave space between the rule and each author').toBeGreaterThanOrEqual(10);
+        expect(gaps).toHaveLength(4);
+        for (const gap of gaps) expect(gap, 'compact space between the rule and each author').toBeCloseTo(width === 1280 ? 12 : 10, 1);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       const link = busy.getByTestId('note-comment-link').first();

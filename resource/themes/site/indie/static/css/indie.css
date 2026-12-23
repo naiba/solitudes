@@ -275,7 +275,7 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
 .note-entry > .entry-meta { margin-top: .1875rem; }
 .note-note .e-content > * + * { margin-top: .5625rem; }
 .note-note .e-content img { max-height: 18rem; width: auto; }
-.note-entry .note-comments-preview { margin-top: .5625rem; padding-left: .75rem; border-left: 3px solid var(--band-strong); font-size: .7031rem; line-height: 1.45; }
+.note-entry .note-comments-preview { margin-top: .5625rem; padding-left: .5rem; border-left: 3px solid var(--band-strong); font-size: .7031rem; line-height: 1.45; }
 .note-comments-preview li { display: flex; align-items: baseline; min-width: 0; }
 .note-comments-preview li + li { margin-top: .15rem; }
 .note-comment-byline { flex: none; font-weight: 600; margin-right: .375rem; }
