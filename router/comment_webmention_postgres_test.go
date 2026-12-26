@@ -483,7 +483,7 @@ func TestPostgresCommentVerificationOnArticle(t *testing.T) {
 				t.Fatal(err)
 			}
 			for i := range 21 {
-				if err := s.db.Create(&model.Comment{ArticleID: &s.post.ID, AccountID: &s.author.ID, Content: "Another reply", CreatedAt: posted.Add(time.Minute * time.Duration(i+1)), Version: 1}).Error; err != nil {
+				if err := s.db.Create(&model.Comment{ArticleID: &s.post.ID, AccountID: &s.author.ID, Content: "Another reply", CreatedAt: posted.Add(-time.Minute * time.Duration(i+1)), Version: 1}).Error; err != nil {
 					t.Fatal(err)
 				}
 			}

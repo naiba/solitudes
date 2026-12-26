@@ -34,7 +34,7 @@ func discussionPage(db *gorm.DB, article *model.Article, page, limit int, focus 
 		TargetCommentID                    *string
 	}
 	err := db.Raw(articleDiscussion+`, ranked AS (
- SELECT id, webmention, published, (row_number() OVER (ORDER BY published DESC, id DESC, webmention)-1)/? + 1 AS page
+ SELECT id, webmention, published, (row_number() OVER (ORDER BY published ASC, id ASC, webmention)-1)/? + 1 AS page
  FROM discussion
 ), requested AS (
  SELECT count(*) AS total, CASE WHEN ?::uuid IS NULL THEN ? ELSE coalesce(min(page) FILTER (WHERE id=?),0) END AS page FROM ranked
@@ -52,7 +52,7 @@ LEFT JOIN comments parent ON parent.id=coalesce(c.reply_to,w.target_comment_id)
 LEFT JOIN accounts author ON author.id=parent.account_id
 LEFT JOIN webmentions answered ON answered.id=c.webmention_id AND answered.remote_actor_id=''
  AND EXISTS (SELECT 1 FROM discussion d WHERE d.webmention AND d.id=answered.id)
-ORDER BY r.published DESC,r.id DESC,r.webmention`, article.ID, limit, focus, page, focus).Scan(&rows).Error
+ORDER BY r.published ASC, r.id ASC, r.webmention`, article.ID, limit, focus, page, focus).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}

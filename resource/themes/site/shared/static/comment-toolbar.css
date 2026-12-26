@@ -6,6 +6,8 @@
     border-radius: .375rem;
     overflow: hidden;
 }
+/* A long line of code must scroll inside its pre, even in a grid form. */
+.comment-preview { min-width: 0; }
 .comment-editor:focus-within {
     /* Overlap the edge so the active editor still has one continuous line. */
     outline: 2px solid var(--editor-focus);

@@ -143,7 +143,7 @@ func TestPostgresPaginationBoundariesAndPrivacy(t *testing.T) {
 	// All 46 roots and replies share a timestamp. The ID tie-breaker must
 	// partition that single stream without repeated parents or missing rows.
 	var ordered []string
-	if err := db.Model(&model.Comment{}).Order("created_at DESC, id DESC").Pluck("id", &ordered).Error; err != nil || len(ordered) != 46 {
+	if err := db.Model(&model.Comment{}).Order("created_at ASC, id ASC").Pluck("id", &ordered).Error; err != nil || len(ordered) != 46 {
 		t.Fatal(len(ordered), err)
 	}
 	for page := 1; page <= 3; page++ {

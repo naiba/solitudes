@@ -151,8 +151,9 @@ func TestPostgresUnifiedArticleDiscussion(t *testing.T) {
 			}
 		}
 		visible := slices.Contains(want, blog.ID)
-		if (preview[0].WebmentionAuthor == blog.AuthorName) != visible || visible && (preview[2].WebmentionReply == nil || preview[2].ReplyAuthor != s.reader.Nickname || derefOrEmpty(preview[2].ReplyTo) != answer.ID) {
-			t.Fatalf("invalid blog context: %q", preview[0].WebmentionAuthor)
+		blogAuthor := preview[len(preview)-1].WebmentionAuthor
+		if (blogAuthor == blog.AuthorName) != visible || visible && (preview[2].WebmentionReply == nil || preview[2].ReplyAuthor != s.reader.Nickname || derefOrEmpty(preview[2].ReplyTo) != answer.ID) {
+			t.Fatalf("invalid blog context: %q", blogAuthor)
 		}
 		if !visible {
 			if code, _, _ := s.page(t, http.MethodGet, articlePathOf(&post)+"?thread="+blog.ID, "author-session", nil); code != http.StatusNotFound {
@@ -160,7 +161,7 @@ func TestPostgresUnifiedArticleDiscussion(t *testing.T) {
 			}
 		}
 	}
-	check(local.ID, remote.ID, blog.ID, answer.ID, root.ID)
+	check(root.ID, answer.ID, blog.ID, remote.ID, local.ID)
 	if changed, err := setCommentSpam(root, true, "", nil); err != nil || !changed {
 		t.Fatal(changed, err)
 	}
@@ -168,17 +169,17 @@ func TestPostgresUnifiedArticleDiscussion(t *testing.T) {
 	if changed, err := setCommentSpam(root, false, "", nil); err != nil || !changed {
 		t.Fatal(changed, err)
 	}
-	check(local.ID, remote.ID, blog.ID, answer.ID, root.ID)
+	check(root.ID, answer.ID, blog.ID, remote.ID, local.ID)
 	if err := moderateWebmentionByID(blog.ID, "hide", nil); err != nil {
 		t.Fatal(err)
 	}
-	check(local.ID, remote.ID, answer.ID, root.ID)
+	check(root.ID, answer.ID, remote.ID, local.ID)
 	if err := moderateWebmentionByID(blog.ID, "show", nil); err != nil {
 		t.Fatal(err)
 	}
-	check(local.ID, remote.ID, blog.ID, answer.ID, root.ID)
+	check(root.ID, answer.ID, blog.ID, remote.ID, local.ID)
 	if err := removeComment(answer, nil); err != nil {
 		t.Fatal(err)
 	}
-	check(local.ID, remote.ID, root.ID)
+	check(root.ID, remote.ID, local.ID)
 }

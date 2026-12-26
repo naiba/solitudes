@@ -5,11 +5,11 @@
     {{template "admin/css"}}
     <link rel="stylesheet" href="/static/site/shared/content-warning.css">
     {{if .Personal}}
-    <link rel="stylesheet" href="/static/admin/default/account.css?v=workspace-width">
+    <link rel="stylesheet" href="/static/admin/default/account.css?v=responsive-images">
     {{if or (eq .Path "/account/followers") (eq .Path "/following/sources") (eq .Path "/authorize_interaction")}}<script src="/static/admin/default/connection-menu.js" defer></script>{{end}}
     {{if eq .Path "/account/followers"}}<link rel="stylesheet" href="/static/site/shared/profile-connections.css">{{end}}
     <link rel="stylesheet" href="/static/site/shared/emoji-picker.css">
-    <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css">
+    <link rel="stylesheet" href="/static/site/shared/comment-toolbar.css?v=preview-width">
     {{end}}
     <title>{{.Title}}</title>
 </head>

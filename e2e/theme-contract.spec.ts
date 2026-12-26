@@ -606,8 +606,8 @@ test('pagination contract public archives, search, tags, profiles and replies', 
   await page.goto('/paging-000');
   const entries = page.getByTestId('comment-entry');
   const ids = () => entries.evaluateAll(nodes => nodes.map(node => node.id));
-  // Themes share the same schema; earlier runs have posted a newer comment.
-  const total = 46 + await entries.filter({hasText:'New comment remains reachable after pagination'}).count();
+  // Themes share the same schema. Comments posted by earlier runs belong at the end.
+  const total = Number(await page.getByTestId('article-comment-count').textContent());
   const pages: string[][] = [];
   for (const count of [20,20,total-40]) {
     if (pages.length) await page.getByTestId('pagination-next').click();
@@ -617,7 +617,10 @@ test('pagination contract public archives, search, tags, profiles and replies', 
   }
   await capturePagination(page,'replies');
   await expect(page.getByTestId('pagination-next')).toHaveCount(0);
+  expect(total).toBe(46 + await entries.filter({hasText:'New comment remains reachable after pagination'}).count());
   expect(new Set(pages.flat()).size).toBe(total);
+  const simultaneous = pages.flat().slice(0, 46);
+  expect(simultaneous).toEqual([...simultaneous].sort());
   const target = 'comment-'+process.env.E2E_PAGING_THREAD;
   const located = pages.findIndex(rows => rows.includes(target));
   expect(located).toBeGreaterThanOrEqual(0);
@@ -656,6 +659,7 @@ test('pagination contract public archives, search, tags, profiles and replies', 
   expect(Object.keys(payload)).toEqual(['id']);
   await expect(page).toHaveURL(new RegExp('thread='+payload.id+'#comment-'+payload.id+'$'));
   await expect(page.locator('#comment-'+payload.id)).toContainText('New comment remains reachable');
+  expect(await ids()).toEqual([...pages[2]!, 'comment-'+payload.id]);
   await expect(page.getByTestId('article-comment-count')).toHaveText(String(total+1));
 });
 
@@ -3873,7 +3877,7 @@ test('three-level books and flat discussions keep direct replies navigable', asy
         const total = 4 + await comments.filter({hasText:'A new reply to the deepest discussion'}).count();
         await expect(comments).toHaveCount(total);
         await expect(page.getByTestId('article-comment-count')).toHaveText(String(total));
-        await expect(comments).toContainText(['Another level 2 reply:', 'Level 3:', 'Level 2:', 'Level 1:']);
+        await expect(comments).toContainText(['Level 1:', 'Level 2:', 'Level 3:', 'Another level 2 reply:']);
         const root = comments.filter({hasText:'Level 1:'});
         const reply = comments.filter({hasText:'Level 2:'});
         const deep = comments.filter({hasText:'Level 3:'});
@@ -3912,6 +3916,7 @@ test('three-level books and flat discussions keep direct replies navigable', asy
   const message = 'A new reply to the deepest discussion '+siteTheme;
   await page.getByTestId('comment-content').fill(message);
   await page.getByTestId('comment-submit').click();
+  await expect(page.getByTestId('comment-entry').last()).toContainText(message);
   await expect(page.getByTestId('comment-entry').filter({hasText:message})).toBeVisible();
   await expect(page.getByTestId('article-comment-count')).toHaveText(String(previousTotal+1));
   await page.getByTestId('comment-entry').filter({hasText:message}).getByTestId('comment-parent-link').click();
@@ -4328,6 +4333,103 @@ test('comment previews are unnumbered without removing Markdown list numbers or 
   }
 });
 
+const panorama = {
+  contentType: 'image/svg+xml',
+  body: '<svg xmlns="http://www.w3.org/2000/svg" width="4800" height="600"><rect width="4800" height="600" fill="teal"/></svg>',
+};
+
+async function expectPanoramaToFit(page: Page, column: Locator) {
+  const image = column.locator('img[alt="Panorama"]');
+  await image.scrollIntoViewIfNeeded();
+  await expect(image).toHaveJSProperty('naturalWidth', 4800);
+  for (const width of [320, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const box = (await image.boundingBox())!;
+    const bounds = (await column.boundingBox())!;
+    expect(box.width).toBeGreaterThan(0);
+    expect(box.height).toBeCloseTo(box.width / 8, 1);
+    expect(box.x).toBeGreaterThanOrEqual(bounds.x - 1);
+    expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  }
+}
+
+test('wide images fit notes, full posts and revision columns without enlarging icons', async ({ page }) => {
+  await page.route('**/panorama.svg', route => route.fulfill(panorama));
+  await page.route('**/thumbnail.svg', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8"><rect width="12" height="8"/></svg>',
+  }));
+  for (const [route, column] of [
+    ['/notes/', page.locator('[data-note-slug="visual-note"]').getByTestId('note-content')],
+    ['/visual-note', page.locator('[data-reading-content]')],
+    ['/visual-revisions/compare/v1...v51', page.locator('.compare-prose:visible').first()],
+  ] as const) {
+    await page.goto(route, { waitUntil: 'domcontentloaded' });
+    await column.evaluate(node => {
+      node.insertAdjacentHTML('beforeend', `<p>
+        <img alt="Panorama" src="/panorama.svg" style="width:4800px;min-width:4800px;max-width:4800px;height:600px">
+        <img alt="Thumbnail" src="/thumbnail.svg">
+      </p>`);
+    });
+    await expectPanoramaToFit(page, column);
+    await expect(column.getByAltText('Thumbnail')).toHaveCSS('width', '12px');
+  }
+});
+
+async function expectLocalScroll(block: Locator) {
+  await expect(block).toHaveCSS('overflow-x', 'auto');
+  expect(await block.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(await block.page().evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+}
+
+test('wide tables and code scroll inside notes and profile introductions', async ({ page }) => {
+  await page.setViewportSize({width: 320, height: 900});
+  for (const [route, column] of [
+    ['/notes/', page.locator('[data-note-slug="visual-note"]').getByTestId('note-content')],
+    ['/users/' + process.env.E2E_READER_ID, page.getByTestId('public-profile-bio')],
+  ] as const) {
+    await page.goto(route, {waitUntil: 'domcontentloaded'});
+    await column.evaluate(node => {
+      node.innerHTML = '<pre><code>' + '0123456789'.repeat(50) + '</code></pre>' +
+        '<table><tbody><tr>' + '<td>Column</td>'.repeat(40) + '</tr></tbody></table>';
+    });
+    await expectLocalScroll(column.locator('pre'));
+    await expectLocalScroll(column.locator('table'));
+  }
+});
+
+test('long names leave space for the note excerpt and wrap in full discussions and profiles', async ({ page }) => {
+  await page.setViewportSize({width: 320, height: 900});
+  const name = 'W'.repeat(80);
+  const entry = page.locator('[data-note-slug="visual-note-discussion"]').getByTestId('note-comment')
+    .filter({ has: page.getByTestId('comment-author-link') }).first();
+  for (const [route, author] of [
+    ['/notes/', entry.getByTestId('comment-author-link')],
+    ['/visual-note-discussion', page.getByTestId('comment-entry').getByTestId('comment-author-link').first()],
+    ['/users/' + process.env.E2E_READER_ID, page.locator('h1.p-name')],
+  ] as const) {
+    await page.goto(route, { waitUntil: 'domcontentloaded' });
+    await author.evaluate((node, name) => { node.textContent = name; }, name);
+    await expect(author).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    if (route === '/notes/') {
+      expect((await entry.getByTestId('note-comment-link').boundingBox())!.width).toBeGreaterThan(40);
+    } else {
+      const lines = await author.evaluate(node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const box = node.getBoundingClientRect();
+        return Array.from(range.getClientRects(), line =>
+          line.left >= box.left - 1 && line.right <= box.right + 1 &&
+          line.top + line.height / 2 >= box.top && line.top + line.height / 2 <= box.bottom);
+      });
+      expect(lines.length).toBeGreaterThan(1);
+      expect(lines.every(Boolean)).toBe(true);
+    }
+  }
+});
+
 test('notes keep compact comments inside the bubble and author metadata outside', async ({ page }) => {
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
@@ -4349,6 +4451,9 @@ test('notes keep compact comments inside the bubble and author metadata outside'
       }
       await expect(quiet.getByTestId('note-comments')).toHaveCount(0);
       await expect(busy.getByTestId('note-comment')).toHaveCount(4);
+      await expect(busy.getByTestId('note-comment-link')).toHaveText([
+        /^Guest note reply:/, /^Member note reply:/, /^Editor note reply:/, /^Admin note reply:/,
+      ]);
       // Registered readers carry no role label; authors, administrators and guests do.
       for (const role of ['admin', 'editor', 'guest']) await expect(busy.locator('.role-' + role)).toHaveCount(1);
       await expect(busy.locator('.role-user')).toHaveCount(0);
@@ -6110,7 +6215,8 @@ test('comments are Markdown with a live preview, proxied images and no raw HTML'
   await page.goto('/visual-long-article#reply', { waitUntil: 'load' });
   await expect(page.locator('.comment-toolbar')).toBeVisible();
   await expect(page.getByTestId('comment-content')).toHaveAttribute('placeholder', /Markdown/);
-  const draft = '**Bold words** and `code`\n\n> a quote\n\n![pixel](https://tracker.example/p.gif) <b>typed tag</b> ' + siteTheme;
+  const draft = '**Bold words** and `code`\n\n> a quote\n\n```\n' + 'abcdef'.repeat(80) +
+    '\n```\n\n![pixel](https://tracker.example/p.gif) <b>typed tag</b> ' + siteTheme;
   await page.getByTestId('comment-content').fill(draft);
   const preview = page.getByTestId('comment-preview');
   await expect(preview).toBeHidden();
@@ -6118,6 +6224,7 @@ test('comments are Markdown with a live preview, proxied images and no raw HTML'
   await expect(page.getByTestId('comment-preview-toggle')).toHaveAttribute('aria-expanded', 'true');
   await expect(preview.locator('strong')).toHaveText('Bold words');
   await expect(preview.locator('blockquote')).toContainText('a quote');
+  await expectLocalScroll(preview.locator('pre'));
   // Images load only through the site's image proxy and typed HTML stays
   // text: the browser never contacts the image's own site.
   await expect(preview.locator('b, a')).toHaveCount(0);
@@ -6138,6 +6245,7 @@ test('comments are Markdown with a live preview, proxied images and no raw HTML'
   await expect(page).toHaveURL(/#comment-/);
   const posted = page.locator('#comment-' + payload.id + ' [data-testid="comment-markdown"]');
   await expect(posted.locator('strong')).toHaveText('Bold words');
+  await expectLocalScroll(posted.locator('pre'));
   await expect(posted.locator('b')).toHaveCount(0);
   await expect(posted.locator('img')).toHaveAttribute('src', /^\/r\/img\?u=[A-Za-z0-9_-]+&s=[0-9a-f]+$/);
 
@@ -6911,6 +7019,17 @@ async function expectReplyHighlight(entry: Locator) {
   expect(highlighted.background).not.toBe('rgba(0, 0, 0, 0)');
   expect(highlighted.inset).toBeGreaterThanOrEqual(10);
 }
+
+test('wide images in a reply preview fit without the external stylesheet', async ({ page }) => {
+  await signIn(page, followerEmail!, readerPassword!);
+  await page.route('**/tailwindcss/**', route => route.abort());
+  await page.route('**/r/img?*', route => route.fulfill(panorama));
+  await page.goto('/following/posts/' + followingPostID, { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('following-reply-content').fill('![Panorama](https://social.example/panorama.jpg)\n\n```\n' + 'x'.repeat(500) + '\n```');
+  await page.getByTestId('comment-preview-toggle').click();
+  await expectLocalScroll(page.getByTestId('comment-preview').locator('pre'));
+  await expectPanoramaToFit(page, page.getByTestId('comment-preview'));
+});
 
 // Following other sites: the reading page, the list of follows, a post with
 // its reply form and the public reply page, as a member who joined the

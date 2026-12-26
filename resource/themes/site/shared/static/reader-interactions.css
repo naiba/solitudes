@@ -5,6 +5,20 @@ a[rel="author"] .note-author-avatar {
   display:inline-block; width:1.5rem; height:1.5rem; margin:0 .375rem 0 0;
   vertical-align:middle; border-radius:50%; object-fit:cover;
 }
+/* Constrain pasted image dimensions while leaving narrower theme rules in control. */
+:where([data-author-markdown]) img {
+  min-width:0 !important;
+  max-width:100% !important;
+  height:auto !important;
+}
+:where([data-author-markdown]) audio { max-width:100%; }
+/* Keep wide Markdown blocks scrollable within the text column. */
+:where([data-author-markdown], .public-profile-introduction) :is(pre, table) {
+  display:block;
+  max-width:100%;
+  overflow-x:auto;
+}
+
 /* Keep the byline, reading figures and version links separate from the prose. */
 .article-credit, .article-reactions, .article-versions, .article-version {
   display:flex; flex-wrap:wrap; align-items:center; gap:.2rem .7rem;

@@ -278,7 +278,8 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
 .note-entry .note-comments-preview { margin-top: .5625rem; padding-left: .5rem; border-left: 3px solid var(--band-strong); font-size: .7031rem; line-height: 1.45; }
 .note-comments-preview li { display: flex; align-items: baseline; min-width: 0; }
 .note-comments-preview li + li { margin-top: .15rem; }
-.note-comment-byline { flex: none; font-weight: 600; margin-right: .375rem; }
+.note-comment-byline { display: inline-flex; align-items: baseline; flex: none; font-weight: 600; margin-right: .375rem; }
+.note-comment-byline > :first-child { max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note-comment-byline .comment-role { margin-left: .2625rem; }
 .note-comment-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-decoration-color: var(--faint); }
 
@@ -500,9 +501,9 @@ h1, h2, h3, h4, .page-title, .posttitle { font-weight: 600; line-height: 1.2; le
 .comments-closed { margin-top: .75rem; font-size: .75rem; color: var(--muted); }
 #reply-list { margin-top: 2.625rem !important; }
 .discussion-heading h2 { font-size: clamp(1.2rem, 4vw, 1.5rem); margin-bottom: .9375rem; }
-.comment-entry { display: grid; grid-template-columns: 1.875rem 1fr; gap: .675rem; margin-top: .9375rem; font-size: .7969rem; scroll-margin-top: .75rem; }
+.comment-entry { display: grid; grid-template-columns: 1.875rem minmax(0, 1fr); gap: .675rem; margin-top: .9375rem; font-size: .7969rem; scroll-margin-top: .75rem; }
 .comment-entry .gravatar img { width: 1.875rem; height: 1.875rem; border-radius: 50%; background: var(--band); }
-.comment-meta.title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .375rem; }
+.comment-meta.title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .375rem; overflow-wrap: anywhere; }
 .comment-meta.title > a:first-child, .comment-meta.title > b { font-weight: 600; }
 .comment-meta.title time, .comment-meta.title small, .comment-meta.title i { color: var(--muted); font-size: .7031rem; }
 .comment-meta.title a small { color: var(--muted); }
@@ -588,7 +589,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hyperlink); wi
    introduction, other places and the fediverse follow as short sections. */
 .public-profile, .reader-circle { max-width: var(--frame); }
 .public-profile > * { max-width: var(--measure); }
-.public-profile-header { display: grid; grid-template-columns: auto 1fr; gap: .5625rem 1.3125rem; align-items: center; }
+.public-profile-header { display: grid; grid-template-columns: auto 1fr; gap: .5625rem 1.3125rem; align-items: center; overflow-wrap: anywhere; }
 .public-profile-avatar { width: 5.25rem; height: 5.25rem; border-radius: 50%; background: var(--band); box-shadow: var(--shadow); }
 /* Spaced, not slashed: wrapped on a phone, a slash began every line. */
 .public-profile-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .075rem .825rem; margin-top: .2625rem; font-size: .7031rem; color: var(--muted); }
@@ -723,7 +724,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hyperlink); wi
   .site-nav ul { gap: .075rem .675rem; }
   main, #main-content { padding-top: 1.125rem; }
   [data-reading-content] figure.article-image { margin-block: 1.125rem; }
-  .comment-entry { grid-template-columns: 1.5rem 1fr; gap: .45rem; }
+  .comment-entry { grid-template-columns: 1.5rem minmax(0, 1fr); gap: .45rem; }
   .comment-entry .gravatar img { width: 1.5rem; height: 1.5rem; }
 }
 

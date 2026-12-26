@@ -26,6 +26,13 @@ func TestPostgresArticleVersionNotificationLinks(t *testing.T) {
 	s.pages.Get("/:slug/:version?", article)
 	original := articlePathOf(&s.post)
 	cm := model.Comment{ArticleID: &s.post.ID, AccountID: &s.reader.ID, Version: 1, Content: "Older comment", CreatedAt: time.Now().Add(-time.Hour)}
+	// Keep the notification target on page two even after a new edition is published.
+	for i := range 20 {
+		earlier := model.Comment{ArticleID: &s.post.ID, AccountID: &s.author.ID, Version: 1, Content: "Earlier discussion", CreatedAt: cm.CreatedAt.Add(-time.Duration(i+1) * time.Minute)}
+		if err := s.db.Create(&earlier).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := s.db.Create(&cm).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +92,8 @@ func TestPostgresArticleVersionNotificationLinks(t *testing.T) {
 	get(original+"/v1"+thread, 301, oldEdition+thread)
 	get("/revised-story/v2"+thread, 301, "/revised-story"+thread)
 	get(original+"/v3", 404, "")
-	if doc := get(oldEdition, 200, ""); doc.Find("#comment-"+cm.ID).Length() != 0 {
-		t.Fatal("expected the older comment on a later page")
+	if doc := get(oldEdition, 200, ""); doc.Find("#comment-"+cm.ID).Length() != 0 || !strings.Contains(doc.Text(), "Earlier discussion") {
+		t.Fatal("expected the first page to contain only comments before the notification target")
 	}
 	doc := get(oldEdition+thread, 200, "")
 	if !strings.Contains(doc.Find("#article-body").Text(), s.post.Content) || strings.Contains(doc.Text(), "New edition only") ||

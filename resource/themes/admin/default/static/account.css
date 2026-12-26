@@ -88,6 +88,7 @@
 .comment-markdown > :first-child { margin-top: 0; }
 .comment-markdown > :last-child { margin-bottom: 0; }
 .comment-markdown :is(p, ul, ol, blockquote, pre) { margin: .5em 0; }
+.comment-markdown img { max-width: 100%; height: auto; }
 /* Some themes remove list markers globally; comment lists keep theirs. */
 .comment-markdown ul { padding-left: 1.4em; list-style: disc; }
 .comment-markdown ol { padding-left: 1.4em; list-style: decimal; }
