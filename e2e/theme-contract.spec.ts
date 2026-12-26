@@ -4379,7 +4379,19 @@ test('wide images fit notes, full posts and revision columns without enlarging i
 
 async function expectLocalScroll(block: Locator) {
   await expect(block).toHaveCSS('overflow-x', 'auto');
-  expect(await block.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+  const canReachEnd = await block.evaluate(element => {
+    // Highlight.js moves horizontal scrolling from the pre to its code child.
+    const code = element.querySelector(':scope > code');
+    const scroller = code && getComputedStyle(code).overflowX === 'auto' ? code : element;
+    const end = scroller.scrollWidth - scroller.clientWidth;
+    if (end <= 0 || scroller.clientWidth === 0) return false;
+    const start = scroller.scrollLeft;
+    scroller.scrollLeft = end;
+    const reached = Math.abs(scroller.scrollLeft - end) <= 1;
+    scroller.scrollLeft = start;
+    return reached;
+  });
+  expect(canReachEnd).toBe(true);
   expect(await block.page().evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 }
 
@@ -4396,6 +4408,12 @@ test('wide tables and code scroll inside notes and profile introductions', async
     });
     await expectLocalScroll(column.locator('pre'));
     await expectLocalScroll(column.locator('table'));
+    // Reproduce Highlight.js's nested scroll area even when its CDN is offline.
+    await column.locator('pre > code').evaluate(code => {
+      code.style.display = 'block';
+      code.style.overflowX = 'auto';
+    });
+    await expectLocalScroll(column.locator('pre'));
   }
 });
 
@@ -4459,12 +4477,18 @@ test('notes keep compact comments inside the bubble and author metadata outside'
       await expect(busy.locator('.role-user')).toHaveCount(0);
       await expect(busy).not.toContainText('note-spam-must-not-render');
       await expect(busy.getByTestId('comment-author-link')).toHaveCount(3);
-      const preview = (await busy.getByTestId('note-comments').boundingBox())!;
-      const bubble = (await busy.getByTestId('note-bubble').boundingBox())!;
-      await expect(busy.getByTestId('note-bubble').getByTestId('note-comments')).toHaveCount(1);
-      expect(preview.y).toBeGreaterThan(bubble.y);
-      expect(preview.y + preview.height).toBeLessThan(bubble.y + bubble.height);
-      expect(preview.height, 'four comment previews remain compact at every width').toBeLessThan(130);
+      const bubble = busy.getByTestId('note-bubble');
+      await expect(bubble.getByTestId('note-comments')).toHaveCount(1);
+      // Folio animates the whole entry, so compare both rectangles in the same frame.
+      const {topGap, bottomGap, height} = await bubble.evaluate(node => {
+        const bounds = node.getBoundingClientRect();
+        const preview = node.querySelector('[data-testid="note-comments"]')!.getBoundingClientRect();
+        return {topGap: preview.top - bounds.top, bottomGap: bounds.bottom - preview.bottom, height: preview.height};
+      });
+      expect(topGap).toBeGreaterThan(0);
+      expect(bottomGap).toBeGreaterThan(0);
+      expect(height).toBeGreaterThan(0);
+      expect(height, 'four comment previews remain compact at every width').toBeLessThan(130);
       if (siteTheme === 'indie') {
         const {border, gaps} = await busy.getByTestId('note-comments').evaluate(list => {
           const border = parseFloat(getComputedStyle(list).borderLeftWidth);
